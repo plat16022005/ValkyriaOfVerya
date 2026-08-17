@@ -77,6 +77,7 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\workspaceserver.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\TextMateSharp\Onigwrap\libonigwrap\win-arm64\libonigwrap.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\basecommands.es.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\1.2.188\Google.IOSResolver.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Unity.Plastic.Antlr3.Runtime.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\basecommands.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm.zh-Hant.txt" />
@@ -85,14 +86,17 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\common.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\guihelp.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm.zh-Hans.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\1.2.188\Google.JarResolver.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\configurehelper.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\xdiff.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\clientcommon.es.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\1.2.188\Google.VersionHandlerImpl.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\plastic-gui.ko.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\images.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\commontypes.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\i3.ja.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\Google.VersionHandler.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm.ko.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\images.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\TextMateSharp\Onigwrap\OnigwrapPlastic.dll" />
@@ -108,11 +112,13 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\unityplastic.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\differences.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\differences.zh-Hans.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\1.2.188\Google.PackageManagerResolver.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\i3.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\commontypes.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\differences.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\basecommands.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\commontypes.ja.txt" />
+    <None Include="Assets\Firebase\Editor\FirebaseFirestore_version-13.15.0_manifest.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.ko.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\plastic-gui.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\mergetool.zh-Hant.txt" />
@@ -132,15 +138,20 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\workspaceserver.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\i3.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.ja.txt" />
+    <None Include="Assets\Firebase\Editor\AuthDependencies.xml" />
+    <None Include="Assets\Firebase\Editor\FirestoreDependencies.xml" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\images.ko.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.zh-Hant.txt" />
+    <None Include="Assets\Firebase\Editor\AppDependencies.xml" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\mergetool.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\xdiff.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\guihelp.zh-Hans.txt" />
+    <None Include="Assets\ExternalDependencyManager\Editor\external-dependency-manager_version-1.2.188_manifest.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\images.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\differences.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm-help.ja.txt" />
+    <None Include="Assets\Firebase\Editor\FirebaseAuth_version-13.15.0_manifest.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\images.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\configurehelper.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\workspaceserver.en.txt" />
@@ -161,6 +172,7 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\configurehelper.es.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\clientcommon.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\semantic.es.txt" />
+    <None Include="Assets\Firebase\Editor\Firebase.Editor.dll" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="UnityEngine">
@@ -783,8 +795,28 @@
       <HintPath>Library\PackageCache\com.unity.collections@a43cabe808ca\Unity.Collections.LowLevel.ILSupport\Unity.Collections.LowLevel.ILSupport.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Firebase.App">
+      <HintPath>Assets\Firebase\Plugins\Firebase.App.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.IOSResolver">
+      <HintPath>Assets\ExternalDependencyManager\Editor\1.2.188\Google.IOSResolver.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="Unity.Plastic.Antlr3.Runtime">
       <HintPath>Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Unity.Plastic.Antlr3.Runtime.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.JarResolver">
+      <HintPath>Assets\ExternalDependencyManager\Editor\1.2.188\Google.JarResolver.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.VersionHandlerImpl">
+      <HintPath>Assets\ExternalDependencyManager\Editor\1.2.188\Google.VersionHandlerImpl.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.VersionHandler">
+      <HintPath>Assets\ExternalDependencyManager\Editor\Google.VersionHandler.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="OnigwrapPlastic">
@@ -799,6 +831,10 @@
       <HintPath>Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Unity.Plastic.Newtonsoft.Json.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Firebase.TaskExtension">
+      <HintPath>Assets\Firebase\Plugins\Firebase.TaskExtension.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="log4netPlastic">
       <HintPath>Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\log4netPlastic.dll</HintPath>
       <Private>False</Private>
@@ -807,8 +843,16 @@
       <HintPath>Library\PackageCache\com.unity.visualscripting@8bed5ad90189\Editor\VisualScripting.Core\Dependencies\DotNetZip\Unity.VisualScripting.IonicZip.dll</HintPath>
       <Private>False</Private>
     </Reference>
+    <Reference Include="Firebase.Auth">
+      <HintPath>Assets\Firebase\Plugins\Firebase.Auth.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
     <Reference Include="unityplastic">
       <HintPath>Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\unityplastic.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.PackageManagerResolver">
+      <HintPath>Assets\ExternalDependencyManager\Editor\1.2.188\Google.PackageManagerResolver.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Unity.VisualScripting.Antlr3.Runtime">
@@ -821,6 +865,22 @@
     </Reference>
     <Reference Include="Mono.Cecil">
       <HintPath>Library\PackageCache\com.unity.nuget.mono-cecil@ecb9724e46ff\Mono.Cecil.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Firebase.Platform">
+      <HintPath>Assets\Firebase\Plugins\Firebase.Platform.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Google.MiniJson">
+      <HintPath>Assets\Firebase\Plugins\Google.MiniJson.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Firebase.Editor">
+      <HintPath>Assets\Firebase\Editor\Firebase.Editor.dll</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Firebase.Firestore">
+      <HintPath>Assets\Firebase\Plugins\Firebase.Firestore.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <Reference Include="Unity.Android.Types">
@@ -1531,6 +1591,7 @@
     <ProjectReference Include="Unity.Searcher.Editor.csproj" />
     <ProjectReference Include="Unity.PlasticSCM.Editor.csproj" />
     <ProjectReference Include="Unity.Burst.Editor.csproj" />
+    <ProjectReference Include="Firebase.App.Internal.csproj" />
     <ProjectReference Include="Unity.VisualScripting.Core.csproj" />
     <ProjectReference Include="Unity.Rider.Editor.csproj" />
     <ProjectReference Include="Unity.AI.Navigation.Editor.ConversionSystem.csproj" />

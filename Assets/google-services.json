@@ -1,6 +1,7 @@
 {
   "project_info": {
     "project_number": "1095233330488",
+    "firebase_url": "https://valkyria-of-verya-default-rtdb.asia-southeast1.firebasedatabase.app",
     "project_id": "valkyria-of-verya",
     "storage_bucket": "valkyria-of-verya.firebasestorage.app"
   },
@@ -12,7 +13,12 @@
           "package_name": "com.plat.dev"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyCOnsod-FNu3jb6Lzbe6re6hoIU_8mN7Ys"
@@ -20,7 +26,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }
