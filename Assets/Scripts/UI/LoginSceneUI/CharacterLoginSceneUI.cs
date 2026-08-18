@@ -20,7 +20,7 @@ public class CharacterLoginSceneUI : MonoBehaviour
     }
     private IEnumerator AnimationRoutine()
     {
-        yield return new WaitForSeconds(1.9f);
+        yield return new WaitForSeconds(0.9f);
         if (animator != null)
             animator.SetBool("Started", true);
     }

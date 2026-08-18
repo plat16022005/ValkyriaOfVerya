@@ -23,28 +23,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -162
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_AnchoredPosition.y
-    path: Character/Image
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: -388
+        value: 0
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -55,7 +34,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (1)
+    path: Image
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -65,7 +44,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 57
+        value: -213
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -76,7 +55,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (1)
+    path: Image
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -86,7 +65,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -803
+        value: -412
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -97,7 +76,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (2)
+    path: Image (1)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -107,7 +86,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 216
+        value: 39
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -118,7 +97,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (2)
+    path: Image (1)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -128,7 +107,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -668
+        value: -766
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -139,7 +118,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (3)
+    path: Image (2)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -149,7 +128,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -248
+        value: 199
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -160,7 +139,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (3)
+    path: Image (2)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -170,28 +149,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 1
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_AnchorMax.x
-    path: Character/Image (4)
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: -374
+        value: -674
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -202,7 +160,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (4)
+    path: Image (3)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -212,7 +170,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -74
+        value: -330
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -223,7 +181,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (4)
+    path: Image (3)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -233,28 +191,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 950
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_SizeDelta.x
-    path: Character/Image (4)
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: 234
+        value: -344
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -265,7 +202,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (5)
+    path: Image (4)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -275,7 +212,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -149
+        value: -108
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -286,7 +223,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (5)
+    path: Image (4)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -296,7 +233,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 646
+        value: 287
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -307,7 +244,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (6)
+    path: Image (5)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -317,7 +254,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -310
+        value: -213
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -328,7 +265,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (6)
+    path: Image (5)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -338,7 +275,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 668
+        value: 685
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -349,7 +286,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (7)
+    path: Image (6)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -359,7 +296,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 32
+        value: -330
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -370,7 +307,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (7)
+    path: Image (6)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -380,7 +317,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 349
+        value: 685
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -391,7 +328,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (8)
+    path: Image (7)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -401,7 +338,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 85
+        value: 0
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -412,7 +349,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (8)
+    path: Image (7)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -422,18 +359,18 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 0.01001
+        value: 450
         inSlope: 0
         outSlope: 0
         tangentMode: 136
         weightedMode: 0
-        inWeight: 0
-        outWeight: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Logo
+    path: Image (8)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -443,18 +380,18 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -199.64
+        value: 66
         inSlope: 0
         outSlope: 0
         tangentMode: 136
         weightedMode: 0
-        inWeight: 0
-        outWeight: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Logo
+    path: Image (8)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -467,17 +404,7 @@ AnimationClip:
   m_ClipBindingConstant:
     genericBindings:
     - serializedVersion: 2
-      path: 2044264294
-      attribute: 538195251
-      script: {fileID: 0}
-      typeID: 224
-      customType: 28
-      isPPtrCurve: 0
-      isIntCurve: 0
-      isSerializeReferenceCurve: 0
-      metaData: 0
-    - serializedVersion: 2
-      path: 4079673881
+      path: 83635035
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -487,7 +414,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 4079673881
+      path: 83635035
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -497,7 +424,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3624382938
+      path: 2763502510
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -507,7 +434,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3624382938
+      path: 2763502510
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -517,7 +444,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3239870619
+      path: 2409291885
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -527,7 +454,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3239870619
+      path: 2409291885
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -537,17 +464,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2388465244
-      attribute: 2711263438
-      script: {fileID: 0}
-      typeID: 224
-      customType: 28
-      isPPtrCurve: 0
-      isIntCurve: 0
-      isSerializeReferenceCurve: 0
-      metaData: 0
-    - serializedVersion: 2
-      path: 2388465244
+      path: 2525090092
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -557,7 +474,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2388465244
+      path: 2525090092
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -567,17 +484,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2388465244
-      attribute: 1967290853
-      script: {fileID: 0}
-      typeID: 224
-      customType: 28
-      isPPtrCurve: 0
-      isIntCurve: 0
-      isSerializeReferenceCurve: 0
-      metaData: 0
-    - serializedVersion: 2
-      path: 2537957149
+      path: 3653257195
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -587,7 +494,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2537957149
+      path: 3653257195
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -597,7 +504,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3161158878
+      path: 3235608234
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -607,7 +514,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 3161158878
+      path: 3235608234
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -617,7 +524,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2775598495
+      path: 3958777193
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -627,7 +534,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 2775598495
+      path: 3958777193
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -637,7 +544,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 585652560
+      path: 4075623464
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -647,7 +554,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 585652560
+      path: 4075623464
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -657,7 +564,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 1153185069
+      path: 1970604263
       attribute: 1460864421
       script: {fileID: 0}
       typeID: 224
@@ -667,7 +574,7 @@ AnimationClip:
       isSerializeReferenceCurve: 0
       metaData: 0
     - serializedVersion: 2
-      path: 1153185069
+      path: 1970604263
       attribute: 538195251
       script: {fileID: 0}
       typeID: 224
@@ -704,28 +611,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -162
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_AnchoredPosition.y
-    path: Character/Image
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: -388
+        value: 0
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -736,7 +622,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (1)
+    path: Image
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -746,7 +632,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 57
+        value: -213
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -757,7 +643,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (1)
+    path: Image
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -767,7 +653,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -803
+        value: -412
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -778,7 +664,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (2)
+    path: Image (1)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -788,7 +674,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 216
+        value: 39
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -799,7 +685,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (2)
+    path: Image (1)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -809,7 +695,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -668
+        value: -766
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -820,7 +706,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (3)
+    path: Image (2)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -830,7 +716,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -248
+        value: 199
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -841,7 +727,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (3)
+    path: Image (2)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -851,28 +737,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 1
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_AnchorMax.x
-    path: Character/Image (4)
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: -374
+        value: -674
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -883,7 +748,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (4)
+    path: Image (3)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -893,7 +758,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -74
+        value: -330
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -904,7 +769,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (4)
+    path: Image (3)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -914,28 +779,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 950
-        inSlope: 0
-        outSlope: 0
-        tangentMode: 136
-        weightedMode: 0
-        inWeight: 0.33333334
-        outWeight: 0.33333334
-      m_PreInfinity: 2
-      m_PostInfinity: 2
-      m_RotationOrder: 4
-    attribute: m_SizeDelta.x
-    path: Character/Image (4)
-    classID: 224
-    script: {fileID: 0}
-    flags: 0
-  - serializedVersion: 2
-    curve:
-      serializedVersion: 2
-      m_Curve:
-      - serializedVersion: 3
-        time: 0
-        value: 234
+        value: -344
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -946,7 +790,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (5)
+    path: Image (4)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -956,7 +800,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -149
+        value: -108
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -967,7 +811,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (5)
+    path: Image (4)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -977,7 +821,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 646
+        value: 287
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -988,7 +832,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (6)
+    path: Image (5)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -998,7 +842,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -310
+        value: -213
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -1009,7 +853,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (6)
+    path: Image (5)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1019,7 +863,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 668
+        value: 685
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -1030,7 +874,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (7)
+    path: Image (6)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1040,7 +884,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 32
+        value: -330
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -1051,7 +895,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (7)
+    path: Image (6)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1061,7 +905,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 349
+        value: 685
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -1072,7 +916,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Character/Image (8)
+    path: Image (7)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1082,7 +926,7 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 85
+        value: 0
         inSlope: 0
         outSlope: 0
         tangentMode: 136
@@ -1093,7 +937,7 @@ AnimationClip:
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Character/Image (8)
+    path: Image (7)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1103,18 +947,18 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: 0.01001
+        value: 450
         inSlope: 0
         outSlope: 0
         tangentMode: 136
         weightedMode: 0
-        inWeight: 0
-        outWeight: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.x
-    path: Logo
+    path: Image (8)
     classID: 224
     script: {fileID: 0}
     flags: 0
@@ -1124,18 +968,18 @@ AnimationClip:
       m_Curve:
       - serializedVersion: 3
         time: 0
-        value: -199.64
+        value: 66
         inSlope: 0
         outSlope: 0
         tangentMode: 136
         weightedMode: 0
-        inWeight: 0
-        outWeight: 0
+        inWeight: 0.33333334
+        outWeight: 0.33333334
       m_PreInfinity: 2
       m_PostInfinity: 2
       m_RotationOrder: 4
     attribute: m_AnchoredPosition.y
-    path: Logo
+    path: Image (8)
     classID: 224
     script: {fileID: 0}
     flags: 0

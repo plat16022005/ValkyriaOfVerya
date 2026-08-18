@@ -1,14 +1,15 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using Firebase;
+using Firebase.Auth;
 using Firebase.Firestore;
 using Firebase.Extensions;
 
 /// <summary>
-/// [Service] Singleton quản lý Firebase App và cung cấp <see cref="RemoteGameConfig"/> từ Firestore.
-/// Sử dụng callback pattern để tránh memory leak và hỗ trợ retry an toàn.
-/// Collection: GameInfo → Document: Information
+/// [Service] Singleton quản lý Firebase App, Auth và Firestore.
+/// Hỗ trợ FetchConfig, Đăng nhập, Đăng ký và Quên mật khẩu.
 /// </summary>
 public class FirebaseService : MonoBehaviour
 {
@@ -16,8 +17,13 @@ public class FirebaseService : MonoBehaviour
     public static FirebaseService Instance { get; private set; }
 
     // ── Firestore path ───────────────────────────────────────────────────────
-    private const string COLLECTION = "GameInfo";
-    private const string DOCUMENT   = "Information";
+    private const string COLLECTION_GAME_INFO = "GameInfo";
+    private const string DOCUMENT_INFORMATION = "Information";
+    private const string COLLECTION_USERS      = "Users";
+
+    // ── Firebase Auth & User ────────────────────────────────────────────────
+    public FirebaseAuth Auth => FirebaseAuth.DefaultInstance;
+    public FirebaseUser CurrentUser => Auth != null ? Auth.CurrentUser : null;
 
     // ─────────────────────────────────────────────────────────────────────────
     private void Awake()
@@ -30,22 +36,17 @@ public class FirebaseService : MonoBehaviour
         Instance = this;
     }
 
-    // ── Public API ───────────────────────────────────────────────────────────
+    // ── Public API: Remote Config ───────────────────────────────────────────
     /// <summary>
     /// Khởi tạo Firebase và tải <see cref="RemoteGameConfig"/> từ Firestore.
-    /// Kết quả trả về thông qua callback, không dùng event để tránh memory leak khi retry.
     /// </summary>
-    /// <param name="onSuccess">Callback nhận <see cref="RemoteGameConfig"/> khi thành công.</param>
-    /// <param name="onFailure">Callback nhận thông báo lỗi khi thất bại.</param>
     public void FetchConfig(Action<RemoteGameConfig> onSuccess, Action<string> onFailure)
     {
         StartCoroutine(FetchRoutine(onSuccess, onFailure));
     }
 
-    // ── Internal Coroutine ───────────────────────────────────────────────────
     private IEnumerator FetchRoutine(Action<RemoteGameConfig> onSuccess, Action<string> onFailure)
     {
-        // ── 1. Kiểm tra Firebase dependencies ────────────────────────────────
         bool done = false;
         string error = null;
 
@@ -67,14 +68,13 @@ public class FirebaseService : MonoBehaviour
             yield break;
         }
 
-        // ── 2. Fetch document từ Firestore ────────────────────────────────────
-        done  = false;
+        done = false;
         error = null;
         RemoteGameConfig config = null;
 
         FirebaseFirestore.DefaultInstance
-            .Collection(COLLECTION)
-            .Document(DOCUMENT)
+            .Collection(COLLECTION_GAME_INFO)
+            .Document(DOCUMENT_INFORMATION)
             .GetSnapshotAsync()
             .ContinueWithOnMainThread(task =>
             {
@@ -115,8 +115,221 @@ public class FirebaseService : MonoBehaviour
             yield break;
         }
 
-        Debug.Log($"[FirebaseService] Tải thành công. " +
-                  $"Version={config.Version}, MinSupported={config.MinSupportedVersion}, Maintenance={config.Maintenance}");
+        Debug.Log($"[FirebaseService] Tải thành công. Version={config.Version}, Maintenance={config.Maintenance}");
         onSuccess?.Invoke(config);
+    }
+
+    // ── Public API: Firebase Authentication ──────────────────────────────────
+
+    /// <summary>
+    /// Đăng nhập bằng Email và Password.
+    /// </summary>
+    public void SignInWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        if (Auth == null)
+        {
+            onFailure?.Invoke("Chưa khởi tạo Firebase Authentication.");
+            return;
+        }
+
+        Auth.SignInWithEmailAndPasswordAsync(email, password).ContinueWithOnMainThread(task =>
+        {
+            if (task.IsCanceled)
+            {
+                onFailure?.Invoke("Đăng nhập bị hủy.");
+                return;
+            }
+            if (task.IsFaulted)
+            {
+                string message = GetVietnameseErrorMessage(task.Exception);
+                Debug.LogWarning($"[FirebaseService] Sign In Failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            AuthResult result = task.Result;
+            FirebaseUser user = result.User;
+            Debug.Log($"[FirebaseService] Đăng nhập thành công: {user.Email} (UID: {user.UserId})");
+
+            // Cập nhật LastLogin trên Firestore
+            UpdateLastLogin(user.UserId);
+
+            onSuccess?.Invoke(user);
+        });
+    }
+
+    /// <summary>
+    /// Đăng ký tài khoản bằng Username, Email và Password.
+    /// </summary>
+    public void RegisterWithEmail(string username, string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        if (Auth == null)
+        {
+            onFailure?.Invoke("Chưa khởi tạo Firebase Authentication.");
+            return;
+        }
+
+        Auth.CreateUserWithEmailAndPasswordAsync(email, password).ContinueWithOnMainThread(task =>
+        {
+            if (task.IsCanceled)
+            {
+                onFailure?.Invoke("Đăng ký bị hủy.");
+                return;
+            }
+            if (task.IsFaulted)
+            {
+                string message = GetVietnameseErrorMessage(task.Exception);
+                Debug.LogWarning($"[FirebaseService] Register Failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            AuthResult result = task.Result;
+            FirebaseUser user = result.User;
+            Debug.Log($"[FirebaseService] Đăng ký thành công: {user.Email} (UID: {user.UserId})");
+
+            // Cập nhật DisplayName
+            Firebase.Auth.UserProfile profile = new Firebase.Auth.UserProfile { DisplayName = username };
+            user.UpdateUserProfileAsync(profile).ContinueWithOnMainThread(profileTask =>
+            {
+                if (profileTask.IsFaulted)
+                {
+                    Debug.LogWarning("[FirebaseService] Không thể cập nhật DisplayName.");
+                }
+
+                // Lưu thông tin người dùng vào Firestore Collection 'Users'
+                SaveUserProfileToFirestore(user.UserId, username, email, () =>
+                {
+                    onSuccess?.Invoke(user);
+                }, err =>
+                {
+                    Debug.LogWarning($"[FirebaseService] Lưu Firestore thất bại: {err}");
+                    onSuccess?.Invoke(user); // Vẫn trả về user đã tạo thành công
+                });
+            });
+        });
+    }
+
+    /// <summary>
+    /// Gửi email khôi phục / đặt lại mật khẩu.
+    /// </summary>
+    public void SendPasswordResetEmail(string email, Action onSuccess, Action<string> onFailure)
+    {
+        if (Auth == null)
+        {
+            onFailure?.Invoke("Chưa khởi tạo Firebase Authentication.");
+            return;
+        }
+
+        Auth.SendPasswordResetEmailAsync(email).ContinueWithOnMainThread(task =>
+        {
+            if (task.IsCanceled)
+            {
+                onFailure?.Invoke("Yêu cầu gửi email bị hủy.");
+                return;
+            }
+            if (task.IsFaulted)
+            {
+                string message = GetVietnameseErrorMessage(task.Exception);
+                Debug.LogWarning($"[FirebaseService] Password Reset Failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            Debug.Log($"[FirebaseService] Đã gửi email khôi phục tới: {email}");
+            onSuccess?.Invoke();
+        });
+    }
+
+    /// <summary>
+    /// Đăng xuất tài khoản hiện tại.
+    /// </summary>
+    public void SignOut()
+    {
+        if (Auth != null && Auth.CurrentUser != null)
+        {
+            Auth.SignOut();
+            Debug.Log("[FirebaseService] Đã đăng xuất tài khoản.");
+        }
+    }
+
+    // ── Firestore User Profile Operations ───────────────────────────────────
+
+    private void SaveUserProfileToFirestore(string userId, string username, string email, Action onSuccess, Action<string> onFailure)
+    {
+        var userDict = new Dictionary<string, object>
+        {
+            { "UserId", userId },
+            { "Username", username },
+            { "Email", email },
+            { "CreatedAt", DateTime.UtcNow.ToString("o") },
+            { "LastLogin", DateTime.UtcNow.ToString("o") }
+        };
+
+        FirebaseFirestore.DefaultInstance
+            .Collection(COLLECTION_USERS)
+            .Document(userId)
+            .SetAsync(userDict)
+            .ContinueWithOnMainThread(task =>
+            {
+                if (task.IsFaulted || task.IsCanceled)
+                {
+                    onFailure?.Invoke(task.Exception?.Flatten().InnerException?.Message ?? "Lỗi lưu thông tin người dùng.");
+                }
+                else
+                {
+                    onSuccess?.Invoke();
+                }
+            });
+    }
+
+    private void UpdateLastLogin(string userId)
+    {
+        var updates = new Dictionary<string, object>
+        {
+            { "LastLogin", DateTime.UtcNow.ToString("o") }
+        };
+
+        FirebaseFirestore.DefaultInstance
+            .Collection(COLLECTION_USERS)
+            .Document(userId)
+            .UpdateAsync(updates);
+    }
+
+    // ── Helper: Map Exception sang thông báo tiếng Việt ─────────────────────
+
+    private string GetVietnameseErrorMessage(AggregateException exception)
+    {
+        if (exception == null) return "Đã xảy ra lỗi không xác định.";
+
+        Exception inner = exception.Flatten().InnerException;
+        if (inner is FirebaseException firebaseEx)
+        {
+            AuthError errorCode = (AuthError)firebaseEx.ErrorCode;
+            switch (errorCode)
+            {
+                case AuthError.InvalidEmail:
+                    return "Địa chỉ Email không hợp lệ.";
+                case AuthError.WrongPassword:
+                case AuthError.InvalidCredential:
+                    return "Mật khẩu không chính xác.";
+                case AuthError.UserNotFound:
+                    return "Tài khoản với Email này không tồn tại.";
+                case AuthError.UserDisabled:
+                    return "Tài khoản này đã bị khóa.";
+                case AuthError.EmailAlreadyInUse:
+                    return "Địa chỉ Email này đã được sử dụng bởi một tài khoản khác.";
+                case AuthError.WeakPassword:
+                    return "Mật khẩu quá yếu (yêu cầu ít nhất 6 ký tự).";
+                case AuthError.TooManyRequests:
+                    return "Quá nhiều yêu cầu không hợp lệ. Vui lòng thử lại sau ít phút.";
+                case AuthError.NetworkRequestFailed:
+                    return "Lỗi kết nối mạng khi gửi yêu cầu tới Firebase.";
+                default:
+                    return $"Lỗi Firebase: {firebaseEx.Message}";
+            }
+        }
+
+        return inner?.Message ?? "Đã xảy ra lỗi không xác định.";
     }
 }
