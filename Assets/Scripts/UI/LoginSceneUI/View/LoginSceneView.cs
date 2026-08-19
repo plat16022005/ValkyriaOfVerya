@@ -40,6 +40,7 @@ public class LoginSceneView : MonoBehaviour
     [SerializeField] private TextMeshProUGUI loginErrorText;
     [SerializeField] private GameObject      loginLoadingIndicator;
     [SerializeField] private Button          submitLoginButton;
+    [SerializeField] private Button          googleLoginButton; 
     [SerializeField] private Button          backButton;
     [SerializeField] private Button          openRegisterButton;
     [SerializeField] private Button          openForgotPasswordButton;
@@ -63,6 +64,10 @@ public class LoginSceneView : MonoBehaviour
     [SerializeField] private Button          submitForgotButton;
     [SerializeField] private Button          forgotBackToLoginButton;
 
+    [Header("── Enter Game Panel ────────────────────")]
+    [SerializeField] private GameObject EnterGame;
+    [SerializeField] private Button     logoutButton;
+
     [Header("── Notice Dialog Popup ───────────────────")]
     [SerializeField] private GameObject      noticeDialogPanel;
     [SerializeField] private TextMeshProUGUI noticeTitleText;
@@ -72,11 +77,13 @@ public class LoginSceneView : MonoBehaviour
     // ── Events (User Action Relay to Controller) ─────────────────────────────
     public event Action OnRetryClicked;
     public event Action<string, string> OnSubmitLogin;
+    public event Action OnSubmitGoogleLogin;
     public event Action<string, string, string, string> OnSubmitRegister;
     public event Action<string> OnSubmitForgotPassword;
     public event Action OnOpenRegisterClicked;
     public event Action OnOpenForgotPasswordClicked;
     public event Action OnBackToLoginClicked;
+    public event Action OnLogoutClicked;
 
     // ─────────────────────────────────────────────────────────────────────────
     private void Awake()
@@ -91,6 +98,7 @@ public class LoginSceneView : MonoBehaviour
 
         // Gán sự kiện click nút bấm UI
         if (submitLoginButton != null) submitLoginButton.onClick.AddListener(OnLoginClick);
+        if (googleLoginButton != null) googleLoginButton.onClick.AddListener(() => OnSubmitGoogleLogin?.Invoke());
         if (backButton != null) backButton.onClick.AddListener(CloseAuthFormPanels);
         if (openRegisterButton != null) openRegisterButton.onClick.AddListener(() => OnOpenRegisterClicked?.Invoke());
         if (openForgotPasswordButton != null) openForgotPasswordButton.onClick.AddListener(() => OnOpenForgotPasswordClicked?.Invoke());
@@ -101,8 +109,10 @@ public class LoginSceneView : MonoBehaviour
         if (submitForgotButton != null) submitForgotButton.onClick.AddListener(OnForgotPasswordClick);
         if (forgotBackToLoginButton != null) forgotBackToLoginButton.onClick.AddListener(() => OnBackToLoginClicked?.Invoke());
 
+        if (logoutButton != null) logoutButton.onClick.AddListener(() => OnLogoutClicked?.Invoke());
         if (noticeCloseButton != null) noticeCloseButton.onClick.AddListener(HideNoticeDialog);
     }
+
     // ── Navigation Methods ───────────────────────────────────────────────────
 
     public void ShowLoginPanel()
@@ -309,6 +319,24 @@ public class LoginSceneView : MonoBehaviour
         SetPanelActive(updateRequiredPanel, false);
         SetPanelActive(firebaseErrorPanel,  false);
     }
+
+    public void OpenEnterGame()
+    {
+        SetPanelActive(loadingPanel, false);
+        SetPanelActive(loginButton, false);
+        SetPanelActive(panelLogin, false);
+        SetPanelActive(EnterGame, true);
+    }
+
+    public void ShowLoginStateAfterLogout()
+    {
+        SetPanelActive(EnterGame, false);
+        HideAuthFormPanels();
+        SetPanelActive(loginButton, true);
+    }
+
+
+
 
     // ── Event Handlers ───────────────────────────────────────────────────────
 

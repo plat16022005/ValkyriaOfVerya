@@ -54,17 +54,26 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets\Scripts\Model\GameInfo.cs" />
+    <Compile Include="Assets\GoogleSignIn\Impl\BaseObject.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\InputFormLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Model\UserProfile.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LogoLoginSceneUI.cs" />
+    <Compile Include="Assets\GoogleSignIn\GoogleSignInStatusCode.cs" />
+    <Compile Include="Assets\GoogleSignIn\GoogleSignInUser.cs" />
+    <Compile Include="Assets\GoogleSignIn\GoogleSignInConfiguration.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\PopupNoticeLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\View\LoginSceneView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\LoadAndCheckFlowController.cs" />
     <Compile Include="Assets\Scripts\Service\FirebaseService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\CharacterLoginSceneUI.cs" />
+    <Compile Include="Assets\GoogleSignIn\Future.cs" />
     <Compile Include="Assets\TutorialInfo\Scripts\Readme.cs" />
+    <Compile Include="Assets\GoogleSignIn\Impl\GoogleSignInImpl.cs" />
+    <Compile Include="Assets\GoogleSignIn\GoogleSignIn.cs" />
     <Compile Include="Assets\Scripts\Config\PersistentObject.cs" />
+    <Compile Include="Assets\GoogleSignIn\Impl\NativeFuture.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LoadingText.cs" />
+    <Compile Include="Assets\GoogleSignIn\Impl\SignInHelperObject.cs" />
     <Compile Include="Assets\Scripts\Model\RemoteGameConfig.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\AuthController.cs" />
   </ItemGroup>

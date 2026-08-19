@@ -121,13 +121,32 @@ public class LoadAndCheckFlowController : MonoBehaviour
             yield break;
         }
 
-        // ── Bước 6: Tất cả OK – tiến hành vào game ──────────────────────────
-        view.SetSubText("Khởi động game...");
+        // ── Bước 6: Kiểm tra phiên đăng nhập tự động (Auto-Login) ───────────
+        view.SetSubText("Đang tải thông tin tài khoản...");
         Debug.Log($"[LoadAndCheckFlowController] Kiểm tra OK. " +
                   $"Local={GameInfo.Version} / MinSupported={remoteConfig.MinSupportedVersion}");
 
-        view.ShowCharacterAndLoginButton(); 
+        if (firebaseService != null && firebaseService.CurrentUser != null)
+        {
+            var user = firebaseService.CurrentUser;
+            string username = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : user.Email;
+            Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên đăng nhập thành công cho: {user.Email}");
+
+            // Tắt Loading Panel, bật BGM và Animations khi lấy thông tin xong
+            view.ShowCharacterAndLoginButton();
+            view.ShowNoticeDialog("Thành Công", $"Đăng nhập thành công!\nXin chào {username}.");
+            view.OpenEnterGame();
+        }
+        else
+        {
+            // Nếu chưa đăng nhập, tắt Loading Panel và hiện nút Đăng Nhập
+            view.ShowCharacterAndLoginButton();
+        }
     }
+
+
+
+
 
     // ── Utility ──────────────────────────────────────────────────────────────
     /// <summary>Trả về true nếu phiên bản <paramref name="a"/> thấp hơn <paramref name="b"/>.</summary>

@@ -78,6 +78,8 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\TextMateSharp\Onigwrap\libonigwrap\win-arm64\libonigwrap.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\basecommands.es.txt" />
     <None Include="Assets\ExternalDependencyManager\Editor\1.2.188\Google.IOSResolver.dll" />
+    <None Include="Assets\GoogleSignIn\Editor\GoogleSignInDependencies.xml" />
+    <None Include="Assets\GoogleSignIn\Editor\m2repository\com\google\signin\google-signin-support\maven-metadata.xml" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Unity.Plastic.Antlr3.Runtime.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\basecommands.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm.zh-Hant.txt" />
@@ -103,6 +105,7 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\commontypes.zh-Hans.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Unity.Plastic.Newtonsoft.Json.dll" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\clientcommon.zh-Hans.txt" />
+    <None Include="Assets\GoogleSignIn\Editor\google-signin-plugin_v1.0.4.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\clientcommon.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\configurehelper.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\log4netPlastic.dll" />
@@ -124,6 +127,7 @@
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\mergetool.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\commontypes.en.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\guihelp.ko.txt" />
+    <None Include="Assets\GoogleSignIn\Editor\GoogleSignInSupportDependencies.xml" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm-help.zh-Hant.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\clientcommon.ja.txt" />
     <None Include="Library\PackageCache\com.unity.collab-proxy@4f3be89e8675\Lib\Editor\Localization\cm.en.txt" />

@@ -159,6 +159,48 @@ public class FirebaseService : MonoBehaviour
     }
 
     /// <summary>
+    /// Đăng nhập bằng ID Token từ Google Sign-In.
+    /// </summary>
+    public void SignInWithGoogle(string idToken, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        if (Auth == null)
+        {
+            onFailure?.Invoke("Chưa khởi tạo Firebase Authentication.");
+            return;
+        }
+
+        Credential credential = GoogleAuthProvider.GetCredential(idToken, null);
+        Auth.SignInWithCredentialAsync(credential).ContinueWithOnMainThread(task =>
+        {
+            if (task.IsCanceled)
+            {
+                onFailure?.Invoke("Đăng nhập bằng Google bị hủy.");
+                return;
+            }
+            if (task.IsFaulted)
+            {
+                string message = GetVietnameseErrorMessage(task.Exception);
+                Debug.LogWarning($"[FirebaseService] Google Sign In Failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            FirebaseUser user = task.Result;
+            Debug.Log($"[FirebaseService] Đăng nhập bằng Google thành công: {user.Email} (UID: {user.UserId})");
+
+            string displayName = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : (user.Email ?? "Google User");
+            SaveUserProfileToFirestore(user.UserId, displayName, user.Email ?? "", () =>
+            {
+                onSuccess?.Invoke(user);
+            }, err =>
+            {
+                Debug.LogWarning($"[FirebaseService] Lưu Firestore cho Google User thất bại: {err}");
+                onSuccess?.Invoke(user);
+            });
+        });
+    }
+
+    /// <summary>
     /// Đăng ký tài khoản bằng Username, Email và Password.
     /// </summary>
     public void RegisterWithEmail(string username, string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
