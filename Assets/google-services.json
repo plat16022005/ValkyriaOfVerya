@@ -8,12 +8,20 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:1095233330488:android:40aa593dee52806be6b5cd",
+        "mobilesdk_app_id": "1:1095233330488:android:8ba8313c5f56408ce6b5cd",
         "android_client_info": {
-          "package_name": "com.plat.dev"
+          "package_name": "com.plat.valkyriaofveyra"
         }
       },
       "oauth_client": [
+        {
+          "client_id": "1095233330488-om9jncb40fqq2go4iv8p28entbj6bv5r.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.plat.valkyriaofveyra",
+            "certificate_hash": "f542cc2ae274149bec82791a942a91ff2217c869"
+          }
+        },
         {
           "client_id": "1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com",
           "client_type": 3

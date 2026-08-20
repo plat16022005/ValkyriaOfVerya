@@ -1,11 +1,12 @@
 <?xml version='1.0' encoding='utf-8'?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/firebase_database_url,@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/project_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/google_app_id,@string/default_web_client_id">
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@string/firebase_database_url,@string/gcm_defaultSenderId,@string/google_storage_bucket,@string/project_id,@string/google_api_key,@string/google_crash_reporting_api_key,@string/google_app_id,@string/default_android_client_id,@string/default_web_client_id">
   <string name="firebase_database_url" translatable="false">https://valkyria-of-verya-default-rtdb.asia-southeast1.firebasedatabase.app</string>
   <string name="gcm_defaultSenderId" translatable="false">1095233330488</string>
   <string name="google_storage_bucket" translatable="false">valkyria-of-verya.firebasestorage.app</string>
   <string name="project_id" translatable="false">valkyria-of-verya</string>
   <string name="google_api_key" translatable="false">AIzaSyCOnsod-FNu3jb6Lzbe6re6hoIU_8mN7Ys</string>
   <string name="google_crash_reporting_api_key" translatable="false">AIzaSyCOnsod-FNu3jb6Lzbe6re6hoIU_8mN7Ys</string>
-  <string name="google_app_id" translatable="false">1:1095233330488:android:40aa593dee52806be6b5cd</string>
+  <string name="google_app_id" translatable="false">1:1095233330488:android:8ba8313c5f56408ce6b5cd</string>
+  <string name="default_android_client_id" translatable="false">1095233330488-om9jncb40fqq2go4iv8p28entbj6bv5r.apps.googleusercontent.com</string>
   <string name="default_web_client_id" translatable="false">1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com</string>
 </resources>
