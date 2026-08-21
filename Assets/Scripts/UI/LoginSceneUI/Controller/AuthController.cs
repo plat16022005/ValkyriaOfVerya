@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using UnityEngine;
 using Firebase.Extensions;
@@ -6,13 +7,13 @@ using Google;
 
 /// <summary>
 /// [Controller] Quản lý logic nghiệp vụ cho luồng Đăng nhập, Đăng ký và Quên mật khẩu.
-/// Tiếp nhận sự kiện từ <see cref="LoginSceneView"/>, gọi <see cref="FirebaseService"/> và điều hướng UI.
+/// Tiếp nhận sự kiện từ <see cref="LoginSceneView"/>, gọi <see cref="FirebaseAuthService"/> và điều hướng UI.
 /// </summary>
 public class AuthController : MonoBehaviour
 {
-    [Header("── MVC References ──────────────────────")]
+    [Header("── MVC & Service References ──────────")]
     [SerializeField] private LoginSceneView view;
-    [SerializeField] private FirebaseService firebaseService;
+    [SerializeField] private FirebaseAuthService authService;
 
     [Header("── Google Sign-In Configuration ─────────")]
     [SerializeField] private string webClientId = "1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com";
@@ -24,7 +25,7 @@ public class AuthController : MonoBehaviour
     private void Start()
     {
         if (view == null) view = GetComponent<LoginSceneView>();
-        if (firebaseService == null) firebaseService = FirebaseService.Instance;
+        if (authService == null) authService = FirebaseAuthService.Instance;
 
         if (view != null)
         {
@@ -96,9 +97,9 @@ public class AuthController : MonoBehaviour
             return;
         }
 
-        // 2. Call Firebase Service
+        // 2. Call Auth Service
         view.SetLoginLoading(true);
-        EnsureFirebaseService().SignInWithEmail(email, password,
+        EnsureAuthService().SignInWithEmail(email, password,
             user =>
             {
                 view.SetLoginLoading(false);
@@ -151,19 +152,19 @@ public class AuthController : MonoBehaviour
             return;
         }
 
-        // 2. Call Firebase Service
+        // 2. Call Auth Service
         view.SetRegisterLoading(true);
-        EnsureFirebaseService().RegisterWithEmail(username, email, password,
+        EnsureAuthService().RegisterWithEmail(username, email, password,
             user =>
             {
-                Debug.Log("[FirebaseService] Tạo tài khoản thành công");
+                Debug.Log("[AuthController] Tạo tài khoản thành công");
                 view.SetRegisterLoading(false);
                 view.ShowLoginPanel();
                 view.ShowNoticeDialog("Thành Công", "Đăng ký tài khoản thành công!\nVui lòng đăng nhập để tiếp tục.");
             },
             error =>
             {
-                Debug.LogWarning("[FirebaseService] Tạo tài khoản thất bại");
+                Debug.LogWarning($"[AuthController] Tạo tài khoản thất bại: {error}");
                 view.SetRegisterLoading(false);
                 view.ShowRegisterError(error);
             });
@@ -186,9 +187,9 @@ public class AuthController : MonoBehaviour
             return;
         }
 
-        // 2. Call Firebase Service
+        // 2. Call Auth Service
         view.SetForgotLoading(true);
-        EnsureFirebaseService().SendPasswordResetEmail(email,
+        EnsureAuthService().SendPasswordResetEmail(email,
             () =>
             {
                 view.SetForgotLoading(false);
@@ -214,12 +215,15 @@ public class AuthController : MonoBehaviour
         view.SetLoginLoading(true);
         try
         {
-            GoogleSignIn.Configuration = new GoogleSignInConfiguration
+            if (GoogleSignIn.Configuration == null)
             {
-                WebClientId = webClientId,
-                RequestEmail = true,
-                RequestIdToken = true
-            };
+                GoogleSignIn.Configuration = new GoogleSignInConfiguration
+                {
+                    WebClientId = webClientId,
+                    RequestEmail = true,
+                    RequestIdToken = true
+                };
+            }
 
             GoogleSignIn.DefaultInstance.SignIn().ContinueWithOnMainThread(task =>
             {
@@ -231,9 +235,41 @@ public class AuthController : MonoBehaviour
                 else if (task.IsFaulted)
                 {
                     view.SetLoginLoading(false);
-                    string errorMsg = task.Exception?.Flatten().InnerException?.Message ?? "Lỗi không xác định.";
+                    string errorMsg = "Lỗi không xác định.";
+                    if (task.Exception != null)
+                    {
+                        Exception baseEx = task.Exception.Flatten().InnerException ?? task.Exception;
+                        if (baseEx is GoogleSignIn.SignInException signInEx)
+                        {
+                            switch (signInEx.Status)
+                            {
+                                case GoogleSignInStatusCode.DeveloperError:
+                                    errorMsg = "Lỗi cấu hình (DeveloperError - Code 10): Mã SHA-1 của máy chưa được thêm vào Firebase Console hoặc Web Client ID chưa khớp.";
+                                    break;
+                                case GoogleSignInStatusCode.NetworkError:
+                                    errorMsg = "Lỗi kết nối mạng khi đăng nhập Google.";
+                                    break;
+                                case GoogleSignInStatusCode.ApiNotConnected:
+                                    errorMsg = "Dịch vụ Google Play Services chưa được kết nối trên thiết bị.";
+                                    break;
+                                case GoogleSignInStatusCode.Timeout:
+                                    errorMsg = "Đăng nhập Google quá thời gian chờ (Timeout). Vui lòng thử lại.";
+                                    break;
+                                case GoogleSignInStatusCode.Canceled:
+                                    errorMsg = "Đăng nhập Google bị hủy.";
+                                    break;
+                                default:
+                                    errorMsg = $"Lỗi Google Sign-In ({signInEx.Status}): {signInEx.Message}";
+                                    break;
+                            }
+                        }
+                        else
+                        {
+                            errorMsg = baseEx.Message;
+                        }
+                    }
                     Debug.LogError($"[AuthController] Google Sign-In error: {errorMsg}");
-                    view.ShowLoginError($"Lỗi Google Sign-In: {errorMsg}");
+                    view.ShowLoginError(errorMsg);
                 }
                 else
                 {
@@ -264,7 +300,7 @@ public class AuthController : MonoBehaviour
         }
 
         view.SetLoginLoading(true);
-        EnsureFirebaseService().SignInWithGoogle(idToken,
+        EnsureAuthService().SignInWithGoogle(idToken,
             user =>
             {
                 view.SetLoginLoading(false);
@@ -282,7 +318,22 @@ public class AuthController : MonoBehaviour
 
     private void HandleLogout()
     {
-        EnsureFirebaseService().SignOut();
+        EnsureAuthService().SignOut();
+
+#if !UNITY_EDITOR
+        try
+        {
+            if (GoogleSignIn.DefaultInstance != null)
+            {
+                GoogleSignIn.DefaultInstance.SignOut();
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[AuthController] Google SignOut warning: {ex.Message}");
+        }
+#endif
+
         if (view != null)
         {
             view.ShowLoginStateAfterLogout();
@@ -291,13 +342,13 @@ public class AuthController : MonoBehaviour
         Debug.Log("[AuthController] Đăng xuất tài khoản thành công.");
     }
 
-    private FirebaseService EnsureFirebaseService()
+    private FirebaseAuthService EnsureAuthService()
     {
-        if (firebaseService == null)
+        if (authService == null)
         {
-            firebaseService = FirebaseService.Instance;
+            authService = FirebaseAuthService.Instance;
         }
-        return firebaseService;
+        return authService;
     }
 
 

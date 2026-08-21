@@ -60,12 +60,20 @@
         "*.asset": "yaml",
         "*.meta": "yaml",
         "*.prefab": "yaml",
-        "*.unity": "yaml",
+        "*.unity": "yaml"
     },
     "explorer.fileNesting.enabled": true,
     "explorer.fileNesting.patterns": {
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx"
+    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx",
+    "csharp.showAutoImports": true,
+    "csharp.suggest.showSnippets": true,
+    "problems.decorations.enabled": true,
+    "explorer.decorations.colors": true,
+    "workbench.colorCustomizations": {
+        "list.errorForeground": "#FF3B30",
+        "list.warningForeground": "#FF9500"
+    }
 }

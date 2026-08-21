@@ -5,6 +5,7 @@ using TMPro;
 public class InputFormLoginSceneUI : MonoBehaviour
 {
     [SerializeField] private Animator animator;
+    [SerializeField] private TextMeshProUGUI statusText;
 
     private void OnEnable()
     {
@@ -25,6 +26,7 @@ public class InputFormLoginSceneUI : MonoBehaviour
         {
             if (input != null) input.text = string.Empty;
         }
+        statusText.text = string.Empty;
     }
 
     public void ResetAnimator()

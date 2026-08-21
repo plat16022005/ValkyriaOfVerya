@@ -5,18 +5,21 @@ using UnityEngine;
 /// [Controller] Điều phối toàn bộ luồng tải và kiểm tra khi khởi động game ở Login Scene.
 /// <para>
 /// Không trực tiếp thao tác UI — chỉ gọi method của <see cref="LoginSceneView"/>.
-/// Không trực tiếp gọi Firebase — ủy thác cho <see cref="FirebaseService"/>.
+/// Không trực tiếp gọi Firebase — ủy thác cho các Service (<see cref="FirebaseInitService"/>, <see cref="FirebaseAuthService"/>) và Repository (<see cref="GameConfigRepository"/>).
 /// </para>
 /// Luồng: Chờ → Kiểm tra mạng → Kết nối CSDL → Kiểm tra bảo trì → Kiểm tra phiên bản → OK
 /// </summary>
 public class LoadAndCheckFlowController : MonoBehaviour
 {
-    [Header("── MVC References ──────────────────────")]
+    [Header("── MVC & Service References ──────────")]
     [Tooltip("LoginSceneView component quản lý toàn bộ UI")]
     [SerializeField] private LoginSceneView view;
 
-    [Tooltip("FirebaseService singleton (gán GameObject chứa FirebaseService)")]
-    [SerializeField] private FirebaseService firebaseService;
+    [Tooltip("FirebaseInitService singleton (tùy chọn gán trong Inspector)")]
+    [SerializeField] private FirebaseInitService firebaseInitService;
+
+    [Tooltip("FirebaseAuthService singleton (tùy chọn gán trong Inspector)")]
+    [SerializeField] private FirebaseAuthService authService;
 
     [Header("── Settings ────────────────────────────")]
     [Tooltip("Số giây chờ trước khi bắt đầu kiểm tra (để màn loading hiển thị)")]
@@ -31,10 +34,12 @@ public class LoadAndCheckFlowController : MonoBehaviour
             return;
         }
 
+        if (firebaseInitService == null) firebaseInitService = FirebaseInitService.Instance;
+        if (authService == null) authService = FirebaseAuthService.Instance;
+
         view.OnRetryClicked += OnRetryRequested;
         StartCoroutine(RunFlow());
     }
-
     private void OnDestroy()
     {
         if (view != null)
@@ -65,32 +70,46 @@ public class LoadAndCheckFlowController : MonoBehaviour
             yield break;
         }
 
-        // ── Bước 3: Kết nối Firebase và tải RemoteGameConfig ─────────────────
+        // ── Bước 3: Kiểm tra Firebase Dependencies & Kết nối Firestore ────────
         view.SetSubText("Kết nối mạng thành công!");
         yield return null; // 1 frame để UI cập nhật
 
         view.SetSubText("Đang kết nối Cơ sở dữ liệu...");
 
-        if (firebaseService == null)
+        bool   initDone  = false;
+        string initError = null;
+
+        var initService = firebaseInitService != null ? firebaseInitService : FirebaseInitService.Instance;
+        initService.CheckAndFixDependencies(
+            onSuccess: () => { initDone = true; },
+            onFailure: err => { initError = err; initDone = true; }
+        );
+
+        yield return new WaitUntil(() => initDone);
+
+        if (initError != null)
         {
-            Debug.LogWarning("[LoadAndCheckFlowController] firebaseService chưa được gán trong Inspector!");
+            Debug.LogWarning($"[LoadAndCheckFlowController] Firebase Init Error: {initError}");
+            view.ShowFirebaseErrorPanel(
+                "Không thể kết nối đến máy chủ Firebase.\nVui lòng thử lại sau.");
             yield break;
         }
 
-        bool             done         = false;
+        // Tải RemoteGameConfig qua GameConfigRepository (Firestore)
+        bool             fetchDone    = false;
         RemoteGameConfig remoteConfig = null;
         string           fetchError   = null;
 
-        firebaseService.FetchConfig(
-            onSuccess: cfg   => { remoteConfig = cfg;   done = true; },
-            onFailure: error => { fetchError   = error; done = true; }
+        GameConfigRepository.Instance.GetRemoteConfig(
+            onSuccess: cfg   => { remoteConfig = cfg;   fetchDone = true; },
+            onFailure: error => { fetchError   = error; fetchDone = true; }
         );
 
-        yield return new WaitUntil(() => done);
+        yield return new WaitUntil(() => fetchDone);
 
         if (fetchError != null)
         {
-            Debug.LogWarning($"[LoadAndCheckFlowController] Firebase error: {fetchError}");
+            Debug.LogWarning($"[LoadAndCheckFlowController] Firestore GameConfig Error: {fetchError}");
             view.ShowFirebaseErrorPanel(
                 "Không thể kết nối đến máy chủ.\nVui lòng thử lại sau.");
             yield break;
@@ -107,7 +126,7 @@ public class LoadAndCheckFlowController : MonoBehaviour
         }
 
         // ── Bước 5: So sánh phiên bản local với MinSupportedVersion server ───
-        //   GameInfo.Version                 = phiên bản bản game người chơi đang cài
+        //   GameInfo.Version                 = phiên bản game người chơi đang cài
         //   remoteConfig.MinSupportedVersion = phiên bản tối thiểu server yêu cầu
         if (IsVersionLower(GameInfo.Version, remoteConfig.MinSupportedVersion))
         {
@@ -126,9 +145,10 @@ public class LoadAndCheckFlowController : MonoBehaviour
         Debug.Log($"[LoadAndCheckFlowController] Kiểm tra OK. " +
                   $"Local={GameInfo.Version} / MinSupported={remoteConfig.MinSupportedVersion}");
 
-        if (firebaseService != null && firebaseService.CurrentUser != null)
+        var currentAuth = authService != null ? authService : FirebaseAuthService.Instance;
+        if (currentAuth != null && currentAuth.CurrentUser != null)
         {
-            var user = firebaseService.CurrentUser;
+            var user = currentAuth.CurrentUser;
             string username = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : user.Email;
             Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên đăng nhập thành công cho: {user.Email}");
 

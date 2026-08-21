@@ -1,4 +1,4 @@
-﻿// <copyright file="GoogleSignIn.cs" company="Google Inc.">
+// <copyright file="GoogleSignIn.cs" company="Google Inc.">
 // Copyright (C) 2017 Google Inc. All Rights Reserved.
 //
 //  Licensed under the Apache License, Version 2.0 (the "License");
@@ -164,7 +164,7 @@ namespace Google {
     /// </summary>
     [Serializable]
     public class SignInException : Exception {
-      internal SignInException(GoogleSignInStatusCode status) {
+      internal SignInException(GoogleSignInStatusCode status) : base($"Google Sign-In Error: {status}") {
         Status = status;
       }
 

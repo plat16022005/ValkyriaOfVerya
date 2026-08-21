@@ -40,7 +40,7 @@ public class LoginSceneView : MonoBehaviour
     [SerializeField] private TextMeshProUGUI loginErrorText;
     [SerializeField] private GameObject      loginLoadingIndicator;
     [SerializeField] private Button          submitLoginButton;
-    [SerializeField] private Button          googleLoginButton; 
+    [SerializeField] private Button          googleLoginButton;
     [SerializeField] private Button          backButton;
     [SerializeField] private Button          openRegisterButton;
     [SerializeField] private Button          openForgotPasswordButton;
