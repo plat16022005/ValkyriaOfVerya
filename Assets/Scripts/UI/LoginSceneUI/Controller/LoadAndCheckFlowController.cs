@@ -149,13 +149,25 @@ public class LoadAndCheckFlowController : MonoBehaviour
         if (currentAuth != null && currentAuth.CurrentUser != null)
         {
             var user = currentAuth.CurrentUser;
-            string username = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : user.Email;
-            Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên đăng nhập thành công cho: {user.Email}");
 
             // Tắt Loading Panel, bật BGM và Animations khi lấy thông tin xong
             view.ShowCharacterAndLoginButton();
-            view.ShowNoticeDialog("Thành Công", $"Đăng nhập thành công!\nXin chào {username}.");
-            view.OpenEnterGame();
+
+            if (user.IsAnonymous)
+            {
+                // Anonymous (Guest) user: vào thẳng game, không hiện dialog
+                Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên khách (Anonymous UID: {user.UserId})");
+                view.OpenEnterGame();
+            }
+            else
+            {
+                string username = !string.IsNullOrEmpty(user.DisplayName)
+                    ? user.DisplayName
+                    : (!string.IsNullOrEmpty(user.Email) ? user.Email : "Người chơi");
+                Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên đăng nhập thành công cho: {user.Email}");
+                view.ShowNoticeDialog("Thành Công", $"Đăng nhập thành công!\nXin chào {username}.");
+                view.OpenEnterGame();
+            }
         }
         else
         {

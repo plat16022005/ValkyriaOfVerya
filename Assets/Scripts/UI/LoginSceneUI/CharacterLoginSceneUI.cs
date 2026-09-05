@@ -9,6 +9,7 @@ using UnityEngine;
 public class CharacterLoginSceneUI : MonoBehaviour
 {
     [SerializeField] private Animator animator;
+    
 
     /// <summary>
     /// Khởi động đếm ngược 2 giây rồi chuyển Animator sang trạng thái "Started".

@@ -31,6 +31,7 @@ public class AuthController : MonoBehaviour
         {
             view.OnSubmitLogin += HandleLogin;
             view.OnSubmitGoogleLogin += HandleGoogleLogin;
+            view.OnSubmitGuestLogin += HandleGuestLogin;
             view.OnSubmitRegister += HandleRegister;
             view.OnSubmitForgotPassword += HandleForgotPassword;
             view.OnOpenRegisterClicked += HandleOpenRegister;
@@ -46,6 +47,7 @@ public class AuthController : MonoBehaviour
         {
             view.OnSubmitLogin -= HandleLogin;
             view.OnSubmitGoogleLogin -= HandleGoogleLogin;
+            view.OnSubmitGuestLogin -= HandleGuestLogin;
             view.OnSubmitRegister -= HandleRegister;
             view.OnSubmitForgotPassword -= HandleForgotPassword;
             view.OnOpenRegisterClicked -= HandleOpenRegister;
@@ -74,6 +76,26 @@ public class AuthController : MonoBehaviour
     }
 
     // ── Auth Logic Handlers ──────────────────────────────────────────────────
+
+    private void HandleGuestLogin()
+    {
+        if (view == null) return;
+
+        view.SetLoginLoading(true);
+        EnsureAuthService().SignInAnonymously(
+            user =>
+            {
+                view.SetLoginLoading(false);
+                Debug.Log($"[AuthController] Đăng nhập khách thành công (UID: {user.UserId})");
+                view.OpenEnterGame();
+            },
+            error =>
+            {
+                view.SetLoginLoading(false);
+                view.ShowNoticeDialog("Lỗi", $"Không thể đăng nhập khách.\n{error}");
+                Debug.LogWarning($"[AuthController] Đăng nhập khách thất bại: {error}");
+            });
+    }
 
     private void HandleLogin(string email, string password)
     {

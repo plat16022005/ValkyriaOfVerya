@@ -9,7 +9,9 @@ using Firebase.Extensions;
 /// </summary>
 public class UserRepository : IUserRepository
 {
-    private const string COLLECTION_USERS = "Users";
+    private const string COLLECTION_USERS    = "Users";
+    private const string COLLECTION_COUNTERS = "Counters";
+    private const string ACCOUNT_STATS_DOC   = "AccountStats";
 
     // ── Singleton Instance ───────────────────────────────────────────────────
     public static UserRepository Instance { get; } = new UserRepository();
@@ -66,6 +68,82 @@ public class UserRepository : IUserRepository
         }
 
         SaveUserProfile(profile.UserId, profile.Username, profile.Email, onSuccess, onFailure);
+    }
+
+    /// <summary>
+    /// Tăng bộ đếm kiểm kê tài khoản trong Counters/AccountStats (fire-and-forget).
+    /// </summary>
+    /// <param name="accountType">Tên field: "GuestCount" | "EmailCount" | "GoogleCount"</param>
+    public void IncrementAccountCount(string accountType)
+    {
+        if (string.IsNullOrEmpty(accountType)) return;
+
+        var statsRef = FirebaseFirestore.DefaultInstance
+            .Collection(COLLECTION_COUNTERS)
+            .Document(ACCOUNT_STATS_DOC);
+
+        var update = new Dictionary<string, object>
+        {
+            { accountType, FieldValue.Increment(1) }
+        };
+
+        // SetAsync với merge: tạo document nếu chưa có, cộng dồn nếu đã có
+        statsRef.SetAsync(update, SetOptions.MergeAll)
+            .ContinueWithOnMainThread(task =>
+            {
+                if (task.IsFaulted || task.IsCanceled)
+                    Debug.LogWarning($"[UserRepository] IncrementAccountCount('{accountType}') Failed: " +
+                                     $"{task.Exception?.Flatten().InnerException?.Message}");
+                else
+                    Debug.Log($"[UserRepository] AccountStats.{accountType} +1");
+            });
+    }
+
+    /// <summary>
+    /// Cấp phát tên "GuestX" kế tiếp bằng Transaction trên Counters/AccountStats.GuestCount.
+    /// Vừa đánh số thứ tự vừa kiểm kê Guest trong một bước.
+    /// </summary>
+    public void AllocateGuestUsername(Action<string> onSuccess, Action<string> onFailure)
+    {
+        var db         = FirebaseFirestore.DefaultInstance;
+        var statsRef   = db.Collection(COLLECTION_COUNTERS).Document(ACCOUNT_STATS_DOC);
+
+        db.RunTransactionAsync(transaction =>
+        {
+            return transaction.GetSnapshotAsync(statsRef).ContinueWith(snapTask =>
+            {
+                long currentCount = 0;
+                if (snapTask.Result.Exists &&
+                    snapTask.Result.TryGetValue("GuestCount", out long val))
+                {
+                    currentCount = val;
+                }
+
+                long newCount = currentCount + 1;
+                transaction.Set(statsRef, new Dictionary<string, object>
+                {
+                    { "GuestCount", newCount }
+                }, SetOptions.MergeAll);
+
+                return $"Guest{newCount}";
+            });
+        })
+        .ContinueWithOnMainThread(task =>
+        {
+            if (task.IsFaulted || task.IsCanceled)
+            {
+                string error = task.Exception?.Flatten().InnerException?.Message
+                               ?? "Không thể cấp phát tên Guest.";
+                Debug.LogWarning($"[UserRepository] AllocateGuestUsername Failed: {error}");
+                onFailure?.Invoke(error);
+            }
+            else
+            {
+                string username = task.Result;
+                Debug.Log($"[UserRepository] AccountStats.GuestCount +1 → username: {username}");
+                onSuccess?.Invoke(username);
+            }
+        });
     }
 
     /// <summary>

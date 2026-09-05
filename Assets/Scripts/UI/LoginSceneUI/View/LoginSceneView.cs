@@ -31,6 +31,7 @@ public class LoginSceneView : MonoBehaviour
     [SerializeField] private LogoLoginSceneUI      logoLoginSceneUI;
     [SerializeField] private GameObject            logoGame;
     [SerializeField] private GameObject            loginButton;
+    [SerializeField] private Button                guestLoginButton;
     [SerializeField] private AudioSource     bgmAudioSource;
 
     [Header("── Login Form Panel ──────────────────────")]
@@ -84,6 +85,7 @@ public class LoginSceneView : MonoBehaviour
     public event Action OnOpenForgotPasswordClicked;
     public event Action OnBackToLoginClicked;
     public event Action OnLogoutClicked;
+    public event Action OnSubmitGuestLogin;
 
     // ─────────────────────────────────────────────────────────────────────────
     private void Awake()
@@ -98,7 +100,8 @@ public class LoginSceneView : MonoBehaviour
 
         // Gán sự kiện click nút bấm UI
         if (submitLoginButton != null) submitLoginButton.onClick.AddListener(OnLoginClick);
-        if (googleLoginButton != null) googleLoginButton.onClick.AddListener(() => OnSubmitGoogleLogin?.Invoke());
+        if (googleLoginButton != null)  googleLoginButton.onClick.AddListener(() => OnSubmitGoogleLogin?.Invoke());
+        if (guestLoginButton != null)   guestLoginButton.onClick.AddListener(() => OnSubmitGuestLogin?.Invoke());
         if (backButton != null) backButton.onClick.AddListener(CloseAuthFormPanels);
         if (openRegisterButton != null) openRegisterButton.onClick.AddListener(() => OnOpenRegisterClicked?.Invoke());
         if (openForgotPasswordButton != null) openForgotPasswordButton.onClick.AddListener(() => OnOpenForgotPasswordClicked?.Invoke());

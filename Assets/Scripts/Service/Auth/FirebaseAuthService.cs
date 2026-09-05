@@ -130,15 +130,91 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
 
             string displayName = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : (user.Email ?? "Google User");
 
-            // Ủy thác lưu hồ sơ sang UserRepository
-            EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "", () =>
+            // Kiểm tra xem đã có profile chưa (phân biệt tài khoản mới vs đăng nhập lại)
+            EnsureUserRepository().GetUserProfile(user.UserId,
+                _ =>
+                {
+                    // Đã có profile → chỉ cập nhật LastLogin
+                    EnsureUserRepository().UpdateLastLogin(user.UserId);
+                    onSuccess?.Invoke(user);
+                },
+                __ =>
+                {
+                    // Tài khoản mới → lưu profile và tăng counter
+                    EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "", () =>
+                    {
+                        EnsureUserRepository().IncrementAccountCount("GoogleCount");
+                        onSuccess?.Invoke(user);
+                    }, err =>
+                    {
+                        Debug.LogWarning($"[FirebaseAuthService] Lưu thông tin Firestore cho Google User thất bại: {err}");
+                        onSuccess?.Invoke(user);
+                    });
+                });
+        });
+    }
+
+    // ── Public API: Sign In Anonymously (Guest) ──────────────────────────────
+
+    public void SignInAnonymously(Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        if (Auth == null)
+        {
+            onFailure?.Invoke("Chưa khởi tạo Firebase Authentication.");
+            return;
+        }
+
+        Auth.SignInAnonymouslyAsync().ContinueWithOnMainThread(task =>
+        {
+            if (task.IsCanceled)
             {
-                onSuccess?.Invoke(user);
-            }, err =>
+                onFailure?.Invoke("Đăng nhập khách bị hủy.");
+                return;
+            }
+            if (task.IsFaulted)
             {
-                Debug.LogWarning($"[FirebaseAuthService] Lưu thông tin Firestore cho Google User thất bại: {err}");
-                onSuccess?.Invoke(user);
-            });
+                string message = GetVietnameseErrorMessage(task.Exception);
+                Debug.LogWarning($"[FirebaseAuthService] Anonymous Sign In Failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            AuthResult result = task.Result;
+            FirebaseUser user = result.User;
+            Debug.Log($"[FirebaseAuthService] Đăng nhập khách thành công (UID: {user.UserId})");
+
+            // Kiểm tra xem Guest đã có profile chưa (tái sử dụng Anonymous session)
+            EnsureUserRepository().GetUserProfile(user.UserId,
+                existingProfile =>
+                {
+                    // Đã có profile → cập nhật LastLogin rồi vào game
+                    EnsureUserRepository().UpdateLastLogin(user.UserId);
+                    onSuccess?.Invoke(user);
+                },
+                _ =>
+                {
+                    // Chưa có profile → cấp phát GuestX và lưu mới
+                    EnsureUserRepository().AllocateGuestUsername(
+                        guestName =>
+                        {
+                            EnsureUserRepository().SaveUserProfile(user.UserId, guestName, "",
+                                () =>
+                                {
+                                    Debug.Log($"[FirebaseAuthService] Đã lưu profile Guest: {guestName} (UID: {user.UserId})");
+                                    onSuccess?.Invoke(user);
+                                },
+                                saveErr =>
+                                {
+                                    Debug.LogWarning($"[FirebaseAuthService] Lưu profile Guest thất bại: {saveErr}");
+                                    onSuccess?.Invoke(user); // Vẫn vào game dù lưu thất bại
+                                });
+                        },
+                        allocErr =>
+                        {
+                            Debug.LogWarning($"[FirebaseAuthService] Cấp phát GuestUsername thất bại: {allocErr}");
+                            onSuccess?.Invoke(user); // Vẫn vào game dù không có username
+                        });
+                });
         });
     }
 
@@ -183,6 +259,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                 // Ủy thác lưu hồ sơ sang UserRepository
                 EnsureUserRepository().SaveUserProfile(user.UserId, username, email, () =>
                 {
+                    EnsureUserRepository().IncrementAccountCount("EmailCount");
                     onSuccess?.Invoke(user);
                 }, err =>
                 {

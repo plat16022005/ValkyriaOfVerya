@@ -22,7 +22,12 @@ public interface IAuthService
     void SignInWithGoogle(string idToken, Action<FirebaseUser> onSuccess, Action<string> onFailure);
 
     /// <summary>
-    /// Đăng ký tài khoản mới bằng Username, Email và Password.
+    /// Đăng nhập ẩn danh (Firebase Anonymous Auth) — dành cho tài khoản Khách.
+    /// </summary>
+    void SignInAnonymously(Action<FirebaseUser> onSuccess, Action<string> onFailure);
+
+    /// <summary>
+    /// Đăng ký tài khoản mới bằng Email và Password.
     /// </summary>
     void RegisterWithEmail(string username, string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure);
 
