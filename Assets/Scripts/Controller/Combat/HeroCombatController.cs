@@ -28,6 +28,7 @@ public class HeroCombatController : MonoBehaviour
     public HeroRuntimeStats RuntimeStats { get; private set; }
     public ISkillService SkillService { get; private set; }
     public ISkillPointService SkillPointService { get; private set; }
+    public IStatusEffectService EffectService { get; private set; }
 
     public bool IsDead => RuntimeStats != null && RuntimeStats.IsDead;
     public bool CanUnleashUltimate => SkillService != null ? SkillService.CanCastUltimate() : (RuntimeStats != null && RageService.CanUnleashUltimate(RuntimeStats.CurrentRage, RuntimeStats.MaxRage));
@@ -36,6 +37,9 @@ public class HeroCombatController : MonoBehaviour
     // ── C# Events (Dành cho View / UI / Animation) ───────────────────────────
     /// <summary>Bắn ra khi Máu thay đổi: (CurrentHp, MaxHp).</summary>
     public event Action<float, float> OnHpChanged;
+
+    /// <summary>Bắn ra khi Giáp Ảo (Shield) thay đổi: (CurrentShield).</summary>
+    public event Action<float> OnShieldChanged;
 
     /// <summary>Bắn ra khi Nộ Khí thay đổi: (CurrentRage, MaxRage).</summary>
     public event Action<float, float> OnRageChanged;
@@ -78,13 +82,64 @@ public class HeroCombatController : MonoBehaviour
         baseStats = stats;
         RuntimeStats = HeroStatService.CreateRuntimeStats(baseStats, userData);
         SkillPointService = pointService ?? new SkillPointService();
+        EffectService = new StatusEffectService(this);
 
         // Khởi tạo Service Kỹ năng thông qua Factory
-        SkillService = SkillServiceFactory.Create(stats != null ? stats.HeroId : string.Empty);
+        SkillService = SkillServiceFactory.Create(stats);
         SkillService.Initialize(this, stats != null ? stats.HeroSkillConfig : null, SkillPointService);
 
         OnHpChanged?.Invoke(RuntimeStats.CurrentHp, RuntimeStats.MaxHp);
+        OnShieldChanged?.Invoke(RuntimeStats.Shield);
         OnRageChanged?.Invoke(RuntimeStats.CurrentRage, RuntimeStats.MaxRage);
+    }
+
+    // ── VÒNG ĐỜI TRẬN ĐẤU & HIỆU ỨNG (COMBAT LIFECYCLE & STATUS EFFECTS) ─────
+
+    /// <summary>
+    /// Gọi bởi Turn Manager ngay khi VÀO TRẬN ĐẤU (trước khi tính toán thứ tự lượt).
+    /// Kích hoạt các nội tại đầu trận: Tăng tốc độ, tạo khiên khởi đầu, hào quang (Aura)...
+    /// </summary>
+    public void OnCombatStart(List<HeroCombatController> allAllies = null, List<HeroCombatController> allEnemies = null)
+    {
+        if (IsDead) return;
+        SkillService?.OnCombatStart(allAllies, allEnemies);
+    }
+
+    /// <summary>
+    /// Gọi bởi Turn Manager khi tới lượt của Hero này.
+    /// Kích hoạt DoT/HoT đầu lượt, kiểm tra nếu chết hoặc bị khống chế (Choáng) thì trả về false (Mất lượt).
+    /// </summary>
+    public bool OnTurnStart()
+    {
+        if (IsDead) return false;
+
+        // 1. Kích hoạt hiệu ứng đầu lượt (DoT trừ máu, HoT hồi phục)
+        EffectService?.TriggerTurnStart();
+
+        // 2. Nếu tử trận do DoT đầu lượt -> Kết thúc lượt
+        if (IsDead) return false;
+
+        // 3. Kiểm tra quyền hành động (Stun, Freeze...)
+        bool canAct = EffectService == null || EffectService.CanAct();
+        return canAct;
+    }
+
+    /// <summary>
+    /// Gọi bởi Turn Manager sau khi Hero hoàn thành hành động.
+    /// Giảm số lượt hiệu lực và dọn dẹp các hiệu ứng đã hết hạn.
+    /// </summary>
+    public void OnTurnEnd()
+    {
+        if (IsDead) return;
+        EffectService?.TriggerTurnEnd();
+    }
+
+    /// <summary>
+    /// Gán một hiệu ứng trạng thái lên Hero này.
+    /// </summary>
+    public void ApplyEffect(BaseStatusEffect effect, HeroCombatController caster = null)
+    {
+        EffectService?.ApplyEffect(effect, caster ?? this);
     }
 
     // ── KỸ NĂNG THEO KIẾN TRÚC SKILL SERVICE ──────────────────────────────────
@@ -163,12 +218,16 @@ public class HeroCombatController : MonoBehaviour
     {
         if (IsDead) return;
 
-        // 1. Trừ máu thời gian thực
+        // 1. Cho phép các hiệu ứng phòng thủ (Khiên chắn...) can thiệp và hấp thụ sát thương
+        EffectService?.ModifyIncomingDamage(ref damageResult, attacker);
+
+        // 2. Trừ máu & giáp ảo thời gian thực (TakeDamage tự động trừ vào Giáp ảo trước)
         RuntimeStats.TakeDamage(damageResult.FinalDamage);
         OnHpChanged?.Invoke(RuntimeStats.CurrentHp, RuntimeStats.MaxHp);
+        OnShieldChanged?.Invoke(RuntimeStats.Shield);
         OnTakeHit?.Invoke(damageResult, attacker);
 
-        // 2. Tích lũy +15 Nộ Khí khi bị đánh
+        // 3. Tích lũy +15 Nộ Khí khi bị đánh
         if (!RuntimeStats.IsDead)
         {
             float oldRage = RuntimeStats.CurrentRage;
@@ -181,8 +240,20 @@ public class HeroCombatController : MonoBehaviour
         }
         else
         {
+            EffectService?.ClearAllEffects();
             OnDied?.Invoke(this);
         }
+    }
+
+    /// <summary>
+    /// Cộng thêm Giáp Ảo (Khiên Chắn) cho Tướng và thông báo tới UI.
+    /// </summary>
+    public void AddShield(float amount)
+    {
+        if (IsDead || amount <= 0f) return;
+
+        RuntimeStats.AddShield(amount);
+        OnShieldChanged?.Invoke(RuntimeStats.Shield);
     }
 
     /// <summary>
@@ -197,6 +268,46 @@ public class HeroCombatController : MonoBehaviour
         OnHealed?.Invoke(actualHealed, healer);
 
         return actualHealed;
+    }
+
+    /// <summary>
+    /// Nhận nạp Nộ Khí từ đồng đội hoặc kỹ năng hỗ trợ (VD: Tingyun nạp nộ cho DPS).
+    /// </summary>
+    public float ReceiveRage(float amount, HeroCombatController source = null)
+    {
+        if (IsDead || RuntimeStats == null || amount <= 0f) return 0f;
+
+        float oldRage = RuntimeStats.CurrentRage;
+        float newRage = Mathf.Min(RuntimeStats.MaxRage, oldRage + amount);
+        RuntimeStats.SetRage(newRage);
+        NotifyRageChanged();
+
+        float actualGained = newRage - oldRage;
+        return actualGained;
+    }
+
+    /// <summary>
+    /// Thông báo cập nhật Máu tới UI khi MaxHp thay đổi từ Buff/Debuff.
+    /// </summary>
+    public void NotifyHpChanged()
+    {
+        if (RuntimeStats == null) return;
+        OnHpChanged?.Invoke(RuntimeStats.CurrentHp, RuntimeStats.MaxHp);
+    }
+
+    /// <summary>
+    /// Trừ Nộ Khí trực tiếp khi bị đòn đánh cắt nộ hoặc hút nộ.
+    /// </summary>
+    public float ReduceRage(float amount)
+    {
+        if (IsDead || RuntimeStats == null || amount <= 0f) return 0f;
+
+        float oldRage = RuntimeStats.CurrentRage;
+        float newRage = Mathf.Max(0f, oldRage - amount);
+        RuntimeStats.SetRage(newRage);
+        NotifyRageChanged();
+
+        return oldRage - newRage;
     }
 
     /// <summary>

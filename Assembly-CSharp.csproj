@@ -64,6 +64,7 @@
     <Compile Include="Assets\Scripts\Service\Auth\IAuthService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LogoLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Resource\ISkillPointService.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\StatModifierEffect.cs" />
     <Compile Include="Assets\Scripts\Service\Core\FirebaseInitService.cs" />
     <Compile Include="Assets\Scripts\Repository\GameConfig\GameConfigRepository.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\SkillServiceFactory.cs" />
@@ -72,6 +73,7 @@
     <Compile Include="Assets\GoogleSignIn\GoogleSignInConfiguration.cs" />
     <Compile Include="Assets\Scripts\Service\Auth\FirebaseAuthService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\DefaultHeroSkillService.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\DotStatusEffect.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\IDamageCalculator.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\PopupNoticeLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Resource\SkillPointService.cs" />
@@ -79,11 +81,14 @@
     <Compile Include="Assets\Scripts\Repository\User\UserRepository.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\View\LoginSceneView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\LoadAndCheckFlowController.cs" />
+    <Compile Include="Assets\Scripts\Service\Combat\StatusEffect\StatusEffectService.cs" />
     <Compile Include="Assets\Scripts\Service\Core\IFirebaseInitService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\HeroStatService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\CharacterLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Model\SkillResult.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\ShieldStatusEffect.cs" />
     <Compile Include="Assets\Scripts\Model\UserHeroData.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\BaseStatusEffect.cs" />
     <Compile Include="Assets\GoogleSignIn\Future.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\ISkillService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\BaseHeroSkillService.cs" />
@@ -99,6 +104,7 @@
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\StatusTextLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Resource\RageService.cs" />
     <Compile Include="Assets\GoogleSignIn\Impl\NativeFuture.cs" />
+    <Compile Include="Assets\Scripts\Service\Combat\StatusEffect\IStatusEffectService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\HitomiSkillService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LoadingText.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\TargetScopeService.cs" />
@@ -106,6 +112,7 @@
     <Compile Include="Assets\Scripts\Controller\Combat\CombatSystemDemo.cs" />
     <Compile Include="Assets\Scripts\Model\RemoteGameConfig.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\AuthController.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\StunStatusEffect.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Assets\TextMesh Pro\Shaders\TMPro.cginc" />

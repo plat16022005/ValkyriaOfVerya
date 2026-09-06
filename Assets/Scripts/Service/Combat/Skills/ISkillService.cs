@@ -53,9 +53,15 @@ public interface ISkillService
         List<HeroCombatController> allEnemies = null
     );
 
-    // ── 4. Nội Tại (Passive Skill) ──────────────────────────────────────────
+    // ── 4. Nội Tại (Passive Skill) & Khởi Đầu Trận Đấu ──────────────────────
     /// <summary>
-    /// Kiểm tra và kích hoạt hiệu ứng bị động khi thỏa mãn điều kiện (VD: HP < 50% tăng 20% ATK).
+    /// Kích hoạt NGAY KHI VÀO TRẬN (trước khi tính toán thứ tự lượt).
+    /// Dành cho các nội tại: Tăng tốc độ đầu trận, tự bật khiên, hiệu ứng hào quang (Aura)...
+    /// </summary>
+    void OnCombatStart(List<HeroCombatController> allAllies = null, List<HeroCombatController> allEnemies = null);
+
+    /// <summary>
+    /// Kiểm tra và kích hoạt hiệu ứng bị động khi thỏa mãn điều kiện (VD: HP <= 50% tăng 20% ATK).
     /// </summary>
     void ApplyPassiveSkill(List<HeroCombatController> allAllies = null, List<HeroCombatController> allEnemies = null);
 

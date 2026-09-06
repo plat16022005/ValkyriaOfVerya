@@ -56,6 +56,11 @@ public abstract class BaseHeroSkillService : ISkillService
         List<HeroCombatController> allEnemies = null
     );
 
+    public virtual void OnCombatStart(
+        List<HeroCombatController> allAllies = null, 
+        List<HeroCombatController> allEnemies = null
+    ) { }
+
     public virtual void ApplyPassiveSkill(
         List<HeroCombatController> allAllies = null, 
         List<HeroCombatController> allEnemies = null

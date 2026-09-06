@@ -10,6 +10,7 @@ public class HeroRuntimeStats
     // ── Chỉ Số Chiến Đấu Thực Tế ──────────────────────────────────────────────
     public float MaxHp { get; set; }
     public float CurrentHp { get; set; }
+    public float Shield { get; set; } = 0f; // Giáp Ảo / Khiên Chắn (Hấp thụ sát thương trước Máu)
     public float Atk { get; set; }
     public float Def { get; set; }
     public float Speed { get; set; }
@@ -31,6 +32,7 @@ public class HeroRuntimeStats
     {
         MaxHp = Mathf.Max(1f, maxHp);
         CurrentHp = MaxHp;
+        Shield = 0f;
         Atk = Mathf.Max(0f, atk);
         Def = Mathf.Max(0f, def);
         Speed = Mathf.Max(1f, speed);
@@ -41,15 +43,56 @@ public class HeroRuntimeStats
     }
 
     /// <summary>
-    /// Giảm máu khi nhận sát thương. Trả về lượng máu thực tế bị mất.
+    /// Cộng thêm Giáp Ảo (Khiên Chắn).
+    /// </summary>
+    public void AddShield(float amount)
+    {
+        if (IsDead || amount <= 0f) return;
+        Shield = Mathf.Max(0f, Shield + amount);
+    }
+
+    /// <summary>
+    /// Đặt lượng Giáp Ảo trực tiếp.
+    /// </summary>
+    public void SetShield(float amount)
+    {
+        Shield = Mathf.Max(0f, amount);
+    }
+
+    /// <summary>
+    /// Giảm sát thương: Trừ vào Giáp Ảo trước, nếu hết Giáp Ảo thì trừ tiếp vào Máu.
+    /// Trả về lượng Máu thực tế bị mất.
     /// </summary>
     public int TakeDamage(int damageAmount)
     {
         if (IsDead || damageAmount <= 0) return 0;
 
-        float oldHp = CurrentHp;
-        CurrentHp = Mathf.Max(0f, CurrentHp - damageAmount);
-        return Mathf.RoundToInt(oldHp - CurrentHp);
+        int remainingDamage = damageAmount;
+
+        // 1. Trừ vào Giáp Ảo (Shield) trước
+        if (Shield > 0f)
+        {
+            if (remainingDamage <= Shield)
+            {
+                Shield -= remainingDamage;
+                remainingDamage = 0;
+            }
+            else
+            {
+                remainingDamage -= Mathf.RoundToInt(Shield);
+                Shield = 0f;
+            }
+        }
+
+        // 2. Sát thương còn lại trừ vào Máu gốc
+        if (remainingDamage > 0)
+        {
+            float oldHp = CurrentHp;
+            CurrentHp = Mathf.Max(0f, CurrentHp - remainingDamage);
+            return Mathf.RoundToInt(oldHp - CurrentHp);
+        }
+
+        return 0;
     }
 
     /// <summary>

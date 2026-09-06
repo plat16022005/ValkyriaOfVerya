@@ -7,7 +7,21 @@ using UnityEngine;
 /// </summary>
 public class HitomiSkillService : BaseHeroSkillService
 {
-    private bool isPassiveTriggered = false;
+    public override void Initialize(HeroCombatController owner, HeroSkillConfig config, ISkillPointService skillPointService)
+    {
+        base.Initialize(owner, config, skillPointService);
+
+        // Hitomi tự đăng ký lắng nghe sự kiện máu thay đổi vì nội tại "Huyết Kiếm" kích hoạt theo % Máu
+        if (Owner != null)
+        {
+            Owner.OnHpChanged += OnOwnerHpChanged;
+        }
+    }
+
+    private void OnOwnerHpChanged(float currentHp, float maxHp)
+    {
+        ApplyPassiveSkill();
+    }
 
     // ── 1. ĐÁNH THƯỜNG (KIẾM KHÍ TRẢM) ─────────────────────────────────────────
     public override SkillResult ExecuteNormalAttack(
@@ -160,23 +174,47 @@ public class HitomiSkillService : BaseHeroSkillService
         return result;
     }
 
-    // ── 4. NỘI TẠI (HUYẾT KIẾM - TĂNG 20% ATK KHI MÁU < 50%) ───────────────────
+    // ── 4. NỘI TẠI (HUYẾT KIẾM - TĂNG 20% ATK KHI MÁU <= 50%) ──────────────────
     public override void ApplyPassiveSkill(
         List<HeroCombatController> allAllies = null, 
         List<HeroCombatController> allEnemies = null)
     {
-        if (isPassiveTriggered || Owner == null || Owner.IsDead || Owner.RuntimeStats == null) return;
+        if (Owner == null || Owner.IsDead || Owner.RuntimeStats == null || Owner.EffectService == null) return;
 
+        const string passiveEffectId = "passive_hitomi_bloodblade";
+        float hpPercent = Owner.RuntimeStats.HpNormalized * 100f;
         float hpThreshold = 50f;
-        float atkBonus = 20f;
+        float atkBonusPercent = 20f;
 
-        if (Owner.RuntimeStats.HpNormalized * 100f <= hpThreshold)
+        bool hasPassiveBuff = Owner.EffectService.HasEffect(passiveEffectId);
+
+        if (hpPercent <= hpThreshold)
         {
-            isPassiveTriggered = true;
-            float addedAtk = Owner.RuntimeStats.Atk * (atkBonus / 100f);
-            Owner.RuntimeStats.Atk += addedAtk;
+            // Máu <= 50% và chưa có Buff -> Kích hoạt Huyết Kiếm
+            if (!hasPassiveBuff)
+            {
+                var passiveEffect = new StatModifierEffect(
+                    effectId: passiveEffectId,
+                    effectName: Config != null && Config.PassiveSkill != null ? Config.PassiveSkill.passiveName : "Huyết Kiếm",
+                    durationTurns: 9999, // Duy trì chừng nào máu còn <= 50%
+                    stat: StatType.Atk,
+                    modType: ModifierType.Percent,
+                    modifierValue: atkBonusPercent,
+                    isDebuff: false
+                );
 
-            Debug.Log($"🔥 [PASSIVE KÍCH HOẠT] {Owner.name} kích hoạt Huyết Kiếm! Máu <= {hpThreshold}%, tăng +{addedAtk} ATK (Hiện tại: {Owner.RuntimeStats.Atk})");
+                Owner.ApplyEffect(passiveEffect, Owner);
+                Debug.Log($"🔥 [PASSIVE KÍCH HOẠT] {Owner.name} máu tụt còn {hpPercent:F1}% <= {hpThreshold}%, tự động kích hoạt [{passiveEffect.EffectName}] (+{atkBonusPercent}% ATK)!");
+            }
+        }
+        else
+        {
+            // Máu được hồi phục > 50% -> Tự động gỡ bỏ buff Huyết Kiếm và trả lại ATK
+            if (hasPassiveBuff)
+            {
+                Owner.EffectService.RemoveEffect(passiveEffectId);
+                Debug.Log($"✨ [PASSIVE TẮT] {Owner.name} được hồi máu lên {hpPercent:F1}% > {hpThreshold}%, gỡ bỏ Huyết Kiếm!");
+            }
         }
     }
 }

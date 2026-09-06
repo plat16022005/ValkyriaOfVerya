@@ -121,6 +121,18 @@ public class CombatSystemDemo : MonoBehaviour
         List<HeroCombatController> allies = new List<HeroCombatController> { hitomi };
         List<HeroCombatController> enemies = new List<HeroCombatController> { e1, e2, e3, e4 };
 
+        // Đăng ký lắng nghe sự kiện OnTakeHit cho tất cả Enemy để in Debug chi tiết mỗi khi bị đánh
+        foreach (var enemy in enemies)
+        {
+            var targetEnemy = enemy;
+            targetEnemy.OnTakeHit += (dmgResult, attacker) =>
+            {
+                string critTxt = dmgResult.IsCrit ? "💥 [CRITICAL!]" : "";
+                string attackerName = attacker != null ? attacker.name : "DoT / Ngoại cảnh";
+                Debug.Log($"   🩸 [ON TAKE HIT] {targetEnemy.name} bị [{attackerName}] đánh trúng! Nhận {dmgResult.FinalDamage} sát thương {critTxt} ➔ Máu còn lại: {targetEnemy.RuntimeStats.CurrentHp:F0}/{targetEnemy.RuntimeStats.MaxHp:F0}");
+            };
+        }
+
         var config = hitomi.SkillService.Config;
         Debug.Log("📋 TRẬN HÌNH ĐỊCH 3x3 (3 Hàng x 3 Cột):");
         Debug.Log("   [Hàng Sau 2 - Back]   (Trống)           (Trống)             🔴 Enemy 4 (Col 2)");
@@ -178,6 +190,53 @@ public class CombatSystemDemo : MonoBehaviour
         int heavyDamage = Mathf.RoundToInt(hitomi.RuntimeStats.MaxHp * 0.6f);
         hitomi.ReceiveDamage(new DamageResult(heavyDamage, heavyDamage, 0, false), e1);
         Debug.Log($"   🔵 Hitomi ATK sau khi kích hoạt nội tại: {hitomi.RuntimeStats.Atk}");
+        Debug.Log("----------------------------------------------------------");
+
+        // ── BƯỚC 6: MÔ PHỎNG STATUS EFFECT (DoT, CHOÁNG, KHIÊN CHẮN, BUFF) ────
+        Debug.Log("➡️ BƯỚC 6: MÔ PHỎNG HỆ THỐNG EFFECT ĐA HÌNH (STATUS EFFECT SERVICE)");
+
+        // 6.1. Hitomi gán Thiêu Đốt (DoT 3 lượt, 150 dame) và Choáng (Stun 1 lượt) lên Enemy 1
+        var burnEffect = new DotStatusEffect("effect_burn", "Thiêu Đốt", durationTurns: 3, damagePerTurn: 150f, maxStacks: 3);
+        var stunEffect = new StunStatusEffect("effect_stun", "Choáng", durationTurns: 1);
+        
+        e1.ApplyEffect(burnEffect, hitomi);
+        e1.ApplyEffect(stunEffect, hitomi);
+
+        Debug.Log($"   🔥 Đã gán [Thiêu Đốt - 3 Lượt, 150 Sát Thương] và [Choáng - 1 Lượt] lên {e1.name}. HP hiện tại: {e1.RuntimeStats.CurrentHp}/{e1.RuntimeStats.MaxHp}");
+
+        // 6.2. LƯỢT 1 CỦA ENEMY 1
+        Debug.Log($"   ⏳ --- BẮT ĐẦU LƯỢT 1 CỦA {e1.name} ---");
+        bool canActL1 = e1.OnTurnStart(); // Kích hoạt DoT trừ 150 máu, kiểm tra Choáng
+        Debug.Log($"      🩸 Máu {e1.name} sau khi dính DoT đầu lượt: {e1.RuntimeStats.CurrentHp}/{e1.RuntimeStats.MaxHp}");
+        Debug.Log($"      ❓ {e1.name} có được phép hành động không? {(canActL1 ? "CÓ" : "KHÔNG (BỊ CHOÁNG MẤT LƯỢT)")}");
+        
+        if (!canActL1)
+        {
+            Debug.Log($"      🚫 {e1.name} bị Choáng nên bỏ qua lượt đánh!");
+        }
+        e1.OnTurnEnd(); // Giảm số lượt hiệu lực của các effect: Burn còn 2, Stun còn 0 (hết hạn)
+
+        // 6.3. LƯỢT 2 CỦA ENEMY 1
+        Debug.Log($"   ⏳ --- BẮT ĐẦU LƯỢT 2 CỦA {e1.name} (Hết Choáng) ---");
+        bool canActL2 = e1.OnTurnStart(); // Kích hoạt DoT trừ tiếp 150 máu
+        Debug.Log($"      🩸 Máu {e1.name} sau khi dính DoT lượt 2: {e1.RuntimeStats.CurrentHp}/{e1.RuntimeStats.MaxHp}");
+        Debug.Log($"      ❓ {e1.name} có được phép hành động không? {(canActL2 ? "CÓ (HÀNH ĐỘNG BÌNH THƯỜNG)" : "KHÔNG")}");
+
+        // 6.4. Hitomi bật Khiên Chắn (Shield 300 HP) và Buff Công (+50 ATK)
+        Debug.Log("   🛡️ Hitomi tự bật [Khiên Hộ Thể 300 HP] và Buff [Chiến Ý +50 ATK]");
+        var shield = new ShieldStatusEffect("effect_shield", "Khiên Hộ Thể", durationTurns: 2, shieldAmount: 300f);
+        var atkBuff = new StatModifierEffect("effect_buff_atk", "Chiến Ý", durationTurns: 2, StatType.Atk, ModifierType.Flat, 50f);
+        hitomi.ApplyEffect(shield, hitomi);
+        hitomi.ApplyEffect(atkBuff, hitomi);
+
+        // Enemy 1 đánh vào Hitomi (Sát thương 120 sẽ bị Giáp Ảo hấp thụ hoàn toàn)
+        Debug.Log($"   🛡️ Giáp Ảo của Hitomi trước khi bị đánh: {hitomi.RuntimeStats.Shield:F0}");
+        Debug.Log("   ⚔️ Enemy 1 tấn công Hitomi (Sát thương 120)...");
+        hitomi.ReceiveDamage(new DamageResult(120, 120, 0, false), e1);
+        Debug.Log($"      ❤️ Máu Hitomi: {hitomi.RuntimeStats.CurrentHp}/{hitomi.RuntimeStats.MaxHp} (Không bị mất máu!)");
+        Debug.Log($"      🛡️ Giáp Ảo còn lại của Hitomi: {hitomi.RuntimeStats.Shield:F0}/300");
+
+        e1.OnTurnEnd();
 
         // Dọn dẹp GameObjects tạm
         DestroyImmediate(hitomiObj);
@@ -187,7 +246,7 @@ public class CombatSystemDemo : MonoBehaviour
         DestroyImmediate(e4Obj);
 
         Debug.Log("==========================================================");
-        Debug.Log("✅ MÔ PHỎNG TRẬN HÌNH 3x3 THÀNH CÔNG HOÀN HẢO! ✅");
+        Debug.Log("✅ MÔ PHỎNG CHIẾN ĐẤU & HỆ THỐNG STATUS EFFECT THÀNH CÔNG! ✅");
         Debug.Log("==========================================================");
     }
 }
