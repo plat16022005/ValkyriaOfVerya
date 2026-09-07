@@ -212,16 +212,14 @@ public class TargetScopeService : ITargetScopeService
                                 .FirstOrDefault();
 
             case TargetScope.BackRowEnemies:
-                var backTarget = allEnemies.FirstOrDefault(e => e != null && !e.IsDead && e.GridRow == 2);
-                if (backTarget != null) return backTarget;
-                var midTarget = allEnemies.FirstOrDefault(e => e != null && !e.IsDead && e.GridRow == 1);
-                return midTarget ?? allEnemies.FirstOrDefault(e => e != null && !e.IsDead);
+                return GridTargetSelector.SelectTargetInSpecificRow(2, caster, allEnemies);
 
             case TargetScope.MidRowEnemies:
-                var mid = allEnemies.FirstOrDefault(e => e != null && !e.IsDead && e.GridRow == 1);
-                return mid ?? allEnemies.FirstOrDefault(e => e != null && !e.IsDead);
+                return GridTargetSelector.SelectTargetInSpecificRow(1, caster, allEnemies);
 
             case TargetScope.FrontRowEnemies:
+                return GridTargetSelector.SelectTargetInSpecificRow(0, caster, allEnemies);
+
             case TargetScope.EnemyRow:
             case TargetScope.EnemyColumn:
             case TargetScope.CrossEnemies:
@@ -229,19 +227,8 @@ public class TargetScopeService : ITargetScopeService
             case TargetScope.AdjacentEnemies:
             case TargetScope.AllEnemies:
             default:
-                // 1. Ưu tiên quái đối diện cùng Cột Dọc (Col) ở hàng gần nhất
-                if (caster != null)
-                {
-                    var sameColEnemy = allEnemies.Where(e => e != null && !e.IsDead && e.GridColumn == caster.GridColumn)
-                                                 .OrderBy(e => e.GridRow)
-                                                 .FirstOrDefault();
-                    if (sameColEnemy != null) return sameColEnemy;
-                }
-                // 2. Fallback quái ở hàng gần nhất (Row 0 -> Row 1 -> Row 2)
-                var frontEnemy = allEnemies.Where(e => e != null && !e.IsDead)
-                                           .OrderBy(e => e.GridRow)
-                                           .FirstOrDefault();
-                return frontEnemy;
+                // Áp dụng quy tắc chuẩn: Hàng gần nhất ➔ Đối diện (cùng Cột) ➔ Gần nhất cùng hàng
+                return GridTargetSelector.SelectDefaultTarget(caster, allEnemies);
         }
     }
 

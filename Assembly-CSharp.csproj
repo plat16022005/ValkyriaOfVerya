@@ -54,6 +54,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="Assets\Scripts\Model\DamageResult.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\BattleCell.cs" />
     <Compile Include="Assets\Scripts\Model\GameInfo.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\DamageCalculator.cs" />
     <Compile Include="Assets\Scripts\Repository\GameConfig\IGameConfigRepository.cs" />
@@ -81,6 +82,7 @@
     <Compile Include="Assets\Scripts\Repository\User\UserRepository.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\View\LoginSceneView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\LoadAndCheckFlowController.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\FormationGrid.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\StatusEffect\StatusEffectService.cs" />
     <Compile Include="Assets\Scripts\Service\Core\IFirebaseInitService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\HeroStatService.cs" />
@@ -90,16 +92,21 @@
     <Compile Include="Assets\Scripts\Model\UserHeroData.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\BaseStatusEffect.cs" />
     <Compile Include="Assets\GoogleSignIn\Future.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\BattleGrid.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\ISkillService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\BaseHeroSkillService.cs" />
     <Compile Include="Assets\TutorialInfo\Scripts\Readme.cs" />
     <Compile Include="Assets\GoogleSignIn\Impl\GoogleSignInImpl.cs" />
     <Compile Include="Assets\Scripts\ScriptableObjects\HeroSkillConfig.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\TeamSide.cs" />
     <Compile Include="Assets\Scripts\Model\HeroRuntimeStats.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\BattleState.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\ITargetScopeService.cs" />
     <Compile Include="Assets\GoogleSignIn\GoogleSignIn.cs" />
+    <Compile Include="Assets\Scripts\Service\Combat\Grid\GridBattleManager.cs" />
     <Compile Include="Assets\Scripts\Repository\User\IUserRepository.cs" />
     <Compile Include="Assets\Scripts\Controller\Combat\HeroCombatController.cs" />
+    <Compile Include="Assets\Scripts\Service\Combat\Grid\BattleTurnQueue.cs" />
     <Compile Include="Assets\Scripts\Config\PersistentObject.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\StatusTextLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Resource\RageService.cs" />
@@ -107,7 +114,11 @@
     <Compile Include="Assets\Scripts\Service\Combat\StatusEffect\IStatusEffectService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\HitomiSkillService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LoadingText.cs" />
+    <Compile Include="Assets\Scripts\Service\Combat\Targeting\GridTargetSelector.cs" />
+    <Compile Include="Assets\Scripts\Controller\Combat\BattleGridDemo.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\TargetScopeService.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\FormationSlot.cs" />
+    <Compile Include="Assets\Scripts\Model\Grid\GridPosition.cs" />
     <Compile Include="Assets\GoogleSignIn\Impl\SignInHelperObject.cs" />
     <Compile Include="Assets\Scripts\Controller\Combat\CombatSystemDemo.cs" />
     <Compile Include="Assets\Scripts\Model\RemoteGameConfig.cs" />
