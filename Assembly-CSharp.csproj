@@ -75,9 +75,11 @@
     <Compile Include="Assets\Scripts\Service\Auth\FirebaseAuthService.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\DefaultHeroSkillService.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\DotStatusEffect.cs" />
+    <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\DamageReductionEffect.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\IDamageCalculator.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\PopupNoticeLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Resource\SkillPointService.cs" />
+    <Compile Include="Assets\Scripts\Controller\Demo\FirebaseFunctionDemo.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\TargetHelper.cs" />
     <Compile Include="Assets\Scripts\Repository\User\UserRepository.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\View\LoginSceneView.cs" />
@@ -124,6 +126,7 @@
     <Compile Include="Assets\Scripts\Model\RemoteGameConfig.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\AuthController.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\StunStatusEffect.cs" />
+    <Compile Include="Assets\Creepy_Cat\3D Scifi Kit Starter Kit_HD\Scripts\Turn_Move.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Assets\TextMesh Pro\Shaders\TMPro.cginc" />
@@ -139,6 +142,7 @@
     <None Include="Assets\Firebase\Plugins\x86_64\FirebaseCppAuth.dll" />
     <None Include="Assets\Firebase\Plugins\iOS\Firebase.Firestore.dll" />
     <None Include="Assets\TextMesh Pro\Shaders\TMP_SDF-Surface-Mobile.shader" />
+    <None Include="Assets\Creepy_Cat\3D Scifi Kit Starter Kit_HD\Shaders\GlassTypeB.shader" />
     <None Include="Assets\Firebase\Plugins\Firebase.TaskExtension.dll" />
     <None Include="Assets\Firebase\m2repository\com\google\firebase\firebase-app-unity\maven-metadata.xml" />
     <None Include="Assets\TextMesh Pro\Shaders\SDFFunctions.hlsl" />

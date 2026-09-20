@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    match /GameInfo/{document} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /Users/{userId} {
+      allow read, write: if request.auth != null
+                         && request.auth.uid == userId;
+    }
+
+    // Mọi user đã xác thực (kể cả Anonymous) được đọc/ghi Counters
+    // Logic tăng dần được bảo vệ bởi Transaction ở server, không cần rule phức tạp
+    match /Counters/{counterId} {
+      allow read, write: if request.auth != null;
+    }
+
+  }
+}

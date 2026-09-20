@@ -67,7 +67,6 @@
         "*.sln": "*.csproj",
         "*.slnx": "*.csproj"
     },
-    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx",
     "csharp.showAutoImports": true,
     "csharp.suggest.showSnippets": true,
     "problems.decorations.enabled": true,
@@ -75,5 +74,6 @@
     "workbench.colorCustomizations": {
         "list.errorForeground": "#FF3B30",
         "list.warningForeground": "#FF9500"
-    }
+    },
+    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx"
 }

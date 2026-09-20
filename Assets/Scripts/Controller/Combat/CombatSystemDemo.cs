@@ -222,18 +222,36 @@ public class CombatSystemDemo : MonoBehaviour
         Debug.Log($"      🩸 Máu {e1.name} sau khi dính DoT lượt 2: {e1.RuntimeStats.CurrentHp}/{e1.RuntimeStats.MaxHp}");
         Debug.Log($"      ❓ {e1.name} có được phép hành động không? {(canActL2 ? "CÓ (HÀNH ĐỘNG BÌNH THƯỜNG)" : "KHÔNG")}");
 
-        // 6.4. Hitomi bật Khiên Chắn (Shield 300 HP) và Buff Công (+50 ATK)
-        Debug.Log("   🛡️ Hitomi tự bật [Khiên Hộ Thể 300 HP] và Buff [Chiến Ý +50 ATK]");
+        // 6.4. Hitomi bật Giảm Sát Thương (-40%), Khiên Chắn (Shield 300 HP) và Buff Công (+50 ATK)
+        Debug.Log("   🛡️ Hitomi tự bật [Giảm Sát Thương -40%], [Khiên Hộ Thể 300 HP] và Buff [Chiến Ý +50 ATK]");
+        var dmgReduction = new DamageReductionEffect("effect_dmg_reduction", "Kim Cương Bất Hoại (-40% Sát Thương)", durationTurns: 2, reductionValue: 40f, reductionType: ModifierType.Percent);
         var shield = new ShieldStatusEffect("effect_shield", "Khiên Hộ Thể", durationTurns: 2, shieldAmount: 300f);
         var atkBuff = new StatModifierEffect("effect_buff_atk", "Chiến Ý", durationTurns: 2, StatType.Atk, ModifierType.Flat, 50f);
+        hitomi.ApplyEffect(dmgReduction, hitomi);
         hitomi.ApplyEffect(shield, hitomi);
         hitomi.ApplyEffect(atkBuff, hitomi);
 
-        // Enemy 1 đánh vào Hitomi (Sát thương 120 sẽ bị Giáp Ảo hấp thụ hoàn toàn)
-        Debug.Log($"   🛡️ Giáp Ảo của Hitomi trước khi bị đánh: {hitomi.RuntimeStats.Shield:F0}");
-        Debug.Log("   ⚔️ Enemy 1 tấn công Hitomi (Sát thương 120)...");
-        hitomi.ReceiveDamage(new DamageResult(120, 120, 0, false), e1);
-        Debug.Log($"      ❤️ Máu Hitomi: {hitomi.RuntimeStats.CurrentHp}/{hitomi.RuntimeStats.MaxHp} (Không bị mất máu!)");
+        // 6.5. Enemy 1 tung chiêu tấn công Hitomi qua TOÀN BỘ 3 LỚP PHÒNG THỦ:
+        // - Lớp 1 (Giáp nền DEF của Hitomi = 50): DamageCalculator trừ bớt sát thương từ ATK của Enemy
+        // - Lớp 2 (Hiệu ứng Giảm Sát Thương = -40%): DamageReductionEffect triệt tiêu tiếp
+        // - Lớp 3 (Khiên Giáp Ảo = 300 HP): ShieldStatusEffect hấp thụ phần còn lại
+        Debug.Log($"   🛡️ Trạng thái Hitomi trước đòn đánh: DEF={hitomi.RuntimeStats.Def:F0} | Giáp Ảo={hitomi.RuntimeStats.Shield:F0}/300 | HP={hitomi.RuntimeStats.CurrentHp:F0}");
+        Debug.Log($"   ⚔️ Enemy 1 tung Kỹ năng (Hệ số 2.5x, ATK={e1.RuntimeStats.Atk:F0}) nhắm vào Hitomi...");
+
+        // Bước A: Tính sát thương chuẩn qua DamageCalculator (Tự động trừ theo DEF của Hitomi)
+        DamageResult calculatedDamage = DamageCalculator.Instance.CalculateDamage(
+            attacker: e1.RuntimeStats, 
+            defender: hitomi.RuntimeStats, 
+            skillMultiplier: 2.5f, 
+            enableVariance: false // Tắt random ±5% để số liệu demo hiển thị chuẩn xác, dễ theo dõi
+        );
+
+        Debug.Log($"      📊 [DamageCalculator] Sát thương gốc: {calculatedDamage.RawDamage} ➔ Giáp DEF ({hitomi.RuntimeStats.Def}) giảm trừ {calculatedDamage.MitigatedDamage} ➔ Sát thương qua giáp: {calculatedDamage.FinalDamage}");
+
+        // Bước B: Hitomi nhận đòn -> Kích hoạt tiếp Hiệu ứng Giảm Sát Thương & Trừ vào Khiên
+        hitomi.ReceiveDamage(calculatedDamage, e1);
+
+        Debug.Log($"      ❤️ Máu Hitomi sau khi nhận đòn: {hitomi.RuntimeStats.CurrentHp}/{hitomi.RuntimeStats.MaxHp} (Không mất máu!)");
         Debug.Log($"      🛡️ Giáp Ảo còn lại của Hitomi: {hitomi.RuntimeStats.Shield:F0}/300");
 
         e1.OnTurnEnd();
