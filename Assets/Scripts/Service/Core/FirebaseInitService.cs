@@ -15,7 +15,7 @@ public class FirebaseInitService : MonoBehaviour, IFirebaseInitService
         {
             if (instance == null)
             {
-                instance = FindFirstObjectByType<FirebaseInitService>();
+                instance = FindAnyObjectByType<FirebaseInitService>();
                 if (instance == null)
                 {
                     GameObject go = new GameObject("[FirebaseInitService]");

@@ -153,6 +153,40 @@ public class FormationGrid
     }
 
     /// <summary>
+    /// Gán một Tướng theo mã heroId vào vị trí [Row, Column] trong đội hình.
+    /// </summary>
+    public bool AssignHero(string heroId, int row, int col, UserHeroData userData = null)
+    {
+        if (string.IsNullOrEmpty(heroId)) return false;
+
+        FormationSlot targetSlot = GetSlot(row, col);
+        if (targetSlot == null)
+        {
+            Debug.LogError($"[FormationGrid] Vị trí [{row}, {col}] nằm ngoài phạm vi 3x3!");
+            return false;
+        }
+
+        FormationSlot currentSlot = FindHeroSlot(heroId);
+        if (currentSlot == targetSlot) return true;
+
+        if (currentSlot == null && IsFull && !targetSlot.IsOccupied)
+        {
+            Debug.LogWarning($"[FormationGrid] Đội hình đã đạt giới hạn tối đa ({MaxHeroes} tướng)!");
+            return false;
+        }
+
+        if (targetSlot.IsOccupied && currentSlot != null)
+        {
+            SwapSlots(currentSlot.Row, currentSlot.Column, targetSlot.Row, targetSlot.Column);
+            return true;
+        }
+
+        currentSlot?.Clear();
+        targetSlot.Assign(heroId, userData);
+        return true;
+    }
+
+    /// <summary>
     /// Gỡ Tướng khỏi vị trí [Row, Column].
     /// </summary>
     public bool RemoveAt(int row, int col)

@@ -1,33 +1,34 @@
 using System;
 
 /// <summary>
-/// [Repository Interface] Định nghĩa các thao tác CRUD với dữ liệu người dùng trên Firestore (collection: Users).
+/// [Repository Interface] Định nghĩa các thao tác với dữ liệu người dùng (collection: Users).
+/// Các thao tác ghi (Save, Increment, Allocate, Update) được thực thi bảo mật thông qua Firebase Cloud Functions.
 /// </summary>
 public interface IUserRepository
 {
     /// <summary>
-    /// Lưu thông tin UserProfile lên Firestore.
+    /// Lưu thông tin UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
     void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null);
 
     /// <summary>
-    /// Lưu đối tượng UserProfile lên Firestore.
+    /// Lưu đối tượng UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
     void SaveUserProfile(UserProfile profile, Action onSuccess = null, Action<string> onFailure = null);
 
     /// <summary>
-    /// Cấp phát tên "GuestX" kế tiếp bằng cách tăng atomic counter trên Firestore.
+    /// Cấp phát tên "GuestX" kế tiếp qua Firebase Cloud Function 'allocateGuestUsername'.
     /// </summary>
     void AllocateGuestUsername(Action<string> onSuccess, Action<string> onFailure);
 
     /// <summary>
-    /// Tăng bộ đếm kiểm kê tài khoản theo loại trong Counters/AccountStats.
+    /// Tăng bộ đếm kiểm kê tài khoản theo loại qua Firebase Cloud Function 'incrementAccountCount'.
     /// </summary>
     /// <param name="accountType">Tên field cần tăng: "GuestCount" | "EmailCount" | "GoogleCount"</param>
     void IncrementAccountCount(string accountType);
 
     /// <summary>
-    /// Cập nhật thời gian đăng nhập mới nhất (LastLogin) của người dùng.
+    /// Cập nhật thời gian đăng nhập mới nhất (LastLogin) qua Firebase Cloud Function 'updateLastLogin'.
     /// </summary>
     void UpdateLastLogin(string userId, Action onSuccess = null, Action<string> onFailure = null);
 

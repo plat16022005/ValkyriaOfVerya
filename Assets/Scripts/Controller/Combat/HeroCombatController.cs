@@ -157,13 +157,14 @@ public class HeroCombatController : MonoBehaviour
         SkillResult result = SkillService.ExecuteNormalAttack(target, allAllies, allEnemies);
         if (result.IsSuccess)
         {
+            GainRageOnAttack(); // ← tập trung tại đây, SkillService không cần gọi AddRage nữa
             OnSkillExecuted?.Invoke(result);
         }
         return result;
     }
 
     /// <summary>
-    /// Thi triển Kỹ Năng Đặc Biệt / Chiến Kỹ (-1 PointSkill, +30 Nộ cá nhân).
+    /// Thi triển Kỹ Năng Đặc Biệt / Chiến Kỹ (-1 PointSkill, +25 Nộ cá nhân).
     /// </summary>
     public SkillResult CastActiveSkill(
         HeroCombatController target, 
@@ -175,6 +176,7 @@ public class HeroCombatController : MonoBehaviour
         SkillResult result = SkillService.ExecuteActiveSkill(target, allAllies, allEnemies);
         if (result.IsSuccess)
         {
+            GainRageOnAttack(); // ← tập trung tại đây, SkillService không cần gọi AddRage nữa
             OnSkillExecuted?.Invoke(result);
         }
         return result;
@@ -322,6 +324,19 @@ public class HeroCombatController : MonoBehaviour
         {
             OnUltimateReady?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Cộng +<see cref="RageService.RAGE_PER_ATTACK"/> Nộ Khí sau khi thực hiện một đòn tấn công thành công.
+    /// Được gọi tập trung bởi <see cref="CastNormalAttack"/> và <see cref="CastActiveSkill"/> —
+    /// SkillService không cần tự gọi AddRage nữa.
+    /// </summary>
+    private void GainRageOnAttack()
+    {
+        if (RuntimeStats == null || IsDead) return;
+        RuntimeStats.SetRage(
+            RageService.CalculateRageOnAttack(RuntimeStats.CurrentRage, RuntimeStats.MaxRage));
+        NotifyRageChanged();
     }
 
     // ── TƯƠNG THÍCH NGƯỢC (LEGACY METHODS) ──────────────────────────────────

@@ -7,20 +7,34 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Cấu hình game (GameInfo): Công khai đọc cho mọi người
+    // Chỉ Admin hoặc Manager (xác thực qua Custom Claims) mới được ghi từ Web
     match /GameInfo/{document} {
       allow read: if true;
-      allow write: if false;
+      allow write: if request.auth != null &&
+                      request.auth.token.role in ['admin', 'manager'];
     }
 
+    // Cấu hình thông số tướng (HeroConfigs): Công khai đọc cho game
+    // Chỉ Admin hoặc Manager mới được quyền điều chỉnh chỉ số từ Web
+    match /HeroConfigs/{document} {
+      allow read: if true;
+      allow write: if request.auth != null &&
+                      request.auth.token.role in ['admin', 'manager'];
+    }
+
+    // Hồ sơ người dùng: Người dùng chỉ đọc dữ liệu của chính mình (hoặc Admin được xem)
     match /Users/{userId} {
-      allow read, write: if request.auth != null
-                         && request.auth.uid == userId;
+      allow read: if request.auth != null &&
+                  (request.auth.uid == userId || request.auth.token.role in ['admin', 'manager']);
+      allow write: if request.auth != null && request.auth.uid == userId;
     }
 
-    // Mọi user đã xác thực (kể cả Anonymous) được đọc/ghi Counters
-    // Logic tăng dần được bảo vệ bởi Transaction ở server, không cần rule phức tạp
+    // Bộ đếm tài khoản: Cho phép đọc đối với người dùng đã xác thực
+    // Nghiêm cấm client ghi trực tiếp; toàn bộ ghi qua Cloud Functions Admin SDK
     match /Counters/{counterId} {
-      allow read, write: if request.auth != null;
+      allow read: if request.auth != null;
+      allow write: if false;
     }
 
   }

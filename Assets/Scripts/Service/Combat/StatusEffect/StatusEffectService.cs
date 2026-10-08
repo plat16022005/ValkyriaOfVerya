@@ -14,7 +14,9 @@ public class StatusEffectService : IStatusEffectService
 
     public event Action<BaseStatusEffect> OnEffectAdded;
     public event Action<BaseStatusEffect> OnEffectRemoved;
+#pragma warning disable 0067
     public event Action<BaseStatusEffect, float> OnEffectTick;
+#pragma warning restore 0067
 
     public StatusEffectService(HeroCombatController owner)
     {

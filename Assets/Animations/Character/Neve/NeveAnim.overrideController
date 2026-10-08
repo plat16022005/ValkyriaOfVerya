@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: NeveAnim
+  m_Controller: {fileID: 9100000, guid: df16880b1d578214bb9d8084c054d85a, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: 7400000, guid: 43e5813c09928f84e8d2ed4060b71ddf, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 3119ff28cb162d94f8838357ce736c43, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: bbf8a01ee9f0f9e408a8a0eff55a51bf, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: a952992bbbe9b2142b53848077359efd, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 670a01a386ac1b1438a1016a38494ab4, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 3f6cd98fe12cd3243a4a590f2f90159f, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 83f74a52a42de78469489f0e4a56995e, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 3eb5a49744781a14e9071a61bbb447c5, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: e446ba7a4fc10f0438df973b9747d84d, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: be6345d22a04d09418265f3494f2145c, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: b21c94b6339b554488ad95d5d429846d, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 2c58c6802e61ed142ba343f6fab9c6f2, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 1ae48037d1f7bb644a72c09b16174da9, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: ef6d7ef44a8e08a498bd3a499e8866fb, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: f4eef689b9f1bd34cb0cb7fc73097c6a, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 2385d8624e60d67478fc0f4209a0a34e, type: 2}

@@ -14,6 +14,36 @@ public class CombatSystemDemo : MonoBehaviour
     [Header("── Hero Stats Cấu Hình (Tùy Chọn Kéo Thả) ──────")]
     [SerializeField] private HeroStats hitomiStats;
 
+    [Header("── Danh Sách Tướng Có Sẵn (Tự Động Tra Cứu Khi Nạp Đội Hình) ──")]
+    [Tooltip("Danh sách các ScriptableObject HeroStats để nạp tự động khi xếp trong Formation Setup")]
+    [SerializeField] private List<HeroStats> availableHeroes = new List<HeroStats>();
+
+    /// <summary>
+    /// Tìm HeroStats trong danh sách có sẵn theo heroId hoặc nạp từ Resources
+    /// </summary>
+    private HeroStats ResolveHeroStats(string heroId, HeroStats fallbackHitomi)
+    {
+        if (string.IsNullOrEmpty(heroId)) return null;
+
+        if (availableHeroes != null)
+        {
+            foreach (var h in availableHeroes)
+            {
+                if (h != null && (h.HeroId == heroId || h.name.Equals(heroId, System.StringComparison.OrdinalIgnoreCase)))
+                {
+                    return h;
+                }
+            }
+        }
+
+        if (heroId == "hero_hitomi" || heroId.ToLower().Contains("hitomi"))
+        {
+            return fallbackHitomi;
+        }
+
+        return null;
+    }
+
     [ContextMenu("▶ Run Full Combat Simulation")]
     public void RunSimulation()
     {
@@ -85,12 +115,54 @@ public class CombatSystemDemo : MonoBehaviour
             );
         }
 
-        // 3. Tạo Hero Hitomi đứng ở Tiền Tuyến (Row 0, Col 1)
-        GameObject hitomiObj = new GameObject("Hero_Hitomi");
-        HeroCombatController hitomi = hitomiObj.AddComponent<HeroCombatController>();
-        hitomi.GridRow = 0;
-        hitomi.GridColumn = 1;
-        hitomi.Initialize(heroStatsToUse, null, teamSpService);
+        // 3. Chuẩn bị Đội hình Phe Ta (Allies) từ Formation Setup (hoặc Fallback Hitomi)
+        List<HeroCombatController> allies = new List<HeroCombatController>();
+        HeroCombatController primaryHero = null;
+
+        if (FormationStorageService.HasSavedFormation())
+        {
+            SavedFormationData savedData = FormationStorageService.LoadFormation();
+            Debug.Log($"📥 [FORMATION TO COMBAT] Phát hiện đội hình đã lưu gồm {savedData.slots.Count} tướng. Đang tải vào trận đấu...");
+
+            foreach (var slot in savedData.slots)
+            {
+                HeroStats stats = ResolveHeroStats(slot.heroId, heroStatsToUse);
+                if (stats == null)
+                {
+                    Debug.LogWarning($"[CombatSystemDemo] Không tìm thấy config cho '{slot.heroId}', tạo stats tạm.");
+                    stats = HeroStats.Create(slot.heroId, slot.heroId, 1200f, 150f, 40f);
+                }
+
+                GameObject heroObj = new GameObject($"Hero_{stats.HeroName}_[R{slot.row}_C{slot.column}]");
+                HeroCombatController heroCtrl = heroObj.AddComponent<HeroCombatController>();
+                heroCtrl.GridRow = slot.row;
+                heroCtrl.GridColumn = slot.column;
+                heroCtrl.Initialize(stats, null, teamSpService);
+                allies.Add(heroCtrl);
+
+                Debug.Log($"   🛡️ [Xuất Trận] {stats.HeroName} xuất trận tại [Hàng {slot.row}, Cột {slot.column}] (HP: {stats.BaseHp}, ATK: {stats.BaseAtk})");
+
+                if (primaryHero == null || stats.HeroId == "hero_hitomi")
+                {
+                    primaryHero = heroCtrl;
+                }
+            }
+        }
+
+        // Fallback: Nếu chưa có đội hình lưu hoặc danh sách trống
+        if (allies.Count == 0)
+        {
+            Debug.Log("ℹ️ [FORMATION TO COMBAT] Chưa có đội hình lưu từ Formation Setup ➔ Dùng Hitomi mặc định tại [Row 0, Col 1].");
+            GameObject hitomiObj = new GameObject("Hero_Hitomi");
+            HeroCombatController defaultHitomi = hitomiObj.AddComponent<HeroCombatController>();
+            defaultHitomi.GridRow = 0;
+            defaultHitomi.GridColumn = 1;
+            defaultHitomi.Initialize(heroStatsToUse, null, teamSpService);
+            allies.Add(defaultHitomi);
+            primaryHero = defaultHitomi;
+        }
+
+        HeroCombatController hitomi = primaryHero;
 
         // 4. Tạo Đội hình Quái trên Lưới 3x3:
         // [Hàng Sau 2]    (Trống)                    (Trống)                    🔴 Enemy 4 (Row 2, Col 2)
@@ -118,7 +190,6 @@ public class CombatSystemDemo : MonoBehaviour
         e4.GridRow = 2; e4.GridColumn = 2;
         e4.Initialize(enemyStatsSample, null, new SkillPointService());
 
-        List<HeroCombatController> allies = new List<HeroCombatController> { hitomi };
         List<HeroCombatController> enemies = new List<HeroCombatController> { e1, e2, e3, e4 };
 
         // Đăng ký lắng nghe sự kiện OnTakeHit cho tất cả Enemy để in Debug chi tiết mỗi khi bị đánh
@@ -257,7 +328,13 @@ public class CombatSystemDemo : MonoBehaviour
         e1.OnTurnEnd();
 
         // Dọn dẹp GameObjects tạm
-        DestroyImmediate(hitomiObj);
+        foreach (var ally in allies)
+        {
+            if (ally != null && ally.gameObject != null)
+            {
+                DestroyImmediate(ally.gameObject);
+            }
+        }
         DestroyImmediate(e1Obj);
         DestroyImmediate(e2Obj);
         DestroyImmediate(e3Obj);

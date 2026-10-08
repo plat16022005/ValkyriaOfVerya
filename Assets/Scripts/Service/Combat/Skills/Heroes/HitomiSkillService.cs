@@ -34,7 +34,6 @@ public class HitomiSkillService : BaseHeroSkillService
 
         SkillConfigEntry normalConfig = Config != null ? Config.NormalAttack : null;
         int spDelta = normalConfig != null && normalConfig.skillPointDelta != 0 ? normalConfig.skillPointDelta : 1;
-        float rageGain = normalConfig != null ? normalConfig.rageGain : 25f;
 
         // 1. Hồi Điểm Kỹ Năng chung (+1 SP)
         if (spDelta > 0)
@@ -63,9 +62,7 @@ public class HitomiSkillService : BaseHeroSkillService
             }
         }
 
-        // 3. Nạp Nộ Khí cá nhân (+25 Nộ)
-        AddRage(rageGain);
-
+        // 3. Nộ Khí do HeroCombatController.CastNormalAttack() tự cộng (+25)
         ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }
@@ -82,7 +79,6 @@ public class HitomiSkillService : BaseHeroSkillService
         SkillConfigEntry activeConfig = Config != null ? Config.ActiveSkill : null;
         int spCost = activeConfig != null ? Mathf.Abs(activeConfig.skillPointDelta) : 1;
         if (spCost <= 0) spCost = 1;
-        float rageGain = activeConfig != null ? activeConfig.rageGain : 30f;
 
         // 1. Tiêu hao Điểm Kỹ Năng chung (-1 SP)
         if (SkillPointService != null && !SkillPointService.TryConsume(spCost))
@@ -111,9 +107,7 @@ public class HitomiSkillService : BaseHeroSkillService
             }
         }
 
-        // 3. Nạp Nộ Khí cá nhân (+30 Nộ)
-        AddRage(rageGain);
-
+        // 3. Nộ Khí do HeroCombatController.CastActiveSkill() tự cộng (+25)
         ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }

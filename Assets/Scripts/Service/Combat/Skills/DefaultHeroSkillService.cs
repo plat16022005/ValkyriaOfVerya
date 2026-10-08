@@ -18,7 +18,6 @@ public class DefaultHeroSkillService : BaseHeroSkillService
 
         SkillConfigEntry normalConfig = Config != null ? Config.NormalAttack : null;
         int spDelta = normalConfig != null && normalConfig.skillPointDelta != 0 ? normalConfig.skillPointDelta : 1;
-        float rageGain = normalConfig != null ? normalConfig.rageGain : 25f;
 
         // 1. Hồi SP
         if (spDelta > 0)
@@ -35,9 +34,7 @@ public class DefaultHeroSkillService : BaseHeroSkillService
 
         ExecuteHits(hits, mainTarget, allAllies, allEnemies, result);
 
-        // 3. Nạp Nộ cá nhân
-        AddRage(rageGain);
-
+        // Nộ Khí do HeroCombatController.CastNormalAttack() tự cộng (+25)
         ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }
@@ -53,7 +50,6 @@ public class DefaultHeroSkillService : BaseHeroSkillService
         SkillConfigEntry activeConfig = Config != null ? Config.ActiveSkill : null;
         int spCost = activeConfig != null ? Mathf.Abs(activeConfig.skillPointDelta) : 1;
         if (spCost <= 0) spCost = 1;
-        float rageGain = activeConfig != null ? activeConfig.rageGain : 30f;
 
         // 1. Tiêu hao SP
         if (SkillPointService != null && !SkillPointService.TryConsume(spCost))
@@ -85,9 +81,7 @@ public class DefaultHeroSkillService : BaseHeroSkillService
             ExecuteHits(hits, mainTarget, allAllies, allEnemies, result);
         }
 
-        // 3. Nạp Nộ
-        AddRage(rageGain);
-
+        // Nộ Khí do HeroCombatController.CastActiveSkill() tự cộng (+25)
         ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }

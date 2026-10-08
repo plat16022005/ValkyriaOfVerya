@@ -149,6 +149,31 @@ public class FirebaseFunctionDemo : MonoBehaviour
         StartCoroutine(SendGenericCallableRoutine(url, jsonBody, "Nhận Thưởng Ải 3 Sao"));
     }
 
+    [ContextMenu("▶ [USER] Test Cấp Phát Tên Khách (allocateGuestUsername)")]
+    public void CallAllocateGuestUsername()
+    {
+        string functionName = "allocateGuestUsername";
+        string url = BuildUrl(functionName);
+        StartCoroutine(SendGenericCallableRoutine(url, "{\"data\":{}}", "Cấp Phát Tên Khách"));
+    }
+
+    [ContextMenu("▶ [USER] Test Lưu Hồ Sơ (saveUserProfile)")]
+    public void CallSaveUserProfile()
+    {
+        string functionName = "saveUserProfile";
+        string url = BuildUrl(functionName);
+        string jsonBody = "{\"data\":{\"username\":\"Chiến Binh Rồng\",\"email\":\"player@test.com\"}}";
+        StartCoroutine(SendGenericCallableRoutine(url, jsonBody, "Lưu Hồ Sơ Người Dùng"));
+    }
+
+    [ContextMenu("▶ [USER] Test Cập Nhật LastLogin (updateLastLogin)")]
+    public void CallUpdateLastLogin()
+    {
+        string functionName = "updateLastLogin";
+        string url = BuildUrl(functionName);
+        StartCoroutine(SendGenericCallableRoutine(url, "{\"data\":{}}", "Cập Nhật LastLogin"));
+    }
+
     private IEnumerator SendGenericCallableRoutine(string url, string jsonBody, string actionName)
     {
         Debug.Log($"<color=#1E90FF><b>[Callable onCall]</b></color> Đang gọi <b>[{actionName}]</b> tới: <b>{url}</b>");

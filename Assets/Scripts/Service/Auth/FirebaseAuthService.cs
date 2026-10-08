@@ -17,7 +17,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
         {
             if (instance == null)
             {
-                instance = FindFirstObjectByType<FirebaseAuthService>();
+                instance = FindAnyObjectByType<FirebaseAuthService>();
                 if (instance == null)
                 {
                     GameObject go = new GameObject("[FirebaseAuthService]");

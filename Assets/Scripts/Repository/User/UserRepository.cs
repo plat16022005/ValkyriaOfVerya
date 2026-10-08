@@ -1,23 +1,58 @@
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using Firebase.Firestore;
 using Firebase.Extensions;
 
 /// <summary>
-/// [Repository] Quản lý trực tiếp các thao tác với Cloud Firestore cho collection "Users".
+/// [Repository] Quản lý dữ liệu người dùng (Users).
+/// Các thao tác ghi (SaveUserProfile, IncrementAccountCount, AllocateGuestUsername, UpdateLastLogin)
+/// được ủy thác sang Firebase Cloud Functions (Callable onCall) để bảo đảm tính toàn vẹn và an toàn dữ liệu trên Server.
+/// Thao tác đọc (GetUserProfile) đọc trực tiếp từ Firestore để tối ưu tốc độ và bộ nhớ cache.
 /// </summary>
 public class UserRepository : IUserRepository
 {
-    private const string COLLECTION_USERS    = "Users";
-    private const string COLLECTION_COUNTERS = "Counters";
-    private const string ACCOUNT_STATS_DOC   = "AccountStats";
+    private const string COLLECTION_USERS = "Users";
 
     // ── Singleton Instance ───────────────────────────────────────────────────
     public static UserRepository Instance { get; } = new UserRepository();
 
+    // ── DTO Requests cho Firebase Callable Functions ─────────────────────────
+    [Serializable]
+    private class SaveUserRequestData
+    {
+        public string userId;
+        public string username;
+        public string email;
+    }
+
+    [Serializable]
+    private class IncrementAccountRequestData
+    {
+        public string accountType;
+    }
+
+    [Serializable]
+    private class UpdateLastLoginRequestData
+    {
+        public string userId;
+    }
+
+    // ── DTO Response envelopes ───────────────────────────────────────────────
+    [Serializable]
+    private class AllocateGuestEnvelope
+    {
+        public AllocateGuestResult result;
+    }
+
+    [Serializable]
+    private class AllocateGuestResult
+    {
+        public bool success;
+        public string username;
+    }
+
     /// <summary>
-    /// Lưu thông tin UserProfile lên Firestore (dạng parameters).
+    /// Lưu thông tin UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
     public void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null)
     {
@@ -27,37 +62,30 @@ public class UserRepository : IUserRepository
             return;
         }
 
-        var userDict = new Dictionary<string, object>
+        SaveUserRequestData data = new SaveUserRequestData
         {
-            { "UserId", userId },
-            { "Username", username ?? "" },
-            { "Email", email ?? "" },
-            { "CreatedAt", DateTime.UtcNow.ToString("o") },
-            { "LastLogin", DateTime.UtcNow.ToString("o") }
+            userId = userId,
+            username = username ?? "",
+            email = email ?? ""
         };
 
-        FirebaseFirestore.DefaultInstance
-            .Collection(COLLECTION_USERS)
-            .Document(userId)
-            .SetAsync(userDict)
-            .ContinueWithOnMainThread(task =>
+        string jsonPayload = JsonUtility.ToJson(data);
+
+        FirebaseFunctionsCaller.CallFunction("saveUserProfile", jsonPayload,
+            responseJson =>
             {
-                if (task.IsFaulted || task.IsCanceled)
-                {
-                    string error = task.Exception?.Flatten().InnerException?.Message ?? "Lỗi lưu thông tin người dùng lên Firestore.";
-                    Debug.LogWarning($"[UserRepository] SaveUserProfile Failed: {error}");
-                    onFailure?.Invoke(error);
-                }
-                else
-                {
-                    Debug.Log($"[UserRepository] Lưu thông tin UserProfile thành công: {userId}");
-                    onSuccess?.Invoke();
-                }
+                Debug.Log($"[UserRepository] Lưu UserProfile qua Cloud Function thành công: {userId} ({username})");
+                onSuccess?.Invoke();
+            },
+            error =>
+            {
+                Debug.LogWarning($"[UserRepository] SaveUserProfile qua Cloud Function thất bại: {error}");
+                onFailure?.Invoke(error);
             });
     }
 
     /// <summary>
-    /// Lưu đối tượng UserProfile lên Firestore.
+    /// Lưu đối tượng UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
     public void SaveUserProfile(UserProfile profile, Action onSuccess = null, Action<string> onFailure = null)
     {
@@ -71,83 +99,72 @@ public class UserRepository : IUserRepository
     }
 
     /// <summary>
-    /// Tăng bộ đếm kiểm kê tài khoản trong Counters/AccountStats (fire-and-forget).
+    /// Tăng bộ đếm kiểm kê tài khoản thông qua Firebase Cloud Function 'incrementAccountCount'.
     /// </summary>
     /// <param name="accountType">Tên field: "GuestCount" | "EmailCount" | "GoogleCount"</param>
     public void IncrementAccountCount(string accountType)
     {
         if (string.IsNullOrEmpty(accountType)) return;
 
-        var statsRef = FirebaseFirestore.DefaultInstance
-            .Collection(COLLECTION_COUNTERS)
-            .Document(ACCOUNT_STATS_DOC);
-
-        var update = new Dictionary<string, object>
+        IncrementAccountRequestData data = new IncrementAccountRequestData
         {
-            { accountType, FieldValue.Increment(1) }
+            accountType = accountType
         };
 
-        // SetAsync với merge: tạo document nếu chưa có, cộng dồn nếu đã có
-        statsRef.SetAsync(update, SetOptions.MergeAll)
-            .ContinueWithOnMainThread(task =>
+        string jsonPayload = JsonUtility.ToJson(data);
+
+        FirebaseFunctionsCaller.CallFunction("incrementAccountCount", jsonPayload,
+            responseJson =>
             {
-                if (task.IsFaulted || task.IsCanceled)
-                    Debug.LogWarning($"[UserRepository] IncrementAccountCount('{accountType}') Failed: " +
-                                     $"{task.Exception?.Flatten().InnerException?.Message}");
-                else
-                    Debug.Log($"[UserRepository] AccountStats.{accountType} +1");
+                Debug.Log($"[UserRepository] AccountStats.{accountType} +1 qua Cloud Function");
+            },
+            error =>
+            {
+                Debug.LogWarning($"[UserRepository] IncrementAccountCount('{accountType}') qua Function thất bại: {error}");
             });
     }
 
     /// <summary>
-    /// Cấp phát tên "GuestX" kế tiếp bằng Transaction trên Counters/AccountStats.GuestCount.
-    /// Vừa đánh số thứ tự vừa kiểm kê Guest trong một bước.
+    /// Cấp phát tên "GuestX" kế tiếp thông qua Firebase Cloud Function 'allocateGuestUsername'.
+    /// Function chạy Transaction server-side trên Counters/AccountStats.GuestCount để đảm bảo nguyên tử (atomic).
     /// </summary>
     public void AllocateGuestUsername(Action<string> onSuccess, Action<string> onFailure)
     {
-        var db         = FirebaseFirestore.DefaultInstance;
-        var statsRef   = db.Collection(COLLECTION_COUNTERS).Document(ACCOUNT_STATS_DOC);
-
-        db.RunTransactionAsync(transaction =>
-        {
-            return transaction.GetSnapshotAsync(statsRef).ContinueWith(snapTask =>
+        FirebaseFunctionsCaller.CallFunction("allocateGuestUsername", "{}",
+            responseJson =>
             {
-                long currentCount = 0;
-                if (snapTask.Result.Exists &&
-                    snapTask.Result.TryGetValue("GuestCount", out long val))
+                try
                 {
-                    currentCount = val;
+                    AllocateGuestEnvelope envelope = JsonUtility.FromJson<AllocateGuestEnvelope>(responseJson);
+                    if (envelope != null && envelope.result != null && !string.IsNullOrEmpty(envelope.result.username))
+                    {
+                        string guestName = envelope.result.username;
+                        Debug.Log($"[UserRepository] Cấp phát GuestUsername qua Function thành công: {guestName}");
+                        onSuccess?.Invoke(guestName);
+                    }
+                    else
+                    {
+                        string fallbackErr = "Không nhận được tên Guest hợp lệ từ phản hồi Cloud Function.";
+                        Debug.LogWarning($"[UserRepository] {fallbackErr}");
+                        onFailure?.Invoke(fallbackErr);
+                    }
                 }
-
-                long newCount = currentCount + 1;
-                transaction.Set(statsRef, new Dictionary<string, object>
+                catch (Exception ex)
                 {
-                    { "GuestCount", newCount }
-                }, SetOptions.MergeAll);
-
-                return $"Guest{newCount}";
-            });
-        })
-        .ContinueWithOnMainThread(task =>
-        {
-            if (task.IsFaulted || task.IsCanceled)
+                    string parseErr = $"Lỗi phân giải JSON kết quả AllocateGuest: {ex.Message}";
+                    Debug.LogError($"[UserRepository] {parseErr}");
+                    onFailure?.Invoke(parseErr);
+                }
+            },
+            error =>
             {
-                string error = task.Exception?.Flatten().InnerException?.Message
-                               ?? "Không thể cấp phát tên Guest.";
-                Debug.LogWarning($"[UserRepository] AllocateGuestUsername Failed: {error}");
+                Debug.LogWarning($"[UserRepository] AllocateGuestUsername qua Function thất bại: {error}");
                 onFailure?.Invoke(error);
-            }
-            else
-            {
-                string username = task.Result;
-                Debug.Log($"[UserRepository] AccountStats.GuestCount +1 → username: {username}");
-                onSuccess?.Invoke(username);
-            }
-        });
+            });
     }
 
     /// <summary>
-    /// Cập nhật thời gian đăng nhập mới nhất (LastLogin) của người dùng.
+    /// Cập nhật thời gian đăng nhập mới nhất (LastLogin) thông qua Firebase Cloud Function 'updateLastLogin'.
     /// </summary>
     public void UpdateLastLogin(string userId, Action onSuccess = null, Action<string> onFailure = null)
     {
@@ -157,33 +174,28 @@ public class UserRepository : IUserRepository
             return;
         }
 
-        var updates = new Dictionary<string, object>
+        UpdateLastLoginRequestData data = new UpdateLastLoginRequestData
         {
-            { "LastLogin", DateTime.UtcNow.ToString("o") }
+            userId = userId
         };
 
-        FirebaseFirestore.DefaultInstance
-            .Collection(COLLECTION_USERS)
-            .Document(userId)
-            .UpdateAsync(updates)
-            .ContinueWithOnMainThread(task =>
+        string jsonPayload = JsonUtility.ToJson(data);
+
+        FirebaseFunctionsCaller.CallFunction("updateLastLogin", jsonPayload,
+            responseJson =>
             {
-                if (task.IsFaulted || task.IsCanceled)
-                {
-                    string error = task.Exception?.Flatten().InnerException?.Message ?? "Lỗi cập nhật LastLogin.";
-                    Debug.LogWarning($"[UserRepository] UpdateLastLogin Failed: {error}");
-                    onFailure?.Invoke(error);
-                }
-                else
-                {
-                    Debug.Log($"[UserRepository] Cập nhật LastLogin thành công cho UID: {userId}");
-                    onSuccess?.Invoke();
-                }
+                Debug.Log($"[UserRepository] Cập nhật LastLogin qua Cloud Function thành công cho UID: {userId}");
+                onSuccess?.Invoke();
+            },
+            error =>
+            {
+                Debug.LogWarning($"[UserRepository] UpdateLastLogin qua Function thất bại: {error}");
+                onFailure?.Invoke(error);
             });
     }
 
     /// <summary>
-    /// Lấy thông tin UserProfile từ Firestore theo UserId.
+    /// Lấy thông tin UserProfile từ Firestore theo UserId (Đọc trực tiếp từ Firestore SDK).
     /// </summary>
     public void GetUserProfile(string userId, Action<UserProfile> onSuccess, Action<string> onFailure)
     {
@@ -219,6 +231,7 @@ public class UserRepository : IUserRepository
                     UserId    = snap.TryGetValue("UserId",    out string uid)   ? uid   : userId,
                     Username  = snap.TryGetValue("Username",  out string uname) ? uname : "",
                     Email     = snap.TryGetValue("Email",     out string email) ? email : "",
+                    Role      = snap.TryGetValue("Role",      out string role)  ? role  : "player",
                     CreatedAt = snap.TryGetValue("CreatedAt", out string cat)   ? cat   : "",
                     LastLogin = snap.TryGetValue("LastLogin", out string llg)   ? llg   : ""
                 };

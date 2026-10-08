@@ -17,6 +17,7 @@ public class AuthController : MonoBehaviour
 
     [Header("── Google Sign-In Configuration ─────────")]
     [SerializeField] private string webClientId = "1095233330488-34ob3csh3h0o10gmpt7b9js95tb0jmbk.apps.googleusercontent.com";
+    public string WebClientId => webClientId;
 
     // Email Regex Pattern
     private static readonly Regex EmailRegex = new Regex(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);

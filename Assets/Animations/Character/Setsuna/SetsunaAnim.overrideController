@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!221 &22100000
+AnimatorOverrideController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: SetsunaAnim
+  m_Controller: {fileID: 9100000, guid: df16880b1d578214bb9d8084c054d85a, type: 2}
+  m_Clips:
+  - m_OriginalClip: {fileID: 7400000, guid: 43e5813c09928f84e8d2ed4060b71ddf, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 957fe09acff99764994f67945dff210a, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 83f74a52a42de78469489f0e4a56995e, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 817e92fb2d64ba143a98fa28adb2c773, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: f4eef689b9f1bd34cb0cb7fc73097c6a, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 04ef25a2d34c9f745a1daa4254d40b90, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 1ae48037d1f7bb644a72c09b16174da9, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: fbed3bb5f721e4c43b65ba25184c9586, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: e446ba7a4fc10f0438df973b9747d84d, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 5bbc1c950d1d60241b1d80601e3c2ef2, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: bbf8a01ee9f0f9e408a8a0eff55a51bf, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: 72de983e12b6518409fdfbf2b40502a6, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: 670a01a386ac1b1438a1016a38494ab4, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: b9724f6c8b6e779499e3593074a916b0, type: 2}
+  - m_OriginalClip: {fileID: 7400000, guid: b21c94b6339b554488ad95d5d429846d, type: 2}
+    m_OverrideClip: {fileID: 7400000, guid: c9c6e8b7d1a94da419a25ffb94ad2663, type: 2}
