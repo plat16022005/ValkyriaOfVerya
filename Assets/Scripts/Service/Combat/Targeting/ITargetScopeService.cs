@@ -18,12 +18,14 @@ public interface ITargetScopeService
 
     /// <summary>
     /// Lấy danh sách tất cả mục tiêu hợp lệ mà người chơi CÓ THỂ CLICK CHỌN (Selectable Targets).
+    /// Tuân thủ nguyên tắc chọn theo từng hàng từ gần ra xa, trừ khi là chiêu thức đặc biệt hoặc được phép chọn tự do.
     /// </summary>
     List<HeroCombatController> GetSelectableTargets(
         TargetScope scope,
         HeroCombatController caster,
         List<HeroCombatController> allAllies,
-        List<HeroCombatController> allEnemies
+        List<HeroCombatController> allEnemies,
+        bool allowFreeTargeting = false
     );
 
     /// <summary>

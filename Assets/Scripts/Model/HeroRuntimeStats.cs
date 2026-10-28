@@ -25,6 +25,7 @@ public class HeroRuntimeStats
     public bool IsDead => CurrentHp <= 0f;
     public float HpNormalized => MaxHp > 0f ? Mathf.Clamp01(CurrentHp / MaxHp) : 0f;
     public float RageNormalized => MaxRage > 0f ? Mathf.Clamp01(CurrentRage / MaxRage) : 0f;
+    public float ShieldNormalized => MaxHp > 0f ? Mathf.Clamp01(Shield / MaxHp) : 0f;
 
     public HeroRuntimeStats() { }
 

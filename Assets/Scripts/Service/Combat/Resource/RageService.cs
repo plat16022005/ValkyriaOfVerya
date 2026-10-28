@@ -23,11 +23,11 @@ public static class RageService
     }
 
     /// <summary>
-    /// Tính toán lượng nộ khí mới sau khi bị trúng đòn (+15).
+    /// Tính toán lượng nộ khí mới sau khi bị trúng đòn (+15 mặc định).
     /// </summary>
-    public static float CalculateRageOnHitTaken(float currentRage, float maxRage = 100f)
+    public static float CalculateRageOnHitTaken(float currentRage, float maxRage = 100f, float amount = RAGE_PER_HIT_TAKEN)
     {
-        return Mathf.Clamp(currentRage + RAGE_PER_HIT_TAKEN, 0f, maxRage);
+        return Mathf.Clamp(currentRage + amount, 0f, maxRage);
     }
 
     /// <summary>

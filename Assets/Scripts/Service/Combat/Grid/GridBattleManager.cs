@@ -24,11 +24,23 @@ public class GridBattleManager
     public event Action<HeroCombatController> OnTurnFinished;
     public event Action<BattleState> OnBattleEnded;
 
+    public static GridBattleManager Instance { get; private set; }
+
     public GridBattleManager(BattleGrid grid = null, ISkillPointService spService = null)
     {
+        Instance = this;
         Grid = grid ?? new BattleGrid();
         SkillPointService = spService ?? new SkillPointService(startPoints: 3, maxPoints: 5);
         TurnQueue = new BattleTurnQueue();
+    }
+
+    /// <summary>
+    /// Thưởng thêm một lượt hành động tức thì cho Tướng (Extra Turn - ví dụ: Nội tại Setsuna khi hạ gục địch).
+    /// </summary>
+    public void GrantExtraTurn(HeroCombatController hero)
+    {
+        if (hero == null || hero.IsDead) return;
+        TurnQueue?.GrantExtraTurn(hero);
     }
 
     /// <summary>
@@ -36,6 +48,7 @@ public class GridBattleManager
     /// </summary>
     public void StartBattle(bool verboseLog = true)
     {
+        Instance = this;
         State = BattleState.InProgress;
         CurrentTurnNumber = 0;
 
@@ -66,9 +79,21 @@ public class GridBattleManager
     }
 
     /// <summary>
-    /// Thực hiện 1 lượt đánh tiếp theo (tự động chọn chiêu và mục tiêu cho unit đến lượt).
+    /// Thực hiện 1 lượt đánh tiếp theo trong Turn Queue.
+    /// Tự động kích hoạt hiệu ứng đầu lượt (DoT, HoT, Choáng), quyết định hành động và dọn dẹp tử trận.
     /// </summary>
     public bool StepNextTurn(bool verboseLog = true)
+    {
+        if (!BeginTurn(verboseLog)) return State == BattleState.InProgress;
+        return ExecuteTurnAction(verboseLog);
+    }
+
+    /// <summary>
+    /// Pha 1 của lượt: chọn Tướng, kích hoạt hiệu ứng đầu lượt (DoT/HoT/Choáng).
+    /// Trả về true nếu Tướng có thể hành động (cần gọi tiếp <see cref="ExecuteTurnAction"/>),
+    /// false nếu lượt đã được kết thúc sớm (chết/choáng/trận kết thúc).
+    /// </summary>
+    public bool BeginTurn(bool verboseLog = true)
     {
         if (State != BattleState.InProgress)
         {
@@ -76,20 +101,18 @@ public class GridBattleManager
             return false;
         }
 
+        // 1. Lấy Tướng đến lượt tiếp theo
         var aliveHeroes = Grid.GetAllAliveHeroes();
         CurrentActiveHero = TurnQueue.GetNextTurnHero(aliveHeroes);
         if (CurrentActiveHero == null || CurrentActiveHero.IsDead)
         {
             CheckBattleEnd(verboseLog);
-            return State == BattleState.InProgress;
+            return false;
         }
 
         CurrentTurnNumber++;
         TeamSide heroTeam = Grid.FindHeroCell(CurrentActiveHero)?.Team ?? TeamSide.Ally;
         TeamSide opponentTeam = heroTeam == TeamSide.Ally ? TeamSide.Enemy : TeamSide.Ally;
-
-        List<HeroCombatController> allies = Grid.GetHeroes(heroTeam, aliveOnly: true);
-        List<HeroCombatController> opponents = Grid.GetHeroes(opponentTeam, aliveOnly: true);
 
         if (verboseLog)
         {
@@ -100,14 +123,15 @@ public class GridBattleManager
 
         OnTurnStarted?.Invoke(CurrentActiveHero);
 
-        // 1. Kích hoạt hiệu ứng đầu lượt (DoT, HoT, Choáng)
+        // 2. Kích hoạt hiệu ứng đầu lượt (DoT, HoT, Choáng)
         bool canAct = CurrentActiveHero.OnTurnStart();
+
         if (CurrentActiveHero.IsDead)
         {
             if (verboseLog) Debug.Log($"   💀 {CurrentActiveHero.name} đã tử trận do hiệu ứng sát thương duy trì (DoT) đầu lượt!");
             Grid.CleanDeadUnits();
             CheckBattleEnd(verboseLog);
-            return State == BattleState.InProgress;
+            return false;
         }
 
         if (!canAct)
@@ -115,13 +139,31 @@ public class GridBattleManager
             if (verboseLog) Debug.Log($"   🚫 【{CurrentActiveHero.name}】 đang bị khống chế (Choáng/Đóng Băng) nên bị mất lượt!");
             CurrentActiveHero.OnTurnEnd();
             OnTurnFinished?.Invoke(CurrentActiveHero);
-            return true;
+            Grid.CleanDeadUnits();
+            CheckBattleEnd(verboseLog);
+            return false;
         }
 
-        // 2. Quyết định kỹ năng và mục tiêu tự động
+        return true;
+    }
+
+    /// <summary>
+    /// Pha 2 của lượt: Tướng đang hoạt động ra quyết định hành động, kết thúc lượt và kiểm tra thắng/thua.
+    /// </summary>
+    public bool ExecuteTurnAction(bool verboseLog = true)
+    {
+        if (State != BattleState.InProgress || CurrentActiveHero == null) return false;
+
+        TeamSide heroTeam = Grid.FindHeroCell(CurrentActiveHero)?.Team ?? TeamSide.Ally;
+        TeamSide opponentTeam = heroTeam == TeamSide.Ally ? TeamSide.Enemy : TeamSide.Ally;
+
+        // 3. Tự động ra quyết định hành động (Skill hoặc Normal Attack)
+        List<HeroCombatController> allies = Grid.GetHeroes(heroTeam, aliveOnly: true);
+        List<HeroCombatController> opponents = Grid.GetHeroes(opponentTeam, aliveOnly: true);
+
         DecideAndExecuteAutoAction(CurrentActiveHero, allies, opponents, verboseLog);
 
-        // 3. Kết thúc lượt
+        // 4. Kết thúc lượt
         CurrentActiveHero.OnTurnEnd();
         Grid.CleanDeadUnits();
         OnTurnFinished?.Invoke(CurrentActiveHero);
@@ -182,6 +224,68 @@ public class GridBattleManager
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Cho phép Người Chơi thi triển kỹ năng đã chọn cho Tướng trong lượt và hoàn tất các thủ tục kết thúc lượt.
+    /// </summary>
+    public bool ExecutePlayerTurnAction(
+        BattleSkillType skillType, 
+        HeroCombatController target = null, 
+        bool verboseLog = true)
+    {
+        if (State != BattleState.InProgress || CurrentActiveHero == null || CurrentActiveHero.IsDead) return false;
+
+        TeamSide heroTeam = Grid.FindHeroCell(CurrentActiveHero)?.Team ?? TeamSide.Ally;
+        TeamSide opponentTeam = heroTeam == TeamSide.Ally ? TeamSide.Enemy : TeamSide.Ally;
+
+        List<HeroCombatController> allies = Grid.GetHeroes(heroTeam, aliveOnly: true);
+        List<HeroCombatController> opponents = Grid.GetHeroes(opponentTeam, aliveOnly: true);
+
+        if (opponents.Count == 0) return false;
+
+        // Tự động tìm mục tiêu mặc định nếu chưa chỉ định mục tiêu cụ thể
+        if (target == null)
+        {
+            var config = CurrentActiveHero.SkillService?.Config;
+            TargetScope scope = TargetScope.SingleEnemy;
+            if (skillType == BattleSkillType.ActiveSkill)
+            {
+                scope = config?.ActiveSkill != null && config.ActiveSkill.hits.Count > 0
+                    ? config.ActiveSkill.hits[0].targetScope
+                    : TargetScope.EnemyRow;
+            }
+            else if (skillType == BattleSkillType.Ultimate)
+            {
+                scope = config?.UltimateSkill != null && config.UltimateSkill.hits.Count > 0
+                    ? config.UltimateSkill.hits[0].targetScope
+                    : TargetScope.AllEnemies;
+            }
+            else
+            {
+                scope = config?.NormalAttack != null && config.NormalAttack.hits.Count > 0
+                    ? config.NormalAttack.hits[0].targetScope
+                    : TargetScope.SingleEnemy;
+            }
+
+            target = TargetScopeService.Instance.GetDefaultTarget(scope, CurrentActiveHero, allies, opponents);
+        }
+
+        SkillResult result = ExecutePlayerAction(skillType, target, verboseLog);
+        if (!result.IsSuccess) return false;
+
+        // Kết thúc lượt
+        CurrentActiveHero.OnTurnEnd();
+        Grid.CleanDeadUnits();
+        OnTurnFinished?.Invoke(CurrentActiveHero);
+
+        if (verboseLog)
+        {
+            Debug.Log(Grid.GetAsciiGrid(activeHero: CurrentActiveHero));
+        }
+
+        CheckBattleEnd(verboseLog);
+        return State == BattleState.InProgress;
     }
 
     /// <summary>
@@ -283,7 +387,7 @@ public class GridBattleManager
 
     // ── KIỂM TRA THẮNG / THUA ────────────────────────────────────────────────
 
-    private void CheckBattleEnd(bool verboseLog)
+    public void CheckBattleEnd(bool verboseLog = true)
     {
         bool anyAllyAlive = Grid.GetHeroes(TeamSide.Ally, aliveOnly: true).Count > 0;
         bool anyEnemyAlive = Grid.GetHeroes(TeamSide.Enemy, aliveOnly: true).Count > 0;

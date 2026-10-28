@@ -65,6 +65,22 @@ public interface ISkillService
     /// </summary>
     void ApplyPassiveSkill(List<HeroCombatController> allAllies = null, List<HeroCombatController> allEnemies = null);
 
+    /// <summary>
+    /// Cho phép can thiệp và sửa đổi kết quả sát thương gây ra (Outgoing Damage) trước khi truyền sang mục tiêu.
+    /// Dành cho các nội tại tăng sát thương lên mục tiêu thấp máu, sát thương chuẩn, xuyên giáp...
+    /// </summary>
+    void ModifyOutgoingDamage(ref DamageResult damage, HeroCombatController target);
+
+    /// <summary>
+    /// Kích hoạt khi Hero bắt đầu lượt hành động của mình (OnTurnStart).
+    /// </summary>
+    void OnTurnStart();
+
+    /// <summary>
+    /// Kích hoạt khi Hero kết thúc lượt hành động của mình (OnTurnEnd).
+    /// </summary>
+    void OnTurnEnd();
+
     // ── Kiểm Tra Điều Kiện Thi Triển ────────────────────────────────────────
     /// <summary>Kiểm tra đội có đủ PointSkill để dùng Active Skill không.</summary>
     bool CanCastActiveSkill();

@@ -79,4 +79,11 @@ public class DamageReductionEffect : BaseStatusEffect
             }
         }
     }
+
+    public override string GetDescription()
+    {
+        if (!string.IsNullOrEmpty(Description)) return Description;
+        string redStr = ReductionType == ModifierType.Percent ? $"{ReductionValue:0.#}%" : $"{ReductionValue:0.#}";
+        return $"Giảm {redStr} mọi sát thương phải gánh chịu.";
+    }
 }

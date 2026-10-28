@@ -242,7 +242,7 @@ public class AutoBattleDemo : MonoBehaviour
     /// </summary>
     private static List<HeroCombatController> BuildTurnQueue(
         List<HeroCombatController> allies,
-        List<HeroCombatController> enemies)
+        List<HeroCombatController> enemies) 
     {
         var all = new List<HeroCombatController>();
         all.AddRange(allies);

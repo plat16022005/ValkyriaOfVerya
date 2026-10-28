@@ -30,8 +30,8 @@ public class FirebaseFunctionDemo : MonoBehaviour
     [Tooltip("Firebase Project ID trong file .firebaserc")]
     [SerializeField] private string projectId = "valkyria-of-verya";
 
-    [Tooltip("Vùng triển khai Cloud Function (mặc định us-central1)")]
-    [SerializeField] private string region = "us-central1";
+    [Tooltip("Vùng triển khai Cloud Function (mặc định asia-southeast1 Singapore)")]
+    [SerializeField] private string region = "asia-southeast1";
 
     [Tooltip("URL tùy chỉnh (nếu muốn ghi đè hoàn toàn URL tự sinh)")]
     [SerializeField] private string customUrlOverride = "";

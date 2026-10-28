@@ -22,6 +22,7 @@ public static class GridTargetSelector
 
     /// <summary>
     /// Tìm mục tiêu mặc định cho nhân vật theo quy tắc Đối Diện ➔ Gần Nhất từng hàng.
+    /// Tự động duyệt từ Row 0 (Tiền Tuyến) đến Row 2 (Hậu Phương) theo quy chuẩn 3x3.
     /// </summary>
     public static HeroCombatController SelectDefaultTarget(
         HeroCombatController caster, 
@@ -110,5 +111,58 @@ public static class GridTargetSelector
         }
 
         return list;
+    }
+
+    /// <summary>
+    /// Lấy toàn bộ kẻ địch còn sống ở hàng gần nhất (Tiền tuyến còn sống -> Trung tuyến -> Hậu phương).
+    /// Áp dụng cho quy tắc chọn mục tiêu từng hàng: không được đánh vượt hàng khi hàng trước còn địch.
+    /// </summary>
+    public static List<HeroCombatController> GetFrontmostRowEnemies(List<HeroCombatController> enemies)
+    {
+        if (enemies == null || enemies.Count == 0) return new List<HeroCombatController>();
+
+        for (int r = 0; r < MAX_ROWS; r++)
+        {
+            var rowEnemies = enemies.Where(e => e != null && !e.IsDead && e.GridRow == r).ToList();
+            if (rowEnemies.Count > 0)
+            {
+                return rowEnemies;
+            }
+        }
+
+        return enemies.Where(e => e != null && !e.IsDead).ToList();
+    }
+
+    /// <summary>
+    /// Lấy toàn bộ kẻ địch còn sống ở hàng xa nhất (Hậu phương -> Trung tuyến -> Tiền tuyến).
+    /// Áp dụng cho các chiêu thức sát thủ móc lốp nhắm vào hàng sau.
+    /// </summary>
+    public static List<HeroCombatController> GetBackmostRowEnemies(List<HeroCombatController> enemies)
+    {
+        if (enemies == null || enemies.Count == 0) return new List<HeroCombatController>();
+
+        for (int r = MAX_ROWS - 1; r >= 0; r--)
+        {
+            var rowEnemies = enemies.Where(e => e != null && !e.IsDead && e.GridRow == r).ToList();
+            if (rowEnemies.Count > 0)
+            {
+                return rowEnemies;
+            }
+        }
+
+        return enemies.Where(e => e != null && !e.IsDead).ToList();
+    }
+
+    /// <summary>
+    /// Lấy kẻ địch tại một hàng chỉ định, nếu hàng đó đã hết địch thì lùi về hàng gần nhất còn sống.
+    /// </summary>
+    public static List<HeroCombatController> GetEnemiesInRowOrFallback(int targetRow, List<HeroCombatController> enemies)
+    {
+        if (enemies == null || enemies.Count == 0) return new List<HeroCombatController>();
+
+        var rowEnemies = enemies.Where(e => e != null && !e.IsDead && e.GridRow == targetRow).ToList();
+        if (rowEnemies.Count > 0) return rowEnemies;
+
+        return GetFrontmostRowEnemies(enemies);
     }
 }

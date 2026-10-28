@@ -13,7 +13,7 @@ public static class FirebaseFunctionsCaller
 {
     // ── Cấu hình kết nối tới Firebase Cloud Functions ───────────────────────
     public static string ProjectId { get; set; } = "valkyria-of-verya";
-    public static string Region { get; set; } = "us-central1";
+    public static string Region { get; set; } = "asia-southeast1";
     public static bool UseLocalEmulator { get; set; } = false;
     public static string CustomUrlOverride { get; set; } = "";
 

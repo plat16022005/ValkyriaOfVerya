@@ -158,4 +158,23 @@ public class StatModifierEffect : BaseStatusEffect
             case StatType.CritDamage: stats.CritDamage = Mathf.Max(100f, stats.CritDamage + delta); break;
         }
     }
+
+    public override string GetDescription()
+    {
+        if (!string.IsNullOrEmpty(Description)) return Description;
+        string statName = Stat switch
+        {
+            StatType.MaxHp => "HP Tối Đa",
+            StatType.Atk => "Tấn Công",
+            StatType.Def => "Phòng Thủ",
+            StatType.Speed => "Tốc Độ",
+            StatType.CritRate => "Tỷ Lệ Bạo Kích",
+            StatType.CritDamage => "Sát Thương Bạo Kích",
+            _ => Stat.ToString()
+        };
+        string valStr = ModType == ModifierType.Percent ? $"{ModifierValue:0.#}%" : $"{ModifierValue:0.#}";
+        string actionStr = IsDebuff ? "Giảm" : "Tăng";
+        string fromStr = (Caster != null && Target != null && Target != Caster) ? $" (từ {Caster.HeroName})" : "";
+        return $"{actionStr} {statName} thêm {valStr}{fromStr}.";
+    }
 }

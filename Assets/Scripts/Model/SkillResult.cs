@@ -11,11 +11,17 @@ public struct SkillResult
     public string Message;
     public SkillType SkillType;
     public HeroCombatController Caster;
+    public HeroCombatController MainTarget;
+    public SkillConfigEntry SkillConfig;
     public List<TargetDameInfo> TargetDamages;
     public List<TargetHealInfo> TargetHeals;
     public float HealAmount;
 
-    public static SkillResult Create(HeroCombatController caster, SkillType skillType)
+    public static SkillResult Create(
+        HeroCombatController caster, 
+        SkillType skillType, 
+        HeroCombatController mainTarget = null, 
+        SkillConfigEntry skillConfig = null)
     {
         return new SkillResult
         {
@@ -23,6 +29,8 @@ public struct SkillResult
             Message = string.Empty,
             SkillType = skillType,
             Caster = caster,
+            MainTarget = mainTarget,
+            SkillConfig = skillConfig,
             TargetDamages = new List<TargetDameInfo>(),
             TargetHeals = new List<TargetHealInfo>(),
             HealAmount = 0f
@@ -68,6 +76,26 @@ public struct SkillResult
             RequestedHeal = requestedHeal
         });
     }
+
+    /// <summary>
+    /// Tổng sát thương gây ra trên tất cả các mục tiêu trong kỹ năng này.
+    /// </summary>
+    public int TotalDamage
+    {
+        get
+        {
+            if (TargetDamages == null) return 0;
+            int sum = 0;
+            for (int i = 0; i < TargetDamages.Count; i++)
+            {
+                if (TargetDamages[i] != null)
+                {
+                    sum += TargetDamages[i].TotalDamage;
+                }
+            }
+            return sum;
+        }
+    }
 }
 
 [Serializable]
@@ -84,7 +112,7 @@ public class TargetDameInfo
             if (Damages == null) return 0;
             foreach (var hit in Damages)
             {
-                sum += hit.FinalDamage;
+                sum += hit.EffectiveDamage;
             }
             return sum;
         }

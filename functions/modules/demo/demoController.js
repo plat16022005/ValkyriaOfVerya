@@ -53,3 +53,4 @@ exports.testCallableGameFunction = onCall((request) => {
     serverTimestamp: Date.now(),
   };
 });
+

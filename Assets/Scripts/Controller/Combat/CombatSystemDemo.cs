@@ -210,6 +210,9 @@ public class CombatSystemDemo : MonoBehaviour
         Debug.Log("   [Hàng Giữa 1 - Mid]   (Trống)           🔴 Enemy 3 (Col 1)  (Trống)");
         Debug.Log("   [Hàng Trước 0 - Front]🔴 Enemy 1 (Col 0)👉 Enemy 2 (Col 1)  (Trống)");
         Debug.Log("----------------------------------------------------------");
+        // ── 0. KÍCH HOẠT NỘI TẠI ĐẦU TRẬN (COMBAT START) ─────────────────────
+        foreach (var ally in allies) ally.OnCombatStart(allies, enemies);
+        foreach (var enemy in enemies) enemy.OnCombatStart(enemies, allies);
 
         // ── BƯỚC 1: ĐÁNH THƯỜNG DỰA TRÊN CONFIG (+1 SP, +25 NỘ) ───────────────
         Debug.Log($"➡️ BƯỚC 1: Hitomi thi triển Đánh Thường [{config.NormalAttack.skillName}] vào Enemy 2");

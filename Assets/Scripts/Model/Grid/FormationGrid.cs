@@ -256,7 +256,7 @@ public class FormationGrid
     // ── CHUYỂN ĐỔI SANG BATTLE GRID (EXPORT TO BATTLE) ────────────────────────
 
     /// <summary>
-    /// Chuyển đổi toàn bộ thiết lập đội hình sang Lưới Chiến Đấu (BattleGrid).
+    /// Chuyển đổi toàn bộ thiết lập đội hình sang Lưới Chiến Đấu (BattleGrid 3x3) trực tiếp 1:1.
     /// </summary>
     public void ApplyToBattleGrid(
         BattleGrid battleGrid, 

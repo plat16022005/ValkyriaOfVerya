@@ -8,7 +8,7 @@ using UnityEngine;
 /// </summary>
 public class StunStatusEffect : BaseStatusEffect
 {
-    public StunStatusEffect(string effectId = "effect_stun", string effectName = "Choáng", int durationTurns = 1, Sprite icon = null)
+    public StunStatusEffect(string effectId = "effect_stun", string effectName = "Choáng", int durationTurns = 1, Sprite icon = null, string vfxPath = null, EffectVfxSocket socket = EffectVfxSocket.Chest)
     {
         EffectId = effectId;
         EffectName = effectName;
@@ -17,6 +17,8 @@ public class StunStatusEffect : BaseStatusEffect
         CurrentStacks = 1;
         IsDebuff = true;
         Icon = icon;
+        VfxPath = vfxPath;
+        VfxSocket = socket;
     }
 
     /// <summary>
@@ -26,5 +28,11 @@ public class StunStatusEffect : BaseStatusEffect
     {
         Debug.Log($"💫 [{EffectName}] {Target.name} đang bị khống chế cứng, MẤT LƯỢT hành động!");
         return false;
+    }
+
+    public override string GetDescription()
+    {
+        if (!string.IsNullOrEmpty(Description)) return Description;
+        return "Bị choáng, hoàn toàn không thể thực hiện hành động trong thời gian hiệu lực.";
     }
 }

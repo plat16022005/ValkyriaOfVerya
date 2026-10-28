@@ -100,7 +100,7 @@ public class BattleTurnQueue
         while (ultimateInterruptQueue.Count > 0)
         {
             var ultHero = ultimateInterruptQueue.Dequeue();
-            if (ultHero != null && !ultHero.IsDead)
+            if (ultHero != null && !ultHero.IsDead && ultHero.CanAct)
             {
                 OnQueueUpdated?.Invoke();
                 return ultHero;
@@ -202,6 +202,54 @@ public class BattleTurnQueue
         }
     }
 
+    /// <summary>
+    /// Thêm Quái Triệu Hồi (Summoned Minion) vào hàng đợi lượt chiến đấu.
+    /// Tuân thủ quy chuẩn .agents/rules/combat_architecture_and_summon_system.md (Mục 3.D):
+    /// - actImmediately = true: hành động ngay lập tức (chèn đầu hàng đợi).
+    /// - actImmediately = false: xếp vào hàng đợi theo Speed.
+    /// </summary>
+    public void AddSummonedHero(HeroCombatController minion, bool actImmediately = false)
+    {
+        if (minion == null || minion.IsDead) return;
+
+        if (actImmediately)
+        {
+            remainingTurns.Insert(0, minion);
+        }
+        else
+        {
+            float minionSpeed = GetHeroSpeed(minion);
+            int insertIndex = remainingTurns.FindIndex(h => GetHeroSpeed(h) < minionSpeed);
+            if (insertIndex < 0)
+            {
+                remainingTurns.Add(minion);
+            }
+            else
+            {
+                remainingTurns.Insert(insertIndex, minion);
+            }
+        }
+
+        if (!currentRoundOrder.Contains(minion))
+        {
+            currentRoundOrder.Add(minion);
+        }
+
+        OnQueueUpdated?.Invoke();
+    }
+
+    /// <summary>
+    /// Xóa Tướng/Quái khỏi hàng đợi khi tử trận hoặc bị thu hồi.
+    /// </summary>
+    public void RemoveHeroFromQueue(HeroCombatController hero)
+    {
+        if (hero == null) return;
+        remainingTurns.Remove(hero);
+        currentRoundOrder.Remove(hero);
+        RemoveUltimate(hero);
+        OnQueueUpdated?.Invoke();
+    }
+
     // ── 4. TUYỆT KỸ NGẮT LƯỢT (ULTIMATE INTERRUPTION) ────────────────────────
 
     /// <summary>
@@ -209,9 +257,42 @@ public class BattleTurnQueue
     /// </summary>
     public void EnqueueUltimate(HeroCombatController hero)
     {
-        if (hero != null && !hero.IsDead && !ultimateInterruptQueue.Contains(hero))
+        if (hero != null && !hero.IsDead && hero.CanAct && !ultimateInterruptQueue.Contains(hero))
         {
             ultimateInterruptQueue.Enqueue(hero);
+            OnQueueUpdated?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Kiểm tra xem tướng đã có trong hàng đợi Tuyệt Kỹ ngắt lượt hay chưa.
+    /// </summary>
+    public bool IsUltimateQueued(HeroCombatController hero)
+    {
+        return hero != null && ultimateInterruptQueue.Contains(hero);
+    }
+
+    /// <summary>
+    /// Xóa một tướng khỏi hàng đợi Tuyệt Kỹ (khi tử trận hoặc đã thi triển xong).
+    /// </summary>
+    public void RemoveUltimate(HeroCombatController hero)
+    {
+        if (hero == null || !ultimateInterruptQueue.Contains(hero)) return;
+        var temp = new List<HeroCombatController>(ultimateInterruptQueue);
+        temp.Remove(hero);
+        ultimateInterruptQueue.Clear();
+        foreach (var h in temp) ultimateInterruptQueue.Enqueue(h);
+        OnQueueUpdated?.Invoke();
+    }
+
+    /// <summary>
+    /// Dọn sạch toàn bộ hàng đợi Tuyệt Kỹ chen ngang.
+    /// </summary>
+    public void ClearUltimates()
+    {
+        if (ultimateInterruptQueue.Count > 0)
+        {
+            ultimateInterruptQueue.Clear();
             OnQueueUpdated?.Invoke();
         }
     }
@@ -226,6 +307,144 @@ public class BattleTurnQueue
     public List<HeroCombatController> GetRemainingTurnsInRound()
     {
         return remainingTurns.Where(h => h != null && !h.IsDead).ToList();
+    }
+
+    /// <summary>
+    /// Lấy danh sách các Tướng đang chờ chen ngang Tuyệt Kỹ (Ultimate).
+    /// </summary>
+    public List<HeroCombatController> GetQueuedUltimates()
+    {
+        return ultimateInterruptQueue.Where(h => h != null && !h.IsDead).ToList();
+    }
+
+    /// <summary>
+    /// Lấy danh sách toàn bộ các lượt đi sắp tới trên thanh Hành Động (Action Bar / Timeline).
+    /// Bao gồm:
+    /// 1. Các lượt Tuyệt Kỹ chen ngang.
+    /// 2. Các lượt còn lại trong Round hiện tại.
+    /// 3. Thứ tự lượt của Round tiếp theo nếu sắp hết lượt trong Round này.
+    /// </summary>
+    public List<HeroCombatController> GetUpcomingTurnTimeline(List<HeroCombatController> allHeroes = null, int maxCount = 10)
+    {
+        var timeline = new List<HeroCombatController>();
+
+        // 1. Tuyệt kỹ chen ngang
+        foreach (var ult in ultimateInterruptQueue)
+        {
+            if (ult != null && !ult.IsDead && !timeline.Contains(ult))
+            {
+                timeline.Add(ult);
+            }
+        }
+
+        // 2. Các lượt còn lại trong Round hiện tại
+        foreach (var hero in remainingTurns)
+        {
+            if (hero != null && !hero.IsDead)
+            {
+                timeline.Add(hero);
+                if (timeline.Count >= maxCount) return timeline;
+            }
+        }
+
+        // 3. Dự báo các lượt của Round tiếp theo nếu chưa đủ maxCount
+        if (timeline.Count < maxCount)
+        {
+            List<HeroCombatController> pool = allHeroes;
+            if (pool == null || pool.Count == 0)
+            {
+                pool = currentRoundOrder;
+            }
+
+            if (pool != null && pool.Count > 0)
+            {
+                var nextRoundOrder = pool.Where(h => h != null && !h.IsDead).ToList();
+                nextRoundOrder.Sort((a, b) =>
+                {
+                    float spdA = GetHeroSpeed(a);
+                    float spdB = GetHeroSpeed(b);
+                    int comp = spdB.CompareTo(spdA);
+                    if (comp != 0) return comp;
+                    return string.Compare(a.name, b.name, StringComparison.Ordinal);
+                });
+
+                int loopCount = 0;
+                while (timeline.Count < maxCount && nextRoundOrder.Count > 0 && loopCount < 3)
+                {
+                    loopCount++;
+                    foreach (var hero in nextRoundOrder)
+                    {
+                        timeline.Add(hero);
+                        if (timeline.Count >= maxCount) break;
+                    }
+                }
+            }
+        }
+
+        return timeline;
+    }
+
+    /// <summary>
+    /// Lấy danh sách lượt đi kèm theo số Round tương ứng để hiển thị nhãn phân cách (Round Divider).
+    /// </summary>
+    public List<(HeroCombatController hero, int roundNumber)> GetUpcomingTurnsWithRound(List<HeroCombatController> allHeroes = null, int maxCount = 10)
+    {
+        var result = new List<(HeroCombatController hero, int roundNumber)>();
+        int currentRound = CurrentRoundNumber > 0 ? CurrentRoundNumber : 1;
+
+        // 1. Tuyệt kỹ chen ngang (thuộc Round hiện tại)
+        foreach (var ult in ultimateInterruptQueue)
+        {
+            if (ult != null && !ult.IsDead && !result.Exists(r => r.hero == ult))
+            {
+                result.Add((ult, currentRound));
+            }
+        }
+
+        // 2. Các lượt còn lại trong Round hiện tại
+        foreach (var hero in remainingTurns)
+        {
+            if (hero != null && !hero.IsDead)
+            {
+                result.Add((hero, currentRound));
+                if (result.Count >= maxCount) return result;
+            }
+        }
+
+        // 3. Dự báo các lượt của Round tiếp theo
+        if (result.Count < maxCount)
+        {
+            List<HeroCombatController> pool = allHeroes;
+            if (pool == null || pool.Count == 0) pool = currentRoundOrder;
+
+            if (pool != null && pool.Count > 0)
+            {
+                var nextRoundOrder = pool.Where(h => h != null && !h.IsDead).ToList();
+                nextRoundOrder.Sort((a, b) =>
+                {
+                    float spdA = GetHeroSpeed(a);
+                    float spdB = GetHeroSpeed(b);
+                    int comp = spdB.CompareTo(spdA);
+                    if (comp != 0) return comp;
+                    return string.Compare(a.name, b.name, StringComparison.Ordinal);
+                });
+
+                int targetRound = currentRound + 1;
+                int safety = 0;
+                while (result.Count < maxCount && nextRoundOrder.Count > 0 && safety < 3)
+                {
+                    safety++;
+                    foreach (var hero in nextRoundOrder)
+                    {
+                        result.Add((hero, targetRound));
+                        if (result.Count >= maxCount) break;
+                    }
+                    targetRound++;
+                }
+            }
+        }
+
+        return result;
     }
 
     // ── 6. XUẤT THỨ TỰ LƯỢT RA CONSOLE (ASCII ACTION BAR) ────────────────────

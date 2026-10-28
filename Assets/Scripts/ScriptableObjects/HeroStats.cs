@@ -15,6 +15,15 @@ public class HeroStats : ScriptableObject
     [Tooltip("Tên hiển thị của Tướng")]
     [SerializeField] private string heroName = "Hero Name";
 
+    [Tooltip("Ảnh đại diện / Avatar của Tướng (hiển thị trên UI)")]
+    [SerializeField] private Sprite avatarImage;
+
+    [Tooltip("Ảnh toàn thân / Full Body của Tướng (hiển thị trên UI chi tiết / banner)")]
+    [SerializeField] private Sprite fullBodyImage;
+
+    [Tooltip("Phẩm chất / Độ hiếm của Tướng (R, SR, SSR, UR)")]
+    [SerializeField] private HeroRarity rarity = HeroRarity.SSR;
+
     [Header("── Chỉ Số Gốc (Level 1) ─────────────────")]
     [Tooltip("Máu tối đa cơ bản ở Level 1")]
     [SerializeField] private float baseHp = 1000f;
@@ -55,6 +64,10 @@ public class HeroStats : ScriptableObject
     // ── Public Getters ────────────────────────────────────────────────────────
     public string HeroId => heroId;
     public string HeroName => heroName;
+    public Sprite AvatarImage => avatarImage;
+    public Sprite Avatar => avatarImage;
+    public Sprite FullBodyImage => fullBodyImage;
+    public HeroRarity Rarity => rarity;
     public float BaseHp => baseHp;
     public float HpGrowthPerLevel => hpGrowthPerLevel;
     public float BaseAtk => baseAtk;
@@ -77,11 +90,17 @@ public class HeroStats : ScriptableObject
         float critRate = 5f, 
         float critDamage = 150f, 
         float maxRage = 100f, 
-        HeroSkillConfig skillConfig = null)
+        HeroSkillConfig skillConfig = null,
+        Sprite avatarImage = null,
+        Sprite fullBodyImage = null,
+        HeroRarity rarity = HeroRarity.SSR)
     {
         var stats = ScriptableObject.CreateInstance<HeroStats>();
         stats.heroId = id;
         stats.heroName = name;
+        stats.rarity = rarity;
+        stats.avatarImage = avatarImage;
+        stats.fullBodyImage = fullBodyImage;
         stats.baseHp = hp;
         stats.baseAtk = atk;
         stats.baseDef = def;

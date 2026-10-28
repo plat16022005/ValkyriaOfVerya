@@ -60,21 +60,21 @@ public class TargetScopeService : ITargetScopeService
                 }
                 break;
 
-            // 3. Toàn bộ Hàng Trước (Row 0) -> Hết hàng 0 tự nhảy hàng 1 -> hàng 2
+            // 3. Toàn bộ Hàng Trước (Row 0 Tiền Tuyến -> Row 1 -> Row 2)
             case TargetScope.FrontRowEnemies:
                 targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 0));
                 if (targets.Count == 0) targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 1));
                 if (targets.Count == 0) targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 2));
                 break;
 
-            // 4. Toàn bộ Hàng Giữa (Row 1) -> Hết hàng 1 tự nhảy hàng 0 -> hàng 2
+            // 4. Toàn bộ Hàng Giữa (Row 1 Trung Tuyến -> Row 0 -> Row 2)
             case TargetScope.MidRowEnemies:
                 targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 1));
                 if (targets.Count == 0) targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 0));
                 if (targets.Count == 0) targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 2));
                 break;
 
-            // 5. Toàn bộ Hàng Sau (Row 2 - Móc lốp) -> Hết hàng 2 tự nhảy hàng 1 -> hàng 0
+            // 5. Toàn bộ Hàng Sau (Row 2 Hậu Phương -> Row 1 -> Row 0)
             case TargetScope.BackRowEnemies:
                 targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 2));
                 if (targets.Count == 0) targets.AddRange(allEnemies.Where(e => e != null && !e.IsDead && e.GridRow == 1));
@@ -101,6 +101,23 @@ public class TargetScopeService : ITargetScopeService
                     var cross = allEnemies.Where(e => e != null && !e.IsDead && e != mainTarget &&
                                                       Mathf.Abs(e.GridRow - mainTarget.GridRow) + Mathf.Abs(e.GridColumn - mainTarget.GridColumn) == 1);
                     targets.AddRange(cross);
+                }
+                break;
+
+            // 7b. Đường Chéo (Diagonal: Mục tiêu chính + các kẻ địch nằm trên đường chéo qua mục tiêu trong lưới 3x3)
+            case TargetScope.DiagonalEnemies:
+                if (mainTarget != null && !mainTarget.IsDead)
+                {
+                    targets.Add(mainTarget);
+                    // Đường chéo chính: Row == Col; Đường chéo phụ: Row + Col == 2
+                    bool onMainDiag = (mainTarget.GridRow == mainTarget.GridColumn);
+                    bool onAntiDiag = (mainTarget.GridRow + mainTarget.GridColumn == 2);
+
+                    var diag = allEnemies.Where(e => e != null && !e.IsDead && e != mainTarget &&
+                        ((onMainDiag && e.GridRow == e.GridColumn) ||
+                         (onAntiDiag && (e.GridRow + e.GridColumn == 2)) ||
+                         (!onMainDiag && !onAntiDiag && (Mathf.Abs(e.GridRow - mainTarget.GridRow) == Mathf.Abs(e.GridColumn - mainTarget.GridColumn)))));
+                    targets.AddRange(diag);
                 }
                 break;
 
@@ -161,21 +178,67 @@ public class TargetScopeService : ITargetScopeService
         TargetScope scope,
         HeroCombatController caster,
         List<HeroCombatController> allAllies,
-        List<HeroCombatController> allEnemies)
+        List<HeroCombatController> allEnemies,
+        bool allowFreeTargeting = false)
     {
         allAllies ??= new List<HeroCombatController>();
         allEnemies ??= new List<HeroCombatController>();
 
         if (IsOffensive(scope))
         {
-            return allEnemies.Where(e => e != null && !e.IsDead).ToList();
+            // A. KỸ NĂNG ĐẶC BIỆT: Cho phép tự do chọn toàn bộ kẻ địch trên sân
+            if (allowFreeTargeting || scope == TargetScope.AllEnemies)
+            {
+                return allEnemies.Where(e => e != null && !e.IsDead).ToList();
+            }
+
+            // B. KỸ NĂNG ĐẶC BIỆT: Nhắm vào Hàng Sau (Back Row - Sát thủ móc lốp)
+            if (scope == TargetScope.BackRowEnemies)
+            {
+                return GridTargetSelector.GetBackmostRowEnemies(allEnemies);
+            }
+
+            // C. KỸ NĂNG ĐẶC BIỆT: Nhắm vào Hàng Giữa (Mid Row)
+            if (scope == TargetScope.MidRowEnemies)
+            {
+                return GridTargetSelector.GetEnemiesInRowOrFallback(1, allEnemies);
+            }
+
+            // D. KỸ NĂNG ĐẶC BIỆT: Nhắm vào Hàng Trước (Front Row)
+            if (scope == TargetScope.FrontRowEnemies)
+            {
+                return GridTargetSelector.GetEnemiesInRowOrFallback(0, allEnemies);
+            }
+
+            // E. KỸ NĂNG ĐẶC BIỆT: Nhắm vào kẻ địch thấp máu nhất
+            if (scope == TargetScope.LowestHpEnemy)
+            {
+                var lowest = allEnemies.Where(e => e != null && !e.IsDead && e.RuntimeStats != null)
+                                       .OrderBy(e => e.RuntimeStats.HpNormalized)
+                                       .FirstOrDefault();
+                return lowest != null ? new List<HeroCombatController> { lowest } : new List<HeroCombatController>();
+            }
+
+            // F. NGUYÊN TẮC CHỌN TỪNG HÀNG (SingleEnemy, EnemyRow, EnemyColumn, Adjacent, Cross, Diagonal...):
+            // Xét tuần tự từ hàng gần ra xa: Row 0 (Tiền Tuyến) -> Row 1 (Trung Tuyến) -> Row 2 (Hậu Phương).
+            // Hàng trước còn ai thì người chơi chỉ được chọn các mục tiêu trong hàng đó!
+            return GridTargetSelector.GetFrontmostRowEnemies(allEnemies);
         }
         else if (scope == TargetScope.Self)
         {
             return caster != null && !caster.IsDead ? new List<HeroCombatController> { caster } : new List<HeroCombatController>();
         }
+        else if (scope == TargetScope.LowestHpAlly)
+        {
+            // Tự động tìm và khóa duy nhất đồng đội có % HP thấp nhất hiện tại
+            var lowest = allAllies.Where(a => a != null && !a.IsDead && a.RuntimeStats != null)
+                                  .OrderBy(a => a.RuntimeStats.HpNormalized)
+                                  .FirstOrDefault();
+            return lowest != null ? new List<HeroCombatController> { lowest } : new List<HeroCombatController>();
+        }
         else
         {
+            // Phe đồng đội (SingleAlly, AllAllies...): Có thể chọn bất kỳ đồng đội nào còn sống
             return allAllies.Where(a => a != null && !a.IsDead).ToList();
         }
     }
@@ -223,6 +286,7 @@ public class TargetScopeService : ITargetScopeService
             case TargetScope.EnemyRow:
             case TargetScope.EnemyColumn:
             case TargetScope.CrossEnemies:
+            case TargetScope.DiagonalEnemies:
             case TargetScope.SingleEnemy:
             case TargetScope.AdjacentEnemies:
             case TargetScope.AllEnemies:
@@ -245,6 +309,7 @@ public class TargetScopeService : ITargetScopeService
             case TargetScope.BackRowEnemies:
             case TargetScope.AdjacentEnemies:
             case TargetScope.CrossEnemies:
+            case TargetScope.DiagonalEnemies:
             case TargetScope.AllEnemies:
             case TargetScope.LowestHpEnemy:
             case TargetScope.RandomEnemy:

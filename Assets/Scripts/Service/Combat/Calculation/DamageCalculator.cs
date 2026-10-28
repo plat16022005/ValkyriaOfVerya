@@ -64,12 +64,13 @@ public class DamageCalculator : IDamageCalculator
             postDefDamage *= variance;
         }
 
-        // 5. Đảm bảo Sát thương tối thiểu luôn >= 1
-        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(postDefDamage));
+        // 5. Đảm bảo Sát thương tối thiểu luôn >= 1 nếu đòn đánh có sát thương gốc > 0 (không phải skill buff/hỗ trợ)
+        int finalDamage = (rawDamage > 0f) ? Mathf.Max(1, Mathf.RoundToInt(postDefDamage)) : 0;
         int mitigatedDamage = Mathf.Max(0, rawDamageInt - finalDamage);
 
-        // 6. Kiểm tra mục tiêu có bị tiêu diệt hay không
-        bool isDead = (defender.CurrentHp - finalDamage) <= 0f;
+        // 6. Kiểm tra mục tiêu có bị tiêu diệt hay không (tính cả Giáp Ảo / Khiên Chắn trước Máu)
+        float totalEffectiveHp = defender.CurrentHp + Mathf.Max(0f, defender.Shield);
+        bool isDead = finalDamage > 0 && (totalEffectiveHp - finalDamage) <= 0f;
 
         return new DamageResult(finalDamage, rawDamageInt, mitigatedDamage, isCrit, isDead);
     }

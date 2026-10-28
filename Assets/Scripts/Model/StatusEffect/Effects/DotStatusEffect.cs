@@ -12,6 +12,19 @@ public enum DotCalculationType
 }
 
 /// <summary>
+/// Hệ nguyên tố của DoT, quyết định màu số sát thương mặc định.
+/// </summary>
+public enum DotElement
+{
+    None,       // Không đổi màu (dùng màu sát thương thường)
+    Fire,       // Thiêu đốt - Đỏ
+    Lightning,  // Giật điện - Tím
+    Poison,     // Độc - Xanh lá
+    Bleed,      // Chảy máu - Đỏ sẫm
+    Ice         // Băng - Xanh dương nhạt
+}
+
+/// <summary>
 /// [Effect/DoT] Hiệu ứng Gây Sát Thương Theo Lượt (Damage Over Time: Thiêu Đốt, Độc Tố, Chảy Máu).
 /// <para>
 /// Hỗ trợ cả tính theo Sát thương cố định (Flat), % ATK thời gian thực (Dynamic Real-time),
@@ -23,6 +36,38 @@ public class DotStatusEffect : BaseStatusEffect
 {
     public DotCalculationType CalculationType { get; private set; }
     public float ScalingValue { get; private set; }
+    public DotElement Element { get; private set; }
+
+    /// <summary>Màu riêng đạp lên màu theo Element (nếu gán). Đặt qua <see cref="SetTextColor"/>.</summary>
+    private Color? _customTextColor;
+
+    /// <summary>Màu hiển thị số sát thương của DoT này; null nếu dùng màu mặc định.</summary>
+    public Color? DamageTextColor => _customTextColor ?? GetElementColor(Element);
+
+    public DotStatusEffect SetElement(DotElement element)
+    {
+        Element = element;
+        return this;
+    }
+
+    public DotStatusEffect SetTextColor(Color color)
+    {
+        _customTextColor = color;
+        return this;
+    }
+
+    private static Color? GetElementColor(DotElement element)
+    {
+        switch (element)
+        {
+            case DotElement.Fire:      return new Color(1f, 0.15f, 0.1f, 1f);
+            case DotElement.Lightning: return new Color(0.7f, 0.3f, 1f, 1f);
+            case DotElement.Poison:    return new Color(0.12f, 0.55f, 0.12f, 1f); // Xanh lá đậm (Dark Forest Green)
+            case DotElement.Bleed:     return new Color(0.7f, 0.05f, 0.1f, 1f);
+            case DotElement.Ice:       return new Color(0.5f, 0.85f, 1f, 1f);
+            default:                   return null;
+        }
+    }
 
     // Lưu lại ATK lúc gán hiệu ứng làm dự phòng (fallback) nếu Caster tử trận
     private float _snapshotCasterAtk;
@@ -47,7 +92,10 @@ public class DotStatusEffect : BaseStatusEffect
         float scalingValue, 
         DotCalculationType calculationType, 
         int maxStacks = 3, 
-        Sprite icon = null)
+        Sprite icon = null,
+        DotElement element = DotElement.None,
+        string vfxPath = null,
+        EffectVfxSocket socket = EffectVfxSocket.Chest)
     {
         EffectId = effectId;
         EffectName = effectName;
@@ -58,6 +106,9 @@ public class DotStatusEffect : BaseStatusEffect
         CurrentStacks = 1;
         IsDebuff = true;
         Icon = icon;
+        Element = element;
+        VfxPath = vfxPath;
+        VfxSocket = socket;
     }
 
     public override void OnApply()
@@ -97,9 +148,11 @@ public class DotStatusEffect : BaseStatusEffect
 
         Debug.Log($"🔥 [{EffectName}] (x{CurrentStacks} Tầng - Kiểu: {CalculationType}) giật {totalDamage} Sát thương DoT lên {Target.name}!");
 
-        // Tạo DamageResult DoT (không tính giáp DEF, không chí mạng)
+        // Tạo DamageResult DoT (không tính giáp DEF, không chí mạng, không sạc nộ)
         DamageResult dotResult = new DamageResult(totalDamage, totalDamage, 0, false);
-        Target.ReceiveDamage(dotResult, Caster);
+        Color? textColor = DamageTextColor;
+        if (textColor.HasValue) dotResult = dotResult.WithTextColor(textColor.Value);
+        Target.ReceiveDamage(dotResult, Caster, gainRage: false);
     }
 
     /// <summary>
@@ -128,5 +181,32 @@ public class DotStatusEffect : BaseStatusEffect
             default:
                 return ScalingValue;
         }
+    }
+
+    public override string GetDescription()
+    {
+        if (!string.IsNullOrEmpty(Description)) return Description;
+        string elemStr = Element switch
+        {
+            DotElement.Fire => "Hỏa",
+            DotElement.Lightning => "Lôi",
+            DotElement.Poison => "Độc",
+            DotElement.Bleed => "Chảy Máu",
+            DotElement.Ice => "Băng",
+            _ => ""
+        };
+        string elemPart = string.IsNullOrEmpty(elemStr) ? "" : $" ({elemStr})";
+        string dmgStr = CalculationType switch
+        {
+            DotCalculationType.PercentCasterAtk => $"{ScalingValue:0.#}% Tấn Công của {CasterName}",
+            DotCalculationType.PercentTargetMaxHp => $"{ScalingValue:0.#}% HP Tối Đa mục tiêu",
+            DotCalculationType.PercentTargetCurrentHp => $"{ScalingValue:0.#}% HP Hiện Tại mục tiêu",
+            _ => $"{ScalingValue:0.#} sát thương"
+        };
+        string stackInfo = MaxStacks > 1 ? $" (Cộng dồn: {CurrentStacks}/{MaxStacks} tầng)" : "";
+        string fromStr = (CalculationType == DotCalculationType.Flat && Caster != null && Target != null && Target != Caster)
+            ? $" từ {Caster.HeroName}"
+            : "";
+        return $"Gây {dmgStr}{elemPart}{fromStr} mỗi khi bắt đầu lượt đi{stackInfo}.";
     }
 }

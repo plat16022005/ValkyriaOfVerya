@@ -31,12 +31,15 @@ public class FormationSlotView : MonoBehaviour
     [SerializeField] private Color normalColor = new Color(1f, 1f, 1f, 0.2f);
     [SerializeField] private Color hoverColor = new Color(0f, 0.9f, 1f, 0.8f);    // Neon Cyan
     [SerializeField] private Color occupiedColor = new Color(0.2f, 1f, 0.4f, 0.6f); // Neon Green
+    [SerializeField] private Color blockedColor = new Color(1f, 0.2f, 0.2f, 0.5f); // Neon Red Cảnh Báo (Đội hình đã đầy)
+    [SerializeField] private Color blockedHoverColor = new Color(1f, 0.1f, 0.1f, 0.9f); // Neon Red Sáng Rực (Rê chuột vào ô bị chặn)
 
     public int Row => row;
     public int Column => column;
     public GridPosition Position => new GridPosition(row, column);
     public bool IsOccupied { get; private set; }
     public bool IsHovered { get; private set; }
+    public bool IsBlocked { get; private set; }
 
     private Material dynamicMaterial;
     private static readonly int BaseColorProperty = Shader.PropertyToID("_BaseColor");
@@ -44,6 +47,8 @@ public class FormationSlotView : MonoBehaviour
 
     private void Awake()
     {
+        EnsureColorDefaults();
+
         if (slotRenderer == null)
         {
             slotRenderer = GetComponent<Renderer>();
@@ -59,6 +64,12 @@ public class FormationSlotView : MonoBehaviour
             dynamicMaterial = slotRenderer.material;
             UpdateVisual();
         }
+    }
+
+    private void EnsureColorDefaults()
+    {
+        if (blockedColor.a <= 0.001f) blockedColor = new Color(1f, 0.2f, 0.2f, 0.5f);
+        if (blockedHoverColor.a <= 0.001f) blockedHoverColor = new Color(1f, 0.1f, 0.1f, 0.9f);
     }
 
     /// <summary>
@@ -97,12 +108,33 @@ public class FormationSlotView : MonoBehaviour
         UpdateVisual();
     }
 
+    /// <summary>
+    /// Kích hoạt trạng thái ô bị khóa / không thể đặt thêm tướng (ví dụ: kéo tướng thứ 6 khi đội hình đã đầy).
+    /// </summary>
+    public void SetBlocked(bool blocked)
+    {
+        if (IsBlocked == blocked) return;
+        IsBlocked = blocked;
+        UpdateVisual();
+    }
+
     private void UpdateVisual()
     {
+        EnsureColorDefaults();
+
+        if (dynamicMaterial == null && slotRenderer != null)
+        {
+            dynamicMaterial = slotRenderer.material;
+        }
+
         if (dynamicMaterial == null) return;
 
         Color targetColor = normalColor;
-        if (IsHovered)
+        if (IsBlocked)
+        {
+            targetColor = IsHovered ? blockedHoverColor : blockedColor;
+        }
+        else if (IsHovered)
         {
             targetColor = hoverColor;
         }
@@ -131,7 +163,8 @@ public class FormationSlotView : MonoBehaviour
 
     private void OnDrawGizmos()
     {
-        Gizmos.color = IsOccupied ? new Color(0.2f, 1f, 0.4f, 0.7f) : new Color(0f, 0.8f, 1f, 0.5f);
+        if (IsBlocked) Gizmos.color = new Color(1f, 0.2f, 0.2f, 0.7f);
+        else Gizmos.color = IsOccupied ? new Color(0.2f, 1f, 0.4f, 0.7f) : new Color(0f, 0.8f, 1f, 0.5f);
         Gizmos.DrawWireCube(GetSnapPosition(), new Vector3(0.9f, 0.05f, 0.9f));
 
 #if UNITY_EDITOR

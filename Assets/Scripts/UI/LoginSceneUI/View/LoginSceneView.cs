@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// [View] Quản lý toàn bộ UI references của Login Scene bao gồm các panel Đăng nhập, Đăng ký và Quên mật khẩu.
@@ -383,5 +384,9 @@ public class LoginSceneView : MonoBehaviour
     private static void SetPanelActive(GameObject panel, bool active)
     {
         if (panel != null) panel.SetActive(active);
+    }
+    public void StartGame()
+    {
+        SceneManager.LoadScene("LobbyScene");
     }
 }

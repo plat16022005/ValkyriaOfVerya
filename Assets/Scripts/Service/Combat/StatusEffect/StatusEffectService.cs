@@ -107,15 +107,80 @@ public class StatusEffectService : IStatusEffectService
     }
 
     /// <summary>
-    /// Sửa đổi sát thương nhận vào thông qua các hiệu ứng phòng thủ (Khiên chắn).
+    /// Sửa đổi sát thương nhận vào thông qua các hiệu ứng phòng thủ:
+    /// 1. Các hiệu ứng Giảm Sát Thương (DamageReductionEffect) triệt tiêu theo % / điểm cố định trước.
+    /// 2. Các hiệu ứng Khiên Chắn (ShieldStatusEffect) hấp thụ sát thương theo thứ tự ưu tiên: Khiên sắp hết hạn trước (Earliest Expiry First) sẽ nhận đòn trước.
     /// </summary>
     public void ModifyIncomingDamage(ref DamageResult damage, HeroCombatController attacker)
     {
-        if (_owner == null || _owner.IsDead) return;
+        if (_owner == null || _owner.IsDead || damage.FinalDamage <= 0) return;
 
+        // 1. Cho các hiệu ứng giảm sát thương thông thường can thiệp trước (VD: Kim Cương Bất Hoại -20% dame)
         for (int i = 0; i < _activeEffects.Count; i++)
         {
-            _activeEffects[i].OnTakeDamage(ref damage, attacker);
+            if (!(_activeEffects[i] is ShieldStatusEffect))
+            {
+                _activeEffects[i].OnTakeDamage(ref damage, attacker);
+            }
+        }
+
+        if (damage.FinalDamage <= 0)
+        {
+            CleanupExpired();
+            return;
+        }
+
+        // 2. Thu thập và sắp xếp các khiên chắn theo thứ tự ưu tiên:
+        // Khiên có DurationTurns nhỏ hơn (sắp hết hạn trước) sẽ hấp thụ sát thương trước (FIFO)
+        List<ShieldStatusEffect> activeShields = new List<ShieldStatusEffect>();
+        for (int i = 0; i < _activeEffects.Count; i++)
+        {
+            if (_activeEffects[i] is ShieldStatusEffect shield && shield.RemainingShield > 0f && !shield.IsExpired)
+            {
+                activeShields.Add(shield);
+            }
+        }
+
+        if (activeShields.Count > 0)
+        {
+            activeShields.Sort((a, b) => a.DurationTurns.CompareTo(b.DurationTurns));
+
+            int totalAbsorbed = 0;
+            foreach (var shield in activeShields)
+            {
+                if (damage.FinalDamage <= 0) break;
+
+                int absorbed = shield.AbsorbDamage(damage.FinalDamage);
+                if (absorbed > 0)
+                {
+                    damage.FinalDamage -= absorbed;
+                    damage.MitigatedDamage += absorbed;
+                    damage.ShieldAbsorbedDamage += absorbed;
+                    totalAbsorbed += absorbed;
+                }
+            }
+
+            // Đồng bộ lại tổng giáp ảo trên Model từ tổng các khiên còn lại
+            if (totalAbsorbed > 0 && _owner.RuntimeStats != null)
+            {
+                float totalRemainingShield = 0f;
+                for (int i = 0; i < _activeEffects.Count; i++)
+                {
+                    if (_activeEffects[i] is ShieldStatusEffect s && !s.IsExpired)
+                    {
+                        totalRemainingShield += s.RemainingShield;
+                    }
+                }
+
+                _owner.RuntimeStats.SetShield(totalRemainingShield);
+                _owner.NotifyShieldChanged();
+
+                // Hiển thị Floating Text số giáp ảo hấp thụ
+                if (DamageTextManager.Instance != null)
+                {
+                    DamageTextManager.Instance.ShowShieldAbsorption(_owner.transform.position + Vector3.up * 1.5f, totalAbsorbed);
+                }
+            }
         }
 
         CleanupExpired();

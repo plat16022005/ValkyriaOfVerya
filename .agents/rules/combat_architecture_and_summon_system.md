@@ -1,45 +1,67 @@
-# Kiến Trúc Chiến Đấu, Hệ Thống Lưới & Triệu Hồi (Valkyria of Verya)
+# Kiến Trúc Chiến Đấu & Hệ Thống Lưới 3x3 (Valkyria of Verya)
 
-Tài liệu này ghi nhớ toàn bộ thiết kế kiến trúc kỹ thuật đã thống nhất cho hệ thống chiến đấu theo lượt trên Grid 3x3 / 5x3, Cơ chế Lớp Nhân Vật (Classes) và Class Triệu Hồi (Summoner).
+Tài liệu này ghi nhớ toàn bộ thiết kế kiến trúc kỹ thuật đã thống nhất cho hệ thống chiến đấu theo lượt trên Grid 3x3 đồng bộ (3 Hàng x 3 Cột) và Cơ chế Lớp Nhân Vật (Classes).
 
 > [!NOTE]
 > Toàn bộ quy chuẩn về **Animation Controller, Transitions, Animation Events theo Frame, VFX Sockets và Tàn Ảnh (Decoy)** đã được tách riêng sang file: [character_animation_and_vfx_system.md](file:///d:/ValkyriaOfVerya/.agents/rules/character_animation_and_vfx_system.md).
 
 ---
 
-## 1. Hệ Thống 4 Class Nhân Vật
+## 1. Hệ Thống Class Nhân Vật
 
-* **Healer**: Hồi phục HP qua `HeroSkillConfig.IsHealSkill`, `TargetScope.LowestHpAlly`, gọi `HeroCombatController.ReceiveHeal()`.
-* **Buff**: Tăng cường chỉ số qua `StatusEffectService` (`StatModifierEffect`, `ShieldStatusEffect`, `DamageReductionEffect`) và kéo lượt qua `BattleTurnQueue.PullHeroToNext()`.
-* **Debuff**: Gây hiệu ứng bất lợi (`DotStatusEffect`, `StunStatusEffect`, giảm chỉ số) và đẩy lùi lượt qua `BattleTurnQueue.DelayHeroToEnd()`.
-* **Triệu Hồi (Summoner)**: Đưa quái thú đồng hành lấp vào các ô trống phía trước trên chiến trường.
+* **DPS (Sát Thương Chủ Lực / Đấu Sĩ / Thích Khách)**: Gây sát thương đơn thể / đa mục tiêu, dồn combo.
+* **Healer (Hồi Phục)**: Hồi phục HP qua `HeroSkillConfig.IsHealSkill`, `TargetScope.LowestHpAlly`, gọi `HeroCombatController.ReceiveHeal()`.
+* **Buffer (Hỗ Trợ Tăng Cường)**: Tăng cường chỉ số qua `StatusEffectService` (`StatModifierEffect`, `ShieldStatusEffect`, `DamageReductionEffect`) và kéo lượt qua `BattleTurnQueue.PullHeroToNext()`.
+* **Debuffer (Khống Chế & Bất Lợi)**: Gây hiệu ứng bất lợi (`DotStatusEffect`, `StunStatusEffect`, giảm chỉ số) và đẩy lùi lượt qua `BattleTurnQueue.DelayHeroToEnd()`.
 
 ---
 
-## 3. Hệ Thống Lưới Thống Nhất 5x3 & Chuyển Đổi Đội Hình
+## 2. Hệ Thống Lưới Thống Nhất 3x3 Chuẩn
 
-### A. Giao diện Xếp Đội Hình Trước Trận (`FormationGrid`)
-* Giữ nguyên **3x3 (9 ô)** cho người chơi kéo thả tối đa 5 Tướng:
+### A. Đồng Bộ 1:1 Giữa Xếp Đội Hình & Sân Đấu
+* Cả **Giao diện xếp đội hình (`FormationGrid`)** và **Lưới chiến đấu (`BattleGrid`)** đều là **3 Hàng x 3 Cột (9 ô)**:
   * `Row 0`: Tiền Tuyến (Frontline)
   * `Row 1`: Trung Tuyến (Midline)
   * `Row 2`: Hậu Phương (Backline)
+  * `Col 0, 1, 2`: Cột Trái, Cột Giữa, Cột Phải.
+* Khi bấm "Vào Trận Chiến", tọa độ Tướng chuyển đổi trực tiếp 1:1:
+  $$\text{BattleRow} = \text{FormationRow}$$
+  $$\text{BattleColumn} = \text{FormationColumn}$$
 
-### B. Lưới Chiến Đấu Trong Trận (`BattleGrid` - 5 Hàng x 3 Cột)
-* Khi bấm "Vào Trận Chiến", tọa độ Tướng tự động cộng offset `+ 2`:
-  $$\text{BattleRow} = \text{FormationRow} + 2$$
-  * `Row 0` & `Row 1`: **Summon Zone (3x2)** dành riêng cho Quái Triệu Hồi (ban đầu để trống).
-  * `Row 2`: Tướng Tiền Tuyến (tương ứng Row 0 của Formation).
-  * `Row 3`: Tướng Trung Tuyến (tương ứng Row 1 của Formation).
-  * `Row 4`: Tướng Hậu Phương (tương ứng Row 2 của Formation).
+### B. Logic Chọn Mục Tiêu (`GridTargetSelector` & `TargetScopeService`)
+* AI kẻ địch duyệt tuần tự từ hàng gần ra xa: `Row 0` $\rightarrow$ `Row 1` $\rightarrow$ `Row 2`.
+* Ưu tiên số 1: Kẻ địch đối diện cùng Cột (Col) ở hàng đang xét.
+* Ưu tiên số 2: Kẻ địch có Cột gần nhất ở hàng đang xét.
+* Chiêu đánh xuyên cột (`TargetScope.EnemyColumn`): Gây sát thương lên toàn bộ mục tiêu cùng Cột từ Row 0 xuyên đến Row 2.
+* Chiêu nổ lan chữ thập (`TargetScope.CrossEnemies`): Lan sang các ô liền kề (Trên, Dưới, Trái, Phải).
 
-### C. Logic Chọn Mục Tiêu (`GridTargetSelector` & `TargetScopeService`)
-* **Không cần viết lại thuật toán**:
-  * AI kẻ địch duyệt tuần tự từ `Row 0` $\rightarrow$ `Row 4`.
-  * Khi có Quái ở Row 0/1, kẻ địch **tự động ưu tiên đánh Quái Triệu Hồi trước** làm lá chắn cho Tướng.
-  * Chiêu đánh xuyên cột dọc (`TargetScope.EnemyColumn`): So sánh theo `GridColumn`. Do Quái ở Row 0/1 và Tướng ở Row 2/3/4 cùng cột, tia đạn/sấm sét **tự động xuyên qua Quái và gây sát thương luôn lên Tướng đứng sau cùng cột**.
-  * Chiêu nổ lan chữ thập (`TargetScope.CrossEnemies`): Tướng đứng sát sau lưng Quái (Row 2 so với Row 1) tự động dính nổ lan.
+### C. Hàng Đợi Lượt (`BattleTurnQueue`)
+* Sắp xếp lượt đánh mỗi hiệp theo chỉ số Tốc độ (Speed) giảm dần.
+* Hỗ trợ đầy đủ Kéo lượt (`PullHeroToNext`), Đẩy lùi lượt (`DelayHeroToEnd`), và Tuyệt kỹ chen ngang (`EnqueueUltimate`).
 
-### D. Hàng Đợi Lượt (`BattleTurnQueue`)
-* Hỗ trợ hàm `AddSummonedHero(minion, actImmediately)` để đưa quái vào thứ tự đánh theo Speed hoặc cho đánh ngay lập tức.
-* Khi quái tử trận: `RemoveHeroFromQueue(minion)` và giải phóng ô trống trên `BattleGrid`.
+---
+
+## 3. Quy Chuẩn Triển Khai Nội Tại (Passive Skill Architecture) - Event-Driven
+
+> [!IMPORTANT]
+> **Quy tắc bất biến:** Tuyệt đối KHÔNG gọi `ApplyPassiveSkill()` thủ công rải rác trong các phương thức đòn đánh (`ExecuteNormalAttack`, `ExecuteActiveSkill`, `ExecuteUltimateSkill`). Mọi logic Nội Tại phải được thiết kế theo mô hình **Event-Driven (Hướng Sự Kiện)**.
+
+### A. Ưu Tiên Lắng Nghe Sự Kiện Có Sẵn Của `HeroCombatController`
+Khi khởi tạo Hero Skill Service trong `Initialize(owner, config, skillPointService)`, Service phải đăng ký lắng nghe trực tiếp các C# Event từ `Owner`:
+
+1. **`OnHpChanged(currentHp, maxHp)`**: Nội tại kích hoạt theo ngưỡng máu (HP Threshold, HP < 50%, HP tụt dốc, khiên máu...).
+2. **`OnTakeHit(damageResult, attacker)`**: Nội tại phản đòn (Counter-attack), Giáp gai (Thorns), tích tầng phòng thủ khi bị đánh.
+3. **`OnHealed(healAmount, healer)` / `OnHealedDetailed`**: Nội tại kích hoạt khi nhận trị liệu, tăng lượng hồi phục.
+4. **`OnSkillExecuted(skillResult)`**: Nội tại kích hoạt sau khi ra chiêu (Combo liên hoàn, cộng dồn công sau mỗi lượt tung chiêu).
+5. **`OnHitLanded(hitIndex, target, damageResult)`**: Nội tại hiệu ứng đòn đánh (On-Hit), hiệu ứng bạo kích (On-Crit), tích điểm vết thương.
+6. **`OnUltimateUnleashed(target)` / `OnUltimateReady`**: Nội tại kích hoạt khi xả nộ, tăng sát thương nộ.
+7. **`OnShieldChanged(currentShield)`**: Nội tại nổ giáp khi khiên vỡ, tăng công khi có khiên chắn.
+8. **`OnDied(hero)`**: Nội tại hồi sinh (Revive), tử vì đạo gây sát thương khi chết, miễn nhiễm sát thương kết liễu (Undying).
+9. **`OnCombatStarted(allAllies, allEnemies)`**: Nội tại khởi đầu trận đấu (Khởi tạo khiên, tăng tốc khởi đầu, hào quang Aura, sạc nộ đầu trận).
+
+### B. Quy Trình Khi Gặp Nội Tại Chưa Có Event Tương Ứng
+Nếu người dùng yêu cầu một cơ chế Nội Tại mới mà `HeroCombatController` chưa có Event phù hợp:
+1. **Bước 1**: Khai báo C# Event mới trong `HeroCombatController` với đầy đủ tham số ngữ cảnh cần thiết (VD: `OnTurnStarted`, `OnKillTarget`, `OnCriticalStrike`...).
+2. **Bước 2**: Đặt lệnh phát sự kiện (`OnEventName?.Invoke(...)`) chuẩn xác tại đúng mắt xích xử lý tương ứng trong Controller.
+3. **Bước 3**: Cho Hero Skill Service đăng ký lắng nghe sự kiện đó tại `Initialize()`.
 

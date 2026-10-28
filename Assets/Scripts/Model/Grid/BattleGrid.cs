@@ -85,6 +85,10 @@ public class BattleGrid
         }
 
         cell.SetOccupant(hero);
+        if (hero != null)
+        {
+            hero.Team = team;
+        }
         return true;
     }
 
@@ -198,11 +202,16 @@ public class BattleGrid
         StringBuilder sb = new StringBuilder();
         sb.AppendLine("╔═══════════════════════════════ ALLY 3x3 ═══════════════════════════════╗   ╔═══════════════════════════════ ENEMY 3x3 ══════════════════════════════╗");
 
-        string[] rowLabels = { "Hàng Trước (Row 0)", "Hàng Giữa  (Row 1)", "Hàng Sau   (Row 2)" };
+        string[] rowLabels = {
+            "Tiền Tuyến  (Row 0 - Frontline)",
+            "Trung Tuyến (Row 1 - Midline)",
+            "Hậu Phương  (Row 2 - Backline)"
+        };
 
         for (int r = 0; r < Rows; r++)
         {
-            sb.AppendLine($"║ {rowLabels[r],-71}║   ║ {rowLabels[r],-71}║");
+            string label = r < rowLabels.Length ? rowLabels[r] : $"Hàng {r} (Row {r})";
+            sb.AppendLine($"║ {label,-71}║   ║ {label,-71}║");
 
             string allyRowStr = FormatRowCells(r, TeamSide.Ally, activeHero, targetHero);
             string enemyRowStr = FormatRowCells(r, TeamSide.Enemy, activeHero, targetHero);

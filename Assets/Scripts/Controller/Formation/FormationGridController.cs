@@ -59,6 +59,49 @@ public class FormationGridController : MonoBehaviour
     public void OnHeroDragStart(DraggableHero hero)
     {
         ClearAllSlotHovers();
+        UpdateBlockedSlots(hero);
+    }
+
+    /// <summary>
+    /// Cập nhật trạng thái đỏ (Blocked) cho các ô không hợp lệ:
+    /// Nếu kéo một tướng từ ngoài hàng chờ khi đội hình đã đủ 5 tướng, tất cả các ô trống còn lại sẽ hóa đỏ.
+    /// </summary>
+    public void UpdateBlockedSlots(DraggableHero hero)
+    {
+        bool isFull = (FormationGrid != null && FormationGrid.IsFull) || slotOccupantMap.Count >= (FormationGrid != null ? FormationGrid.MaxHeroes : 5);
+        bool isBenchHero = hero != null && hero.CurrentSlot == null;
+
+        // Nếu là tướng ngoài hàng chờ và đội hình đã đủ 5 tướng -> khóa tất cả các ô trống
+        bool shouldBlockEmptySlots = isBenchHero && isFull;
+
+        foreach (var slot in slotViews)
+        {
+            if (slot == null) continue;
+
+            // "Mấy ô còn lại" (các ô trống chưa có tướng đứng) sẽ hóa đỏ
+            if (shouldBlockEmptySlots && !slot.IsOccupied)
+            {
+                slot.SetBlocked(true);
+            }
+            else
+            {
+                slot.SetBlocked(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Xóa trạng thái đỏ (Blocked) trên tất cả các ô trên lưới.
+    /// </summary>
+    public void ClearAllSlotBlocked()
+    {
+        foreach (var slot in slotViews)
+        {
+            if (slot != null)
+            {
+                slot.SetBlocked(false);
+            }
+        }
     }
 
     /// <summary>
@@ -103,6 +146,8 @@ public class FormationGridController : MonoBehaviour
             // Trường hợp 2: Thả ra ngoài lưới -> Gỡ khỏi trận hình và đưa về hàng chờ
             RemoveHeroFromFormation(hero);
         }
+
+        ClearAllSlotBlocked();
     }
 
     /// <summary>
@@ -133,6 +178,8 @@ public class FormationGridController : MonoBehaviour
     /// </summary>
     public void PlaceHeroToSlot(DraggableHero hero, FormationSlotView targetSlot)
     {
+        if (hero == null || targetSlot == null) return;
+
         FormationSlotView oldSlot = hero.CurrentSlot;
 
         // Nếu thả lại đúng ô đang đứng
@@ -145,9 +192,18 @@ public class FormationGridController : MonoBehaviour
         // Kiểm tra xem ô đích đã có tướng nào khác đang đứng chưa
         slotOccupantMap.TryGetValue(targetSlot, out DraggableHero existingHero);
 
+        // ── CHẶN THÊM TƯỚNG THỨ 6: ĐỘI HÌNH ĐÃ ĐẦY VÀ THẢ VÀO Ô TRỐNG ──
+        bool isFull = (FormationGrid != null && FormationGrid.IsFull) || slotOccupantMap.Count >= (FormationGrid != null ? FormationGrid.MaxHeroes : 5);
+        if (oldSlot == null && existingHero == null && (targetSlot.IsBlocked || isFull))
+        {
+            Debug.LogWarning($"⛔ [Formation] Đội hình đã đạt giới hạn tối đa ({FormationGrid?.MaxHeroes ?? 5} tướng). Không thể thêm {hero.HeroId} vào ô {targetSlot.Position}! Tướng tự động trả về hàng chờ.");
+            hero.ReturnToPreviousPosition(true);
+            return;
+        }
+
         if (existingHero != null && existingHero != hero)
         {
-            // ── TRƯỜNG HỢP HOÁN ĐỔI (SWAP) ──
+            // ── TRƯỜNG HỢP HOÁN ĐỔI HOẶC THAY THẾ TƯỚNG ──
             if (oldSlot != null)
             {
                 // Hero 1 từ oldSlot đổi sang targetSlot, Hero 2 từ targetSlot dời về oldSlot
@@ -160,41 +216,74 @@ public class FormationGridController : MonoBehaviour
                 oldSlot.SetOccupied(true);
                 targetSlot.SetOccupied(true);
 
-                FormationGrid.SwapSlots(oldSlot.Row, oldSlot.Column, targetSlot.Row, targetSlot.Column);
+                FormationGrid?.SwapSlots(oldSlot.Row, oldSlot.Column, targetSlot.Row, targetSlot.Column);
                 Debug.Log($"🔄 [Formation] Hoán đổi vị trí: {hero.HeroId} [{targetSlot.Position}] ⇄ {existingHero.HeroId} [{oldSlot.Position}]");
             }
             else
             {
                 // Hero 1 kéo từ ngoài vào ô đã có người -> Đẩy Hero cũ ra ngoài về hàng chờ
-                slotOccupantMap[targetSlot] = hero;
-                existingHero.CurrentSlot = null;
-                existingHero.MoveToPosition(existingHero.DefaultBenchPosition);
+                bool assignSuccess = false;
+                if (FormationGrid != null)
+                {
+                    assignSuccess = hero.HeroStats != null
+                        ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column)
+                        : FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
+                }
+                else
+                {
+                    assignSuccess = true;
+                }
 
-                hero.SnapToSlot(targetSlot);
-                targetSlot.SetOccupied(true);
+                if (assignSuccess)
+                {
+                    slotOccupantMap[targetSlot] = hero;
+                    existingHero.CurrentSlot = null;
+                    existingHero.MoveToPosition(existingHero.DefaultBenchPosition);
 
-                if (hero.HeroStats != null) FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column);
-                else FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
+                    hero.SnapToSlot(targetSlot);
+                    targetSlot.SetOccupied(true);
 
-                Debug.Log($"➡️ [Formation] Đặt {hero.HeroId} vào ô {targetSlot.Position} (Đẩy {existingHero.HeroId} về hàng chờ)");
+                    Debug.Log($"➡️ [Formation] Đặt {hero.HeroId} vào ô {targetSlot.Position} (Đẩy {existingHero.HeroId} về hàng chờ)");
+                }
+                else
+                {
+                    Debug.LogWarning($"⛔ [Formation] Không thể thay thế tướng {hero.HeroId} vào ô {targetSlot.Position}. Trả về vị trí cũ.");
+                    hero.ReturnToPreviousPosition(true);
+                    return;
+                }
             }
         }
         else
         {
             // ── TRƯỜNG HỢP Ô TRỐNG ──
+            bool assignSuccess = false;
+            if (FormationGrid != null)
+            {
+                assignSuccess = hero.HeroStats != null
+                    ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column)
+                    : FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
+            }
+            else
+            {
+                assignSuccess = true;
+            }
+
+            if (!assignSuccess)
+            {
+                Debug.LogWarning($"⛔ [Formation] Không thể gán {hero.HeroId} vào ô {targetSlot.Position}. Trả về vị trí cũ.");
+                hero.ReturnToPreviousPosition(true);
+                return;
+            }
+
             if (oldSlot != null)
             {
                 slotOccupantMap.Remove(oldSlot);
                 oldSlot.SetOccupied(false);
-                FormationGrid.RemoveAt(oldSlot.Row, oldSlot.Column);
             }
 
             slotOccupantMap[targetSlot] = hero;
             hero.SnapToSlot(targetSlot);
             targetSlot.SetOccupied(true);
-
-            if (hero.HeroStats != null) FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column);
-            else FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
 
             Debug.Log($"✅ [Formation] Đặt thành công {hero.HeroId} vào {targetSlot.Position}");
         }
@@ -260,7 +349,7 @@ public class FormationGridController : MonoBehaviour
         return slotViews.Find(s => s != null && s.Row == row && s.Column == col);
     }
 
-    private void ClearAllSlotHovers()
+    public void ClearAllSlotHovers()
     {
         currentlyHoveredSlot = null;
         foreach (var slot in slotViews)
@@ -342,7 +431,11 @@ public class FormationGridController : MonoBehaviour
         slotOccupantMap.Clear();
         foreach (var slot in slotViews)
         {
-            if (slot != null) slot.SetOccupied(false);
+            if (slot != null)
+            {
+                slot.SetOccupied(false);
+                slot.SetBlocked(false);
+            }
         }
     }
 

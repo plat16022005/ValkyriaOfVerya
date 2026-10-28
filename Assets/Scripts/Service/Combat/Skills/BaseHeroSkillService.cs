@@ -23,6 +23,7 @@ public abstract class BaseHeroSkillService : ISkillService
     public virtual bool CanCastActiveSkill()
     {
         if (Owner == null || Owner.IsDead) return false;
+        if (Owner.EffectService != null && !Owner.EffectService.CanAct()) return false;
         int cost = Config != null && Config.ActiveSkill != null ? Mathf.Abs(Config.ActiveSkill.skillPointDelta) : 1;
         if (cost <= 0) cost = 1;
         return SkillPointService != null && SkillPointService.CanConsume(cost);
@@ -31,6 +32,7 @@ public abstract class BaseHeroSkillService : ISkillService
     public virtual bool CanCastUltimate()
     {
         if (Owner == null || Owner.IsDead || Owner.RuntimeStats == null) return false;
+        if (Owner.EffectService != null && !Owner.EffectService.CanAct()) return false;
         float cost = Config != null && Config.UltimateSkill != null && Config.UltimateSkill.rageCost > 0f 
             ? Config.UltimateSkill.rageCost 
             : 100f;
@@ -66,6 +68,12 @@ public abstract class BaseHeroSkillService : ISkillService
         List<HeroCombatController> allEnemies = null
     ) { }
 
+    public virtual void ModifyOutgoingDamage(ref DamageResult damage, HeroCombatController target) { }
+
+    public virtual void OnTurnStart() { }
+
+    public virtual void OnTurnEnd() { }
+
     // ── HELPER TIỆN ÍCH QUẢN LÝ NỘ KHÍ ───────────────────────────────────────
     protected void AddRage(float amount)
     {
@@ -86,5 +94,22 @@ public abstract class BaseHeroSkillService : ISkillService
         Owner.RuntimeStats.SetRage(newRage);
 
         Owner.NotifyRageChanged();
+    }
+
+    // ── HELPER THỰC THI SÁT THƯƠNG / HỒI MÁU THEO HIT FRAME ─────────────────
+    protected void ExecuteSkillHits(
+        List<SkillHitEntry> hits, 
+        HeroCombatController mainTarget, 
+        List<HeroCombatController> allAllies, 
+        List<HeroCombatController> allEnemies, 
+        SkillResult result,
+        SkillType skillType = SkillType.NormalAttack,
+        string skillName = "",
+        SkillConfigEntry skillConfig = null)
+    {
+        if (Owner != null)
+        {
+            Owner.QueueSkillHits(hits, mainTarget, allAllies, allEnemies, result, skillType, skillName, skillConfig);
+        }
     }
 }

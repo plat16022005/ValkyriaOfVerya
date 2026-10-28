@@ -25,17 +25,15 @@ public class DefaultHeroSkillService : BaseHeroSkillService
             SkillPointService?.AddPoints(spDelta);
         }
 
-        SkillResult result = SkillResult.Create(Owner, SkillType.NormalAttack);
+        SkillResult result = SkillResult.Create(Owner, SkillType.NormalAttack, mainTarget, normalConfig);
 
-        // 2. Thực thi các thức đánh trong Config
+        // 2. Thực thi các thức đánh / hồi máu / buff theo Hit Frame
         List<SkillHitEntry> hits = normalConfig != null && normalConfig.hits != null && normalConfig.hits.Count > 0
             ? normalConfig.hits
             : new List<SkillHitEntry> { new SkillHitEntry("Đòn Đơn", TargetScope.SingleEnemy, 1.0f) };
 
-        ExecuteHits(hits, mainTarget, allAllies, allEnemies, result);
+        ExecuteSkillHits(hits, mainTarget, allAllies, allEnemies, result, SkillType.NormalAttack, normalConfig?.skillName ?? "Đánh Thường", normalConfig);
 
-        // Nộ Khí do HeroCombatController.CastNormalAttack() tự cộng (+25)
-        ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }
 
@@ -57,32 +55,21 @@ public class DefaultHeroSkillService : BaseHeroSkillService
             return SkillResult.Failed("Không đủ Điểm Kỹ Năng (SP) chung!");
         }
 
-        SkillResult result = SkillResult.Create(Owner, SkillType.ActiveSkill);
+        SkillResult result = SkillResult.Create(Owner, SkillType.ActiveSkill, mainTarget, activeConfig);
 
-        // 2. Xử lý Hồi máu hoặc Tấn công
-        if (activeConfig != null && activeConfig.IsHealSkill)
-        {
-            TargetScope scope = activeConfig.hits != null && activeConfig.hits.Count > 0 ? activeConfig.hits[0].targetScope : TargetScope.LowestHpAlly;
-            List<HeroCombatController> healTargets = TargetScopeService.GetAffectedTargets(scope, Owner, mainTarget, allAllies, allEnemies);
-            foreach (var ally in healTargets)
-            {
-                if (ally == null || ally.IsDead) continue;
-                int reqHeal = Mathf.RoundToInt(Owner.RuntimeStats.Atk * activeConfig.healMultiplier);
-                int actualHealed = ally.ReceiveHeal(reqHeal, Owner);
-                result.AddHealInfo(ally, actualHealed, reqHeal);
-            }
-        }
-        else
-        {
-            List<SkillHitEntry> hits = activeConfig != null && activeConfig.hits != null && activeConfig.hits.Count > 0
-                ? activeConfig.hits
-                : new List<SkillHitEntry> { new SkillHitEntry("Đòn Đơn", TargetScope.SingleEnemy, 1.6f) };
+        // 2. Thực thi đòn đánh / hồi máu / buff theo Animation Hit Frame
+        List<SkillHitEntry> hits = activeConfig != null && activeConfig.hits != null && activeConfig.hits.Count > 0
+            ? activeConfig.hits
+            : new List<SkillHitEntry> 
+            { 
+                new SkillHitEntry(
+                    activeConfig != null && activeConfig.IsHealSkill ? "Hồi Máu" : "Chiến Kỹ", 
+                    activeConfig != null && activeConfig.IsHealSkill ? TargetScope.LowestHpAlly : TargetScope.SingleEnemy, 
+                    activeConfig != null && activeConfig.IsHealSkill ? 0f : 1.6f) 
+            };
 
-            ExecuteHits(hits, mainTarget, allAllies, allEnemies, result);
-        }
+        ExecuteSkillHits(hits, mainTarget, allAllies, allEnemies, result, SkillType.ActiveSkill, activeConfig?.skillName ?? "Chiến Kỹ", activeConfig);
 
-        // Nộ Khí do HeroCombatController.CastActiveSkill() tự cộng (+25)
-        ApplyPassiveSkill(allAllies, allEnemies);
         return result;
     }
 
@@ -100,62 +87,21 @@ public class DefaultHeroSkillService : BaseHeroSkillService
         // 1. Tiêu hao Nộ
         ConsumeRage(rageCost);
 
-        SkillResult result = SkillResult.Create(Owner, SkillType.Ultimate);
+        SkillResult result = SkillResult.Create(Owner, SkillType.Ultimate, mainTarget, ultConfig);
 
-        // 2. Xử lý Hồi máu hoặc Tấn công
-        if (ultConfig != null && ultConfig.IsHealSkill)
-        {
-            TargetScope scope = ultConfig.hits != null && ultConfig.hits.Count > 0 ? ultConfig.hits[0].targetScope : TargetScope.AllAllies;
-            List<HeroCombatController> healTargets = TargetScopeService.GetAffectedTargets(scope, Owner, mainTarget, allAllies, allEnemies);
-            foreach (var ally in healTargets)
-            {
-                if (ally == null || ally.IsDead) continue;
-                int reqHeal = Mathf.RoundToInt(Owner.RuntimeStats.Atk * ultConfig.healMultiplier);
-                int actualHealed = ally.ReceiveHeal(reqHeal, Owner);
-                result.AddHealInfo(ally, actualHealed, reqHeal);
-            }
-        }
-        else
-        {
-            List<SkillHitEntry> hits = ultConfig != null && ultConfig.hits != null && ultConfig.hits.Count > 0
-                ? ultConfig.hits
-                : new List<SkillHitEntry> { new SkillHitEntry("Đòn Đơn", TargetScope.SingleEnemy, 2.5f) };
+        // 2. Thực thi đòn đánh / hồi máu / buff theo Animation Hit Frame
+        List<SkillHitEntry> hits = ultConfig != null && ultConfig.hits != null && ultConfig.hits.Count > 0
+            ? ultConfig.hits
+            : new List<SkillHitEntry> 
+            { 
+                new SkillHitEntry(
+                    ultConfig != null && ultConfig.IsHealSkill ? "Đại Hồi Phục" : "Tuyệt Kỹ", 
+                    ultConfig != null && ultConfig.IsHealSkill ? TargetScope.AllAllies : TargetScope.SingleEnemy, 
+                    ultConfig != null && ultConfig.IsHealSkill ? 0f : 2.5f) 
+            };
 
-            ExecuteHits(hits, mainTarget, allAllies, allEnemies, result);
-        }
+        ExecuteSkillHits(hits, mainTarget, allAllies, allEnemies, result, SkillType.Ultimate, ultConfig?.skillName ?? "Tuyệt Kỹ", ultConfig);
 
-        ApplyPassiveSkill(allAllies, allEnemies);
         return result;
-    }
-
-    // ── HELPER THỰC THI DANH SÁCH THỨC ĐÁNH ──────────────────────────────────
-    private void ExecuteHits(
-        List<SkillHitEntry> hits, 
-        HeroCombatController mainTarget, 
-        List<HeroCombatController> allAllies, 
-        List<HeroCombatController> allEnemies, 
-        SkillResult result)
-    {
-        foreach (var hit in hits)
-        {
-            List<HeroCombatController> targets = TargetScopeService.GetAffectedTargets(hit.targetScope, Owner, mainTarget, allAllies, allEnemies);
-            if (targets.Count == 0 && mainTarget != null && !mainTarget.IsDead) targets.Add(mainTarget);
-
-            float originalCrit = Owner.RuntimeStats.CritRate;
-            if (hit.bonusCritRate > 0f)
-            {
-                Owner.RuntimeStats.CritRate = Mathf.Clamp(originalCrit + hit.bonusCritRate, 0f, 100f);
-            }
-
-            foreach (var target in targets)
-            {
-                if (target == null || target.IsDead) continue;
-                DamageResult dmg = DamageCalculator.Instance.CalculateDamage(Owner.RuntimeStats, target.RuntimeStats, hit.damageMultiplier);
-                target.ReceiveDamage(dmg, Owner);
-                result.AddDamageInfo(target, dmg);
-            }
-
-            Owner.RuntimeStats.CritRate = originalCrit;
-        }
     }
 }

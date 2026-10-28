@@ -53,7 +53,18 @@
     <Analyzer Include="D:\Unity\Hub\Editor\6000.5.9f1\Editor\Data\BCLExtensions\TargetingPacks\netstandard2.1\analyzers\dotnet\roslyn4.0\cs\System.Text.Json.SourceGeneration.dll" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Assets\Editor\SetupActionBarSceneUtility.cs" />
     <Compile Include="Assets\TutorialInfo\Scripts\Editor\ReadmeEditor.cs" />
+    <Compile Include="Assets\Scripts\View\VFX\Editor\ShieldMeshGenerator.cs" />
+    <Compile Include="Assets\Scripts\View\Combat\HealthBar\Editor\HeroStatusBarGenerator.cs" />
+    <Compile Include="Assets\Editor\CreateSlashAssetsUtility.cs" />
+    <Compile Include="Assets\Scripts\View\VFX\Editor\HealVfxPrefabGenerator.cs" />
+    <Compile Include="Assets\Scripts\View\VFX\Editor\TurnIndicatorPrefabGenerator.cs" />
+    <Compile Include="Assets\Editor\CreateIceSpikeMeshUtility.cs" />
+    <Compile Include="Assets\Editor\CreateActionButtonBorderUtility.cs" />
+    <Compile Include="Assets\Scripts\View\VFX\Editor\ColumnLaserPrefabGenerator.cs" />
+    <Compile Include="Assets\Scripts\View\VFX\Editor\ElectricShockVfxPrefabGenerator.cs" />
+    <Compile Include="Assets\Editor\CreateActionBarAvatarCardUtility.cs" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Library\PackageCache\com.unity.collab-proxy@4628d2ba6ea4\Lib\Editor\Localization\xdiff.zh-Hant.txt" />
