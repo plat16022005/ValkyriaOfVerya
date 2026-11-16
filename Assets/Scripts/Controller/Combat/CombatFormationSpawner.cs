@@ -59,6 +59,23 @@ public class CombatFormationSpawner : MonoBehaviour
                 battlefieldLayout = FindFirstObjectByType<CombatBattlefieldLayout>();
             }
         }
+
+        // Đăng ký các ScriptableObject cục bộ vào SystemConfigManager để làm template avatar/skills
+        if (fallbackHeroes != null && fallbackHeroes.Count > 0)
+        {
+            SystemConfigManager.Instance.RegisterLocalTemplates(fallbackHeroes);
+        }
+
+        if (heroMappings != null)
+        {
+            foreach (var m in heroMappings)
+            {
+                if (m != null && m.heroStats != null)
+                {
+                    SystemConfigManager.Instance.RegisterLocalTemplate(m.heroStats);
+                }
+            }
+        }
     }
 
     /// <summary>
@@ -137,9 +154,14 @@ public class CombatFormationSpawner : MonoBehaviour
         ISkillPointService teamSp, 
         Transform parentRoot = null)
     {
-        // 1. Tìm thông tin ánh xạ Hero Mapping
+        // 1. Tìm thông tin ánh xạ Hero Mapping & tra cứu chỉ số (ưu tiên SystemConfigManager / Firebase)
         HeroPrefabMapping mapping = FindMapping(heroId);
-        HeroStats stats = mapping?.heroStats != null ? mapping.heroStats : ResolveHeroStats(heroId);
+        HeroStats stats = GetHeroStats(heroId);
+
+        if (stats == null)
+        {
+            stats = mapping?.heroStats != null ? mapping.heroStats : ResolveHeroStats(heroId);
+        }
 
         if (stats == null)
         {
@@ -187,17 +209,19 @@ public class CombatFormationSpawner : MonoBehaviour
             }
         }
 
-        // 4. Gắn & Khởi tạo Controller
+        // 4. Gắn & Khởi tạo Controller kèm dữ liệu Level/Star từ Singleton PlayerDataManager (Firebase)
         HeroCombatController controller = heroObj.GetComponent<HeroCombatController>();
         if (controller == null)
         {
             controller = heroObj.AddComponent<HeroCombatController>();
         }
 
+        UserHeroData userHeroData = PlayerDataManager.Instance != null ? PlayerDataManager.Instance.GetHero(heroId) : null;
+
         controller.GridRow = row;
         controller.GridColumn = column;
         controller.Team = TeamSide.Ally;
-        controller.Initialize(stats, null, teamSp);
+        controller.Initialize(stats, userHeroData, teamSp);
 
         // 5. Gắn tầng Animation View & Character Sockets
         if (heroObj.GetComponent<HeroCombatAnimationView>() == null)
@@ -330,10 +354,17 @@ public class CombatFormationSpawner : MonoBehaviour
     // ── TRA CỨU CONFIG & HELPER ──────────────────────────────────────────────
 
     /// <summary>
-    /// Tra cứu HeroStats từ heroId thông qua heroMappings hoặc fallbackHeroes.
+    /// Tra cứu HeroStats từ heroId thông qua SystemConfigManager (Firebase), heroMappings hoặc fallbackHeroes.
     /// </summary>
     public HeroStats GetHeroStats(string heroId)
     {
+        // 1. Ưu tiên tra cứu từ SystemConfigManager (chỉ số cập nhật từ Firebase)
+        if (SystemConfigManager.Instance != null)
+        {
+            var systemStat = SystemConfigManager.Instance.GetHeroStats(heroId);
+            if (systemStat != null) return systemStat;
+        }
+
         HeroPrefabMapping mapping = FindMapping(heroId);
         return mapping?.heroStats != null ? mapping.heroStats : ResolveHeroStats(heroId);
     }

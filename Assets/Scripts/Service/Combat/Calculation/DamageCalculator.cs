@@ -22,9 +22,9 @@ public class DamageCalculator : IDamageCalculator
     public static DamageCalculator Instance { get; } = new DamageCalculator();
 
     /// <summary>
-    /// Tính toán sát thương tổng hợp theo công thức chuẩn.
+    /// Tính toán sát thương tổng hợp theo công thức chuẩn kết hợp Né đòn (Dodge) và Đỡ đòn (Parry).
     /// </summary>
-    public DamageResult CalculateDamage(HeroRuntimeStats attacker, HeroRuntimeStats defender, float skillMultiplier = 1.0f, bool enableVariance = true)
+    public DamageResult CalculateDamage(HeroRuntimeStats attacker, HeroRuntimeStats defender, float skillMultiplier = 1.0f, bool enableVariance = true, bool canDodge = true, bool canParry = true)
     {
         if (attacker == null || defender == null)
         {
@@ -34,8 +34,26 @@ public class DamageCalculator : IDamageCalculator
 
         // 1. Tính Sát Thương Gốc (Raw Damage) = ATK * Hệ số kỹ năng
         float rawDamage = Mathf.Max(0f, attacker.Atk * Mathf.Max(0f, skillMultiplier));
+        if (rawDamage <= 0f)
+        {
+            // Đòn đánh hỗ trợ / buff không gây sát thương
+            return new DamageResult(0, 0, 0, false, false);
+        }
 
-        // 2. Tính Tỷ Lệ & Sát Thương Bạo Kích (Critical Hit)
+        int rawDamageInt = Mathf.RoundToInt(rawDamage);
+
+        // 2. Kiểm tra TRÁNH NÉ (Dodge / Miss)
+        // Khi né thành công: Miễn toàn bộ 100% sát thương (FinalDamage = 0)
+        if (canDodge && defender.DodgeRate > 0f)
+        {
+            float rollDodge = Random.Range(0f, 100f);
+            if (rollDodge < defender.DodgeRate)
+            {
+                return DamageResult.CreateMiss(rawDamageInt);
+            }
+        }
+
+        // 3. Tính Tỷ Lệ & Sát Thương Bạo Kích (Critical Hit)
         bool isCrit = false;
         if (attacker.CritRate > 0f)
         {
@@ -48,30 +66,43 @@ public class DamageCalculator : IDamageCalculator
             }
         }
 
-        int rawDamageInt = Mathf.RoundToInt(rawDamage);
+        rawDamageInt = Mathf.RoundToInt(rawDamage);
 
-        // 3. Tính Giảm Trừ Phòng Thủ (DEF Mitigation)
+        // 4. Tính Giảm Trừ Phòng Thủ (DEF Mitigation)
         float def = Mathf.Max(0f, defender.Def);
         float damageReductionRatio = def / (def + DEFENSE_CONSTANT);
         damageReductionRatio = Mathf.Clamp(damageReductionRatio, 0f, 0.95f); // Tối đa giảm 95% sát thương
 
         float postDefDamage = rawDamage * (1f - damageReductionRatio);
 
-        // 4. Áp Dụng Khoảng Dao Động Ngẫu Nhiên (Damage Variance ±5%)
+        // 5. Áp Dụng Khoảng Dao Động Ngẫu Nhiên (Damage Variance ±5%)
         if (enableVariance)
         {
             float variance = Random.Range(VARIANCE_MIN, VARIANCE_MAX);
             postDefDamage *= variance;
         }
 
-        // 5. Đảm bảo Sát thương tối thiểu luôn >= 1 nếu đòn đánh có sát thương gốc > 0 (không phải skill buff/hỗ trợ)
-        int finalDamage = (rawDamage > 0f) ? Mathf.Max(1, Mathf.RoundToInt(postDefDamage)) : 0;
+        // 6. Kiểm tra ĐỠ ĐÒN (Parry)
+        // Khi đỡ đòn thành công: Giảm 50% sát thương nhận vào và sau đó kích hoạt phản kích
+        bool isParry = false;
+        if (canParry && defender.ParryRate > 0f)
+        {
+            float rollParry = Random.Range(0f, 100f);
+            if (rollParry < defender.ParryRate)
+            {
+                isParry = true;
+                postDefDamage *= 0.5f;
+            }
+        }
+
+        // 7. Đảm bảo Sát thương tối thiểu luôn >= 1 nếu đòn đánh có sát thương gốc > 0
+        int finalDamage = Mathf.Max(1, Mathf.RoundToInt(postDefDamage));
         int mitigatedDamage = Mathf.Max(0, rawDamageInt - finalDamage);
 
-        // 6. Kiểm tra mục tiêu có bị tiêu diệt hay không (tính cả Giáp Ảo / Khiên Chắn trước Máu)
+        // 8. Kiểm tra mục tiêu có bị tiêu diệt hay không (tính cả Giáp Ảo / Khiên Chắn trước Máu)
         float totalEffectiveHp = defender.CurrentHp + Mathf.Max(0f, defender.Shield);
         bool isDead = finalDamage > 0 && (totalEffectiveHp - finalDamage) <= 0f;
 
-        return new DamageResult(finalDamage, rawDamageInt, mitigatedDamage, isCrit, isDead);
+        return new DamageResult(finalDamage, rawDamageInt, mitigatedDamage, isCrit, isDead, 0, isMiss: false, isParry: isParry);
     }
 }

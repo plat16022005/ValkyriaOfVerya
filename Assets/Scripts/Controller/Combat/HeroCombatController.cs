@@ -61,7 +61,7 @@ public class HeroCombatController : MonoBehaviour
         set => useHitFrameDamage = value;
     }
 
-    public bool SupportsFrameBasedDamage => useHitFrameDamage && animationView != null;
+    public bool SupportsFrameBasedDamage => useHitFrameDamage && animationView != null && (CombatBattleController.Instance == null || !CombatBattleController.Instance.IsSkippingBattle);
 
     /// <summary>
     /// Tham chiếu đến Animation View của nhân vật.
@@ -510,9 +510,7 @@ public class HeroCombatController : MonoBehaviour
         // 3. Tích lũy Nộ Khí & phản ứng trúng đòn (nếu còn sống) hoặc kích hoạt Tử Trận
         if (!RuntimeStats.IsDead)
         {
-
-
-            if (gainRage)
+            if (gainRage && !damageResult.IsMiss)
             {
                 float oldRage = RuntimeStats.CurrentRage;
                 float actualGain = customRageGain >= 0f ? customRageGain : RageService.RAGE_PER_HIT_TAKEN;
@@ -523,15 +521,159 @@ public class HeroCombatController : MonoBehaviour
 
             // Tự động kiểm tra kích hoạt nội tại khi tụt máu
             SkillService?.ApplyPassiveSkill();
+
+            // 4. Kích hoạt phản kích khi Đỡ Đòn (Parry) thành công
+            if (damageResult.IsParry && attacker != null && !attacker.IsDead && CanAct)
+            {
+                TriggerPendingCounterAttack(attacker);
+            }
         }
         else
         {
             damageResult.IsDead = true;
+            CancelPendingCounterAttack();
             EffectService?.ClearAllEffects();
             OnDied?.Invoke(this);
         }
 
         return damageResult;
+    }
+
+    // ── CƠ CHẾ ĐỠ ĐÒN & PHẢN KÍCH (PARRY & COUNTER-ATTACK) ─────────────────────
+    private Coroutine counterAttackCoroutine;
+    private bool hasPendingCounter;
+    private HeroCombatController pendingCounterTarget;
+
+    /// <summary>
+    /// Cho biết Hero đang trong trạng thái chờ đối phương đánh xong để tung đòn phản kích.
+    /// Giúp CombatBattleController không kết thúc lượt quá sớm.
+    /// </summary>
+    public bool HasPendingCounter => hasPendingCounter;
+
+    /// <summary>
+    /// Đăng ký đòn phản kích sau khi đỡ đòn thành công.
+    /// </summary>
+    public void TriggerPendingCounterAttack(HeroCombatController attacker)
+    {
+        if (IsDead || attacker == null || attacker.IsDead || !CanAct) return;
+
+        hasPendingCounter = true;
+        pendingCounterTarget = attacker;
+
+        // Nếu trận đấu đang chạy chế độ Skip, thi triển phản kích tức thì
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle)
+        {
+            float counterMultiplier = RuntimeStats != null ? RuntimeStats.CounterDamageMultiplier : 0.5f;
+            ExecuteCounterAttack(attacker, counterMultiplier);
+            hasPendingCounter = false;
+            pendingCounterTarget = null;
+            return;
+        }
+
+        if (counterAttackCoroutine != null)
+        {
+            StopCoroutine(counterAttackCoroutine);
+        }
+        counterAttackCoroutine = StartCoroutine(WaitForAttackerFinishAndCounterRoutine(attacker));
+    }
+
+    /// <summary>
+    /// Hủy bỏ phản kích (khi chết hoặc bị hiệu ứng khống chế).
+    /// </summary>
+    public void CancelPendingCounterAttack()
+    {
+        hasPendingCounter = false;
+        pendingCounterTarget = null;
+        if (counterAttackCoroutine != null)
+        {
+            StopCoroutine(counterAttackCoroutine);
+            counterAttackCoroutine = null;
+        }
+    }
+
+    private IEnumerator WaitForAttackerFinishAndCounterRoutine(HeroCombatController attacker)
+    {
+        var attackerAnimView = attacker != null ? (attacker.GetComponent<HeroCombatAnimationView>() ?? attacker.GetComponentInChildren<HeroCombatAnimationView>()) : null;
+
+        float maxWait = 10.0f;
+        float timer = 0f;
+
+        // Chờ 1 frame tối thiểu để chuỗi đòn đánh của attacker bắt đầu
+        yield return null;
+
+        // Chờ attacker kết thúc toàn bộ chuỗi hành động (MoveDown xong về lại vị trí cũ)
+        while (timer < maxWait)
+        {
+            if (IsDead || attacker == null || attacker.IsDead || !CanAct)
+            {
+                hasPendingCounter = false;
+                pendingCounterTarget = null;
+                counterAttackCoroutine = null;
+                yield break;
+            }
+
+            bool attackerActing = attackerAnimView != null && attackerAnimView.IsActing;
+            if (!attackerActing)
+            {
+                break;
+            }
+
+            timer += Time.deltaTime;
+            yield return null;
+        }
+
+        // Nhịp nghỉ ngắn 0.12s để hoạt ảnh chuyển tiếp tự nhiên, không giật cục
+        yield return new WaitForSeconds(0.12f);
+
+        if (!IsDead && attacker != null && !attacker.IsDead && CanAct)
+        {
+            float counterMultiplier = RuntimeStats != null ? RuntimeStats.CounterDamageMultiplier : 0.5f;
+            ExecuteCounterAttack(attacker, counterMultiplier);
+        }
+
+        yield return null;
+        hasPendingCounter = false;
+        pendingCounterTarget = null;
+        counterAttackCoroutine = null;
+    }
+
+    /// <summary>
+    /// Thực hiện đòn đánh phản kích bằng đòn đánh thường nhưng chỉ bằng 50% sát thương.
+    /// Không cho phép đối phương parry lại để tránh đòn phản kích lặp vô tận.
+    /// </summary>
+    public void ExecuteCounterAttack(HeroCombatController target, float damageMultiplier = 0.5f)
+    {
+        if (IsDead || target == null || target.IsDead || !CanAct) return;
+
+        // Hiển thị Floating Text "COUNTER!" màu cam lửa trên đầu nhân vật phản kích để thông báo ngay cho người chơi
+        Vector3 spawnPos = transform.position + Vector3.up * 1.6f;
+        var sockets = GetComponent<CharacterSockets>();
+        if (sockets != null) spawnPos = sockets.ChestPosition + Vector3.up * 0.45f;
+        DamageTextManager.Instance.ShowCustom(spawnPos, "COUNTER!", DamageTextType.Counter);
+
+        SkillConfigEntry normalConfig = SkillService?.Config?.NormalAttack;
+        SkillResult result = SkillResult.Create(this, SkillType.NormalAttack, target, normalConfig);
+
+        List<SkillHitEntry> counterHits = new List<SkillHitEntry>();
+        if (normalConfig != null && normalConfig.hits != null && normalConfig.hits.Count > 0)
+        {
+            foreach (var h in normalConfig.hits)
+            {
+                counterHits.Add(new SkillHitEntry(
+                    (string.IsNullOrEmpty(h.hitName) ? "Đòn Thường" : h.hitName) + " (Phản Kích)",
+                    TargetScope.SingleEnemy,
+                    Mathf.Max(0.01f, h.damageMultiplier * damageMultiplier),
+                    h.bonusCritRate
+                ));
+            }
+        }
+        else
+        {
+            counterHits.Add(new SkillHitEntry("Phản Kích", TargetScope.SingleEnemy, damageMultiplier));
+        }
+
+        QueueSkillHits(counterHits, target, null, null, result, SkillType.NormalAttack, "Phản Kích", normalConfig, isCounterAttack: true);
+        OnSkillExecuted?.Invoke(result);
     }
 
     /// <summary>
@@ -651,7 +793,9 @@ public class HeroCombatController : MonoBehaviour
     {
         if (IsDead || target == null || target.IsDead) return default;
 
-        DamageResult result = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, skillMultiplier);
+        bool targetCanDodge = target.CanAct;
+        bool targetCanParry = target.CanAct;
+        DamageResult result = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, skillMultiplier, enableVariance: true, canDodge: targetCanDodge, canParry: targetCanParry);
         SkillService?.ModifyOutgoingDamage(ref result, target);
         DamageResult finalDmg = target.ReceiveDamage(result, this);
 
@@ -677,7 +821,9 @@ public class HeroCombatController : MonoBehaviour
         NotifyRageChanged();
         OnUltimateUnleashed?.Invoke(target);
 
-        DamageResult result = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, ultimateMultiplier);
+        bool targetCanDodge = target.CanAct;
+        bool targetCanParry = target.CanAct;
+        DamageResult result = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, ultimateMultiplier, enableVariance: true, canDodge: targetCanDodge, canParry: targetCanParry);
         SkillService?.ModifyOutgoingDamage(ref result, target);
         DamageResult finalDmg = target.ReceiveDamage(result, this);
 
@@ -721,7 +867,8 @@ public class HeroCombatController : MonoBehaviour
         SkillResult result,
         SkillType skillType = SkillType.NormalAttack,
         string skillName = "",
-        SkillConfigEntry skillConfig = null)
+        SkillConfigEntry skillConfig = null,
+        bool isCounterAttack = false)
     {
         if (hits == null || hits.Count == 0) return;
 
@@ -741,7 +888,8 @@ public class HeroCombatController : MonoBehaviour
                 MainTarget = mainTarget,
                 Allies = allAllies,
                 Enemies = allEnemies,
-                Result = result
+                Result = result,
+                IsCounterAttack = isCounterAttack
             };
 
             if (gameObject.activeInHierarchy)
@@ -753,11 +901,24 @@ public class HeroCombatController : MonoBehaviour
         else
         {
             // Fallback tức thì (chạy headless/demo không có animator)
+            currentPendingSkill = new PendingSkillContext
+            {
+                SkillType = skillType,
+                SkillName = skillName,
+                SkillConfig = skillConfig,
+                Hits = new List<SkillHitEntry>(hits),
+                MainTarget = mainTarget,
+                Allies = allAllies,
+                Enemies = allEnemies,
+                Result = result,
+                IsCounterAttack = isCounterAttack
+            };
             for (int i = 0; i < hits.Count; i++)
             {
                 ExecuteHitDirectly(hits[i], i, mainTarget, allAllies, allEnemies, result, skillConfig);
             }
             FinalizeAttackDamage();
+            currentPendingSkill = null;
         }
     }
 
@@ -929,7 +1090,63 @@ public class HeroCombatController : MonoBehaviour
             {
                 if (target == null || target.IsDead) continue;
 
-                DamageResult dmg = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, hit.damageMultiplier);
+                // Đồng bộ phản ứng phòng thủ (Né đòn / Đỡ đòn) xuyên suốt toàn bộ combo của chiêu (Per-Skill)
+                SkillDefenseReaction reaction = SkillDefenseReaction.Undetermined;
+                if (currentPendingSkill != null)
+                {
+                    if (!currentPendingSkill.TargetDefenseReactions.TryGetValue(target, out reaction))
+                    {
+                        // Thức đầu tiên chạm mục tiêu này: Gieo xúc xắc quyết định số phận cho cả chiêu thức!
+                        bool canDodge = target.CanAct;
+                        bool canParry = target.CanAct && !currentPendingSkill.IsCounterAttack;
+
+                        if (canDodge && target.RuntimeStats != null && target.RuntimeStats.DodgeRate > 0f && UnityEngine.Random.Range(0f, 100f) < target.RuntimeStats.DodgeRate)
+                        {
+                            reaction = SkillDefenseReaction.Miss;
+                        }
+                        else if (canParry && target.RuntimeStats != null && target.RuntimeStats.ParryRate > 0f && UnityEngine.Random.Range(0f, 100f) < target.RuntimeStats.ParryRate)
+                        {
+                            reaction = SkillDefenseReaction.Parry;
+                        }
+                        else
+                        {
+                            reaction = SkillDefenseReaction.Normal;
+                        }
+
+                        currentPendingSkill.TargetDefenseReactions[target] = reaction;
+                    }
+                }
+
+                DamageResult dmg;
+                if (reaction == SkillDefenseReaction.Miss)
+                {
+                    int rawDamage = Mathf.RoundToInt(Mathf.Max(0f, RuntimeStats.Atk * hit.damageMultiplier));
+                    dmg = DamageResult.CreateMiss(rawDamage);
+                }
+                else if (reaction == SkillDefenseReaction.Parry)
+                {
+                    dmg = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, hit.damageMultiplier, enableVariance: true, canDodge: false, canParry: false);
+                    int parriedDamage = Mathf.Max(1, Mathf.RoundToInt(dmg.FinalDamage * 0.5f));
+                    dmg.FinalDamage = parriedDamage;
+                    dmg.MitigatedDamage = Mathf.Max(0, dmg.RawDamage - parriedDamage);
+                    dmg.IsParry = true;
+                }
+                else if (reaction == SkillDefenseReaction.Normal)
+                {
+                    dmg = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, hit.damageMultiplier, enableVariance: true, canDodge: false, canParry: false);
+                }
+                else
+                {
+                    bool targetCanDodge = target.CanAct;
+                    bool targetCanParry = target.CanAct && (currentPendingSkill == null || !currentPendingSkill.IsCounterAttack);
+                    dmg = DamageCalculator.Instance.CalculateDamage(RuntimeStats, target.RuntimeStats, hit.damageMultiplier, enableVariance: true, canDodge: targetCanDodge, canParry: targetCanParry);
+                }
+
+                if (currentPendingSkill != null && currentPendingSkill.IsCounterAttack)
+                {
+                    dmg.IsCounter = true;
+                }
+
                 SkillService?.ModifyOutgoingDamage(ref dmg, target);
 
                 // KIỂM SOÁT TÍCH NỘ ĐỐI PHƯƠNG (RAGE MITIGATION):
@@ -1122,5 +1339,18 @@ public class PendingSkillContext
     public HashSet<int> ExecutedHitIndices = new HashSet<int>();
     public HashSet<HeroCombatController> TargetsGivenRage = new HashSet<HeroCombatController>();
     public HashSet<int> ExecutedAreaVfxIndices = new HashSet<int>();
+    public Dictionary<HeroCombatController, SkillDefenseReaction> TargetDefenseReactions = new Dictionary<HeroCombatController, SkillDefenseReaction>();
+    public bool IsCounterAttack;
     public bool IsCompleted;
+}
+
+/// <summary>
+/// Trạng thái phòng thủ được đồng bộ xuyên suốt toàn bộ chuỗi combo của một chiêu thức (Per-Skill).
+/// </summary>
+public enum SkillDefenseReaction
+{
+    Undetermined,
+    Normal,
+    Miss,
+    Parry
 }

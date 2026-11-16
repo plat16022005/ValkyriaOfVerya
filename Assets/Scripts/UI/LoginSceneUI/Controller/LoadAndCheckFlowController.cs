@@ -1,3 +1,4 @@
+using System;
 using System.Collections;
 using UnityEngine;
 
@@ -95,6 +96,13 @@ public class LoadAndCheckFlowController : MonoBehaviour
             yield break;
         }
 
+        // Khởi tạo FirebaseAuth trước khi các repository tạo named Firestore instance (vd: server-1)
+        var resolvedAuthService = authService != null ? authService : FirebaseAuthService.Instance;
+        if (resolvedAuthService != null)
+        {
+            var _ = resolvedAuthService.Auth;
+        }
+
         // Tải RemoteGameConfig qua GameConfigRepository (Firestore)
         bool             fetchDone    = false;
         RemoteGameConfig remoteConfig = null;
@@ -140,6 +148,70 @@ public class LoadAndCheckFlowController : MonoBehaviour
             yield break;
         }
 
+        // Lưu remoteConfig vào instance cấu hình hệ thống chung
+        SystemConfigManager.Instance.SetGameConfig(remoteConfig);
+
+        // ── Bước 5b: Tải cấu hình nhân vật (Hero Stats) từ Firestore vào SystemConfigManager ───
+        view.SetSubText("Đang tải dữ liệu nhân vật...");
+        bool heroFetchDone = false;
+        string heroFetchError = null;
+
+        SystemConfigManager.Instance.LoadHeroConfigsFromRemote(
+            onSuccess: () => { heroFetchDone = true; },
+            onFailure: err => { heroFetchError = err; heroFetchDone = true; }
+        );
+
+        yield return new WaitUntil(() => heroFetchDone);
+
+        if (heroFetchError != null)
+        {
+            Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải dữ liệu nhân vật từ Firebase: {heroFetchError}. Đang sử dụng dữ liệu cục bộ.");
+        }
+
+        // ── Bước 5c: Tải danh sách Máy chủ từ Firestore (GameConfig/ServerList) ─
+        view.SetSubText("Đang tải danh sách máy chủ...");
+        bool serverFetchDone = false;
+        System.Collections.Generic.List<ServerInfo> loadedServers = null;
+
+        ServerRepository.Instance.GetServerList(
+            onSuccess: sList =>
+            {
+                loadedServers = sList;
+                serverFetchDone = true;
+            },
+            onFailure: err =>
+            {
+                Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải danh sách Server: {err}");
+                serverFetchDone = true;
+            }
+        );
+
+        yield return new WaitUntil(() => serverFetchDone);
+
+        if (loadedServers != null && loadedServers.Count > 0)
+        {
+            view.PopulateServerList(loadedServers);
+        }
+
+        // ── Bước 5d: Tải Banner Gacha hiện tại & Sprite ảnh từ Cloudflare R2 ──
+        view.SetSubText("Đang tải tài nguyên...");
+        bool bannerFetchDone = false;
+        string bannerFetchError = null;
+
+        GachaBannerService.Instance.EnsureActiveBannersLoaded(
+            forceRefresh: false,
+            onProgress: null,
+            onComplete: () => { bannerFetchDone = true; },
+            onFailure: err => { bannerFetchError = err; bannerFetchDone = true; }
+        );
+
+        yield return new WaitUntil(() => bannerFetchDone);
+
+        if (bannerFetchError != null)
+        {
+            Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải Banner Gacha từ Firebase: {bannerFetchError}");
+        }
+
         // ── Bước 6: Kiểm tra phiên đăng nhập tự động (Auto-Login) ───────────
         view.SetSubText("Đang tải thông tin tài khoản...");
         Debug.Log($"[LoadAndCheckFlowController] Kiểm tra OK. " +
@@ -150,8 +222,38 @@ public class LoadAndCheckFlowController : MonoBehaviour
         {
             var user = currentAuth.CurrentUser;
 
+            // Kiểm tra trạng thái khóa tài khoản trên Firestore
+            bool profileCheckDone = false;
+            UserProfile userProfile = null;
+
+            UserRepository.Instance.GetUserProfile(user.UserId,
+                p => { userProfile = p; profileCheckDone = true; },
+                _ => { profileCheckDone = true; }
+            );
+
+            yield return new WaitUntil(() => profileCheckDone);
+
+            if (userProfile != null && (userProfile.IsBanned || (!string.IsNullOrEmpty(userProfile.Status) && userProfile.Status.Equals("banned", StringComparison.OrdinalIgnoreCase))))
+            {
+                currentAuth.SignOut();
+                view.ShowCharacterAndLoginButton();
+                view.ShowBannedDialog(userProfile);
+                yield break;
+            }
+
+            if (userProfile == null)
+            {
+                Debug.LogWarning("[LoadAndCheckFlowController] Không thể tải UserProfile. Tiếp tục phiên với dữ liệu mặc định.");
+            }
+
             // Tắt Loading Panel, bật BGM và Animations khi lấy thông tin xong
             view.ShowCharacterAndLoginButton();
+
+            // Đồng bộ Server đã chơi gần nhất của tài khoản từ Firestore (nếu có)
+            if (userProfile != null && !string.IsNullOrEmpty(userProfile.LastServerId))
+            {
+                view.SelectServerById(userProfile.LastServerId);
+            }
 
             if (user.IsAnonymous)
             {

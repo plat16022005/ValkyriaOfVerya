@@ -28,6 +28,11 @@ public class AuthController : MonoBehaviour
         if (view == null) view = GetComponent<LoginSceneView>();
         if (authService == null) authService = FirebaseAuthService.Instance;
 
+        if (authService != null)
+        {
+            authService.OnUserBannedDetected += HandleUserBanned;
+        }
+
         if (view != null)
         {
             view.OnSubmitLogin += HandleLogin;
@@ -39,11 +44,19 @@ public class AuthController : MonoBehaviour
             view.OnOpenForgotPasswordClicked += HandleOpenForgotPassword;
             view.OnBackToLoginClicked += HandleBackToLogin;
             view.OnLogoutClicked += HandleLogout;
+            view.OnOpenTermsClicked += HandleOpenTerms;
+            view.OnOpenPolicyClicked += HandleOpenPolicy;
+            view.OnBannedViewTermsClicked += HandleBannedViewTerms;
         }
     }
 
     private void OnDestroy()
     {
+        if (authService != null)
+        {
+            authService.OnUserBannedDetected -= HandleUserBanned;
+        }
+
         if (view != null)
         {
             view.OnSubmitLogin -= HandleLogin;
@@ -55,6 +68,9 @@ public class AuthController : MonoBehaviour
             view.OnOpenForgotPasswordClicked -= HandleOpenForgotPassword;
             view.OnBackToLoginClicked -= HandleBackToLogin;
             view.OnLogoutClicked -= HandleLogout;
+            view.OnOpenTermsClicked -= HandleOpenTerms;
+            view.OnOpenPolicyClicked -= HandleOpenPolicy;
+            view.OnBannedViewTermsClicked -= HandleBannedViewTerms;
         }
     }
 
@@ -134,7 +150,7 @@ public class AuthController : MonoBehaviour
             error =>
             {
                 view.SetLoginLoading(false);
-                view.ShowLoginError("Sai tài khoản hoặc mật khẩu.");
+                view.ShowLoginError(!string.IsNullOrEmpty(error) ? error : "Sai tài khoản hoặc mật khẩu.");
             });
     }
 
@@ -172,6 +188,11 @@ public class AuthController : MonoBehaviour
         if (password != rePassword)
         {
             view.ShowRegisterError("Mật khẩu nhập lại không khớp.");
+            return;
+        }
+        if (!view.IsTermsAccepted)
+        {
+            view.ShowRegisterError("Vui lòng đọc và đồng ý với Điều khoản & Dịch vụ.");
             return;
         }
 
@@ -372,6 +393,131 @@ public class AuthController : MonoBehaviour
             authService = FirebaseAuthService.Instance;
         }
         return authService;
+    }
+
+    // ── Banned & Terms Handlers ──────────────────────────────────────────────
+
+    private UserProfile lastBannedProfile;
+
+    private void HandleUserBanned(UserProfile profile)
+    {
+        lastBannedProfile = profile;
+        if (view != null && profile != null)
+        {
+            view.SetLoginLoading(false);
+            view.ShowBannedDialog(profile);
+        }
+    }
+
+    private void HandleBannedViewTerms()
+    {
+        if (view == null) return;
+
+        var banDetails = view.CurrentBanDetails ?? lastBannedProfile?.BanDetails;
+        if (banDetails != null && (banDetails.terms?.Count > 0 || !string.IsNullOrEmpty(banDetails.termContent) || banDetails.termTitles?.Count > 0 || !string.IsNullOrEmpty(banDetails.termTitle)))
+        {
+            view.ShowTermsPolicyPanel("CHI TIẾT ĐIỀU KHOẢN VI PHẠM", banDetails.GetFormattedDetailedContent());
+        }
+        else
+        {
+            HandleOpenTerms();
+        }
+    }
+
+    private void HandleOpenTerms()
+    {
+        if (view == null) return;
+        view.SetTermsLoading(true);
+        view.ShowTermsPolicyPanel("ĐIỀU KHOẢN DỊCH VỤ", "Đang tải dữ liệu từ máy chủ...");
+
+        var currentBan = view.CurrentBanDetails ?? lastBannedProfile?.BanDetails;
+        var violatedIds = currentBan?.termIds ?? new List<string>();
+        var violatedTitles = currentBan?.GetViolationTitles() ?? new List<string>();
+
+        TermsRepository.Instance.GetTermsList(
+            items =>
+            {
+                if (items == null || items.Count == 0)
+                {
+                    view.ShowTermsPolicyPanel("ĐIỀU KHOẢN DỊCH VỤ", "Hiện chưa có thông tin điều khoản dịch vụ.");
+                    return;
+                }
+
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    var item = items[i];
+                    bool isViolated = false;
+                    if (currentBan != null)
+                    {
+                        if (violatedIds.Exists(id => string.Equals(id, item.Id, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            isViolated = true;
+                        }
+                        else
+                        {
+                            foreach (var vt in violatedTitles)
+                            {
+                                if (!string.IsNullOrEmpty(vt) && !string.IsNullOrEmpty(item.Title) &&
+                                    (vt.Equals(item.Title, StringComparison.OrdinalIgnoreCase) ||
+                                     vt.IndexOf(item.Title, StringComparison.OrdinalIgnoreCase) >= 0 ||
+                                     item.Title.IndexOf(vt, StringComparison.OrdinalIgnoreCase) >= 0))
+                                {
+                                    isViolated = true;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    if (isViolated)
+                    {
+                        sb.AppendLine($"<color=#FF4444><b>[VI PHẠM] {i + 1}. {item.Title.ToUpper()}</b></color>");
+                        sb.AppendLine($"<color=#FFB4B4>{item.Content}</color>");
+                    }
+                    else
+                    {
+                        sb.AppendLine($"<color=#FFCC00><b>{i + 1}. {item.Title.ToUpper()}</b></color>");
+                        sb.AppendLine(item.Content);
+                    }
+                    sb.AppendLine();
+                }
+                view.ShowTermsPolicyPanel("ĐIỀU KHOẢN DỊCH VỤ", sb.ToString().TrimEnd());
+            },
+            error =>
+            {
+                view.ShowTermsPolicyPanel("ĐIỀU KHOẢN DỊCH VỤ", $"Không thể tải điều khoản dịch vụ:\n{error}");
+            });
+    }
+
+    private void HandleOpenPolicy()
+    {
+        if (view == null) return;
+        view.SetTermsLoading(true);
+        view.ShowTermsPolicyPanel("CHÍNH SÁCH BẢO MẬT", "Đang tải dữ liệu từ máy chủ...");
+
+        TermsRepository.Instance.GetPolicyList(
+            items =>
+            {
+                if (items == null || items.Count == 0)
+                {
+                    view.ShowTermsPolicyPanel("CHÍNH SÁCH BẢO MẬT", "Hiện chưa có thông tin chính sách bảo mật.");
+                    return;
+                }
+
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                for (int i = 0; i < items.Count; i++)
+                {
+                    sb.AppendLine($"<color=#FFCC00><b>{i + 1}. {items[i].Title.ToUpper()}</b></color>");
+                    sb.AppendLine(items[i].Content);
+                    sb.AppendLine();
+                }
+                view.ShowTermsPolicyPanel("CHÍNH SÁCH BẢO MẬT", sb.ToString().TrimEnd());
+            },
+            error =>
+            {
+                view.ShowTermsPolicyPanel("CHÍNH SÁCH BẢO MẬT", $"Không thể tải chính sách bảo mật:\n{error}");
+            });
     }
 
 

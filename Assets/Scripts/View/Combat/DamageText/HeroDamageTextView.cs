@@ -55,12 +55,40 @@ public class HeroDamageTextView : MonoBehaviour
     }
 
     /// <summary>
-    /// Xử lý khi nhân vật bị đánh trúng và mất máu.
+    /// Xử lý khi nhân vật bị tấn công: hiển thị số sát thương, né đòn (MISS) hoặc đỡ đòn (PARRY).
     /// </summary>
     private void HandleTakeHit(DamageResult damage, HeroCombatController attacker)
     {
-        if (!enableDamageText || damage.FinalDamage <= 0) return;
+        if (!enableDamageText) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
 
+        // 1. Trường hợp Né Đòn (Dodge / Miss)
+        if (damage.IsMiss)
+        {
+            EffectPresentationQueue.RunStaggered(this, combatController, EffectKind.Damage, effectGapSeconds, () =>
+                DamageTextManager.Instance.ShowCustom(GetSpawnPosition(), "MISS", DamageTextType.Miss));
+            return;
+        }
+
+        if (damage.FinalDamage <= 0) return;
+
+        // 2. Trường hợp Đỡ Đòn (Parry)
+        if (damage.IsParry)
+        {
+            EffectPresentationQueue.RunStaggered(this, combatController, EffectKind.Damage, effectGapSeconds, () =>
+                DamageTextManager.Instance.ShowCustom(GetSpawnPosition(), damage.FinalDamage.ToString(), DamageTextType.Parry));
+            return;
+        }
+
+        // 3. Trường hợp Đòn Phản Kích (Counter-Attack)
+        if (damage.IsCounter)
+        {
+            EffectPresentationQueue.RunStaggered(this, combatController, EffectKind.Damage, effectGapSeconds, () =>
+                DamageTextManager.Instance.ShowCustom(GetSpawnPosition(), damage.FinalDamage.ToString(), DamageTextType.Counter));
+            return;
+        }
+
+        // 4. Trường hợp Sát Thương Thường / Chí Mạng
         EffectPresentationQueue.RunStaggered(this, combatController, EffectKind.Damage, effectGapSeconds, () =>
             DamageTextManager.Instance.ShowDamage(GetSpawnPosition(), damage));
     }
@@ -72,6 +100,7 @@ public class HeroDamageTextView : MonoBehaviour
     private void HandleHealed(int healAmount, HeroCombatController healer)
     {
         if (!enableHealText || healAmount <= 0) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
 
         EffectPresentationQueue.RunStaggered(this, combatController, EffectKind.Heal, effectGapSeconds, () =>
             DamageTextManager.Instance.ShowHeal(GetSpawnPosition(), healAmount));

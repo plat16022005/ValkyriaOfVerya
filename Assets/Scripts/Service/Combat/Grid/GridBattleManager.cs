@@ -336,7 +336,9 @@ public class GridBattleManager
         }
 
         // 2. Dùng Chiến Kỹ nếu đội còn SP (> 0)
-        if (caster.CanCastActiveSkill && SkillPointService.CurrentPoints > 0)
+        ISkillPointService spService = caster.SkillPointService ?? SkillPointService;
+        bool hasEnoughSp = spService == null || spService.CurrentPoints > 0;
+        if (caster.CanCastActiveSkill && hasEnoughSp)
         {
             TargetScope activeScope = config?.ActiveSkill != null && config.ActiveSkill.hits.Count > 0 
                 ? config.ActiveSkill.hits[0].targetScope 
@@ -419,8 +421,17 @@ public class GridBattleManager
         else if (!anyAllyAlive && !anyEnemyAlive)
         {
             State = BattleState.Defeat;
-            if (verboseLog) Debug.Log("⚖️ Cả hai bên đều đã tử trận! Trận đấu kết thúc!");
             OnBattleEnded?.Invoke(State);
         }
+    }
+
+    /// <summary>
+    /// Bỏ qua phần còn lại của trận đấu và tính toán tức thì kết quả thông qua BattleSkipService.
+    /// Giữ nguyên 100% Buffs, Debuffs, Máu, Nộ, SP và thứ tự lượt hiện tại.
+    /// </summary>
+    public BattleSkipResult FastResolveRemainingBattle(int maxSafetyTurns = 150)
+    {
+        IBattleSkipService service = new BattleSkipService();
+        return service.FastResolve(this, maxSafetyTurns);
     }
 }

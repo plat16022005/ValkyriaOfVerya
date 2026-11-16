@@ -26,6 +26,8 @@ public static class HeroStatService
         float finalCritRate = baseConfig.BaseCritRate;
         float finalCritDamage = baseConfig.BaseCritDamage;
         float maxRage = baseConfig.MaxRage;
+        float dodgeRate = baseConfig.BaseDodgeRate;
+        float parryRate = baseConfig.BaseParryRate;
 
         return new HeroRuntimeStats(
             maxHp: finalMaxHp,
@@ -34,7 +36,9 @@ public static class HeroStatService
             speed: finalSpeed,
             critRate: finalCritRate,
             critDamage: finalCritDamage,
-            maxRage: maxRage
+            maxRage: maxRage,
+            dodgeRate: dodgeRate,
+            parryRate: parryRate
         );
     }
 }

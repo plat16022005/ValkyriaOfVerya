@@ -374,15 +374,22 @@ public class HeroFormationHUDController : MonoBehaviour
     }
 
     /// <summary>
-    /// Tra cứu ScriptableObject HeroStats từ ID hoặc tên.
+    /// Tra cứu ScriptableObject HeroStats từ ID hoặc tên thông qua SystemConfigManager (Firebase) hoặc local list.
     /// </summary>
     public HeroStats ResolveHeroStats(string heroId)
     {
         if (string.IsNullOrEmpty(heroId)) return null;
 
+        // 1. Ưu tiên tra cứu từ SystemConfigManager (Dữ liệu Firebase đã nạp vào Cache)
+        if (SystemConfigManager.Instance != null)
+        {
+            var systemStat = SystemConfigManager.Instance.GetHeroStats(heroId);
+            if (systemStat != null) return systemStat;
+        }
+
         string cleanId = heroId.Trim().ToLower();
 
-        // 1. Tra cứu trong danh sách availableHeroes
+        // 2. Tra cứu trong danh sách availableHeroes
         if (availableHeroes != null)
         {
             foreach (var h in availableHeroes)

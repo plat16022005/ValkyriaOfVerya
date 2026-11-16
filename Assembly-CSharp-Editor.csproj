@@ -59,11 +59,17 @@
     <Compile Include="Assets\Scripts\View\Combat\HealthBar\Editor\HeroStatusBarGenerator.cs" />
     <Compile Include="Assets\Editor\CreateSlashAssetsUtility.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\HealVfxPrefabGenerator.cs" />
+    <Compile Include="Assets\Editor\GachaUiSpriteConfigUtility.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\TurnIndicatorPrefabGenerator.cs" />
     <Compile Include="Assets\Editor\CreateIceSpikeMeshUtility.cs" />
+    <Compile Include="Assets\Editor\HeroConfigSyncEditor.cs" />
     <Compile Include="Assets\Editor\CreateActionButtonBorderUtility.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\ColumnLaserPrefabGenerator.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\ElectricShockVfxPrefabGenerator.cs" />
+    <Compile Include="Assets\Editor\SetupFormationUIUtility.cs" />
+    <Compile Include="Assets\Editor\InventoryTestCheatUtility.cs" />
+    <Compile Include="Assets\Editor\ItemSystemSetupUtility.cs" />
+    <Compile Include="Assets\Editor\ItemConfigSyncEditor.cs" />
     <Compile Include="Assets\Editor\CreateActionBarAvatarCardUtility.cs" />
   </ItemGroup>
   <ItemGroup>

@@ -2,32 +2,89 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const {onDocumentWritten} = require("firebase-functions/v2/firestore");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
+const {resolveShard} = require("../shared/serverGuard");
+const {computeTeamCombatPower} = require("../shared/combatPower");
+
+const VALID_ROLES = [
+  "player", "tester", "whitelist", "developer", "manager", "admin",
+];
+const MAINTENANCE_BYPASS_ROLES = [
+  "admin", "manager", "tester", "whitelist", "developer",
+];
+const MAX_TEAM_SIZE = 5;
+
+/**
+ * Bắt buộc người gọi phải đăng nhập (Firebase Auth) và trả về UID thật.
+ * KHÔNG BAO GIỜ tin userId do client gửi lên.
+ * @param {object} request Yêu cầu Callable
+ * @param {string} actionLabel Mô tả hành động (dùng cho thông báo lỗi)
+ * @return {string} UID của người gọi
+ */
+function requireCallerUid(request, actionLabel) {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError(
+        "unauthenticated",
+        `Yêu cầu đăng nhập trước khi ${actionLabel}.`,
+    );
+  }
+  return request.auth.uid;
+}
+
+/**
+ * Xác định UID đích. Người chơi chỉ thao tác trên chính mình; chỉ Admin
+ * (token role === "admin") mới được chỉ định userId khác.
+ * @param {object} request Yêu cầu Callable
+ * @param {string} actionLabel Mô tả hành động
+ * @return {string} UID đích
+ */
+function resolveTargetUid(request, actionLabel) {
+  const callerUid = requireCallerUid(request, actionLabel);
+  const requested = request.data && request.data.userId;
+  if (!requested || requested === callerUid) return callerUid;
+
+  const role = request.auth.token && request.auth.token.role;
+  if (role === "admin") return String(requested);
+
+  throw new HttpsError(
+      "permission-denied",
+      "Bạn không có quyền thao tác trên dữ liệu người dùng khác.",
+  );
+}
+
+/**
+ * Suy ra loại tài khoản từ Auth token (không tin dữ liệu client gửi).
+ * @param {object} request Yêu cầu Callable
+ * @return {{provider: string, counterField: string}} Loại tài khoản
+ */
+function getAccountKind(request) {
+  const signIn = request.auth && request.auth.token &&
+    request.auth.token.firebase &&
+    request.auth.token.firebase.sign_in_provider;
+
+  if (signIn === "google.com") {
+    return {provider: "Google", counterField: "GoogleCount"};
+  }
+  if (signIn === "anonymous") {
+    return {provider: "Guest", counterField: "GuestCount"};
+  }
+  return {provider: "Email", counterField: "EmailCount"};
+}
 
 /**
  * 1. Hàm lưu hoặc cập nhật thông tin UserProfile (Callable onCall)
  * Ghi dữ liệu vào document Users/{userId} trên Firestore qua Admin SDK
  */
 exports.saveUserProfile = onCall(async (request) => {
-  const callerUid = request.auth ? request.auth.uid : null;
-  const targetUid = (request.data && request.data.userId) || callerUid;
+  // Bắt buộc đăng nhập; chỉ ghi hồ sơ của chính người gọi
+  const targetUid = requireCallerUid(request, "lưu hồ sơ");
 
-  if (!targetUid) {
-    throw new HttpsError(
-        "unauthenticated",
-        "Yêu cầu đăng nhập hoặc cung cấp userId hợp lệ.",
-    );
-  }
-
-  // Nếu người dùng đã login bằng token, không cho ghi đè UID của người khác
-  if (callerUid && targetUid !== callerUid) {
-    throw new HttpsError(
-        "permission-denied",
-        "Bạn không có quyền chỉnh sửa hồ sơ người dùng khác.",
-    );
-  }
-
-  const username = (request.data && request.data.username) || "";
-  const email = (request.data && request.data.email) || "";
+  // Username chỉ là tên hiển thị -> làm sạch; Email/Provider lấy từ Auth token
+  const rawUsername = request.data && request.data.username;
+  const username = String(rawUsername || "").trim().slice(0, 32);
+  const email = String(
+      (request.auth.token && request.auth.token.email) || "",
+  );
+  const provider = getAccountKind(request).provider;
   const now = new Date().toISOString();
 
   const db = admin.firestore();
@@ -36,14 +93,19 @@ exports.saveUserProfile = onCall(async (request) => {
 
   const userDict = {
     UserId: targetUid,
-    Username: username,
     Email: email,
     LastLogin: now,
   };
+  if (username || !snap.exists) {
+    userDict.Username = username;
+  }
 
   if (!snap.exists) {
     userDict.CreatedAt = now;
     userDict.Role = "player";
+    userDict.Status = "active";
+    userDict.IsBanned = false;
+    userDict.Provider = provider;
     try {
       await admin.auth().setCustomUserClaims(targetUid, {role: "player"});
     } catch (claimErr) {
@@ -56,8 +118,13 @@ exports.saveUserProfile = onCall(async (request) => {
   const currentRole = (snap.exists && snap.data() && snap.data().Role) ?
     snap.data().Role : "player";
 
+  const snapData = (snap.exists && snap.data()) || {};
+  const status = snapData.Status || "active";
+  const isBanned = Boolean(snapData.IsBanned);
+
   logger.info(
-      `[saveUserProfile] UID: ${targetUid} (${username}, ${currentRole})`,
+      `[saveUserProfile] UID: ${targetUid} ` +
+      `(${username}, ${currentRole}, Provider: ${provider})`,
   );
 
   return {
@@ -65,9 +132,13 @@ exports.saveUserProfile = onCall(async (request) => {
     message: "Lưu hồ sơ người dùng thành công.",
     profile: {
       userId: targetUid,
-      username: username,
+      username: userDict.Username !== undefined ?
+        userDict.Username : (snapData.Username || ""),
       email: email,
       role: currentRole,
+      status: status,
+      isBanned: isBanned,
+      provider: provider,
       lastLogin: now,
     },
   };
@@ -75,34 +146,60 @@ exports.saveUserProfile = onCall(async (request) => {
 
 /**
  * 2. Hàm tăng bộ đếm thống kê tài khoản (Callable onCall)
- * Tăng trường tương ứng trong Counters/AccountStats
+ * Tăng trường trong Counters/AccountStats & DailyStats/{todayStr}
  */
 exports.incrementAccountCount = onCall(async (request) => {
-  const accountType = request.data && request.data.accountType;
-  const allowedFields = ["GuestCount", "EmailCount", "GoogleCount"];
-
-  if (!accountType || !allowedFields.includes(accountType)) {
-    throw new HttpsError(
-        "invalid-argument",
-        `Trường đếm không hợp lệ: ${accountType}`,
-    );
-  }
+  // Bắt buộc đăng nhập; loại tài khoản suy ra từ Auth token (không tin client)
+  const callerUid = requireCallerUid(request, "ghi nhận tài khoản");
+  const accountType = getAccountKind(request).counterField;
 
   const db = admin.firestore();
   const statsRef = db.collection("Counters").doc("AccountStats");
+  const markerRef = db.collection("CounterMarkers").doc(callerUid);
 
-  await statsRef.set(
-      {
-        [accountType]: admin.firestore.FieldValue.increment(1),
-      },
-      {merge: true},
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const todayStr =
+    `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  const dailyDocRef = statsRef.collection("DailyStats").doc(todayStr);
+
+  // Mỗi tài khoản chỉ được tính vào bộ đếm đúng 1 lần (chống spam tăng số)
+  const counted = await db.runTransaction(async (transaction) => {
+    const markerSnap = await transaction.get(markerRef);
+    if (markerSnap.exists) return false;
+
+    transaction.set(markerRef, {
+      AccountType: accountType,
+      CountedAt: now.toISOString(),
+    });
+    transaction.set(
+        statsRef,
+        {[accountType]: admin.firestore.FieldValue.increment(1)},
+        {merge: true},
+    );
+    transaction.set(
+        dailyDocRef,
+        {
+          Date: todayStr,
+          PlayerCount: admin.firestore.FieldValue.increment(1),
+          [accountType]: admin.firestore.FieldValue.increment(1),
+          LastUpdated: now.toLocaleString("vi-VN"),
+        },
+        {merge: true},
+    );
+    return true;
+  });
+
+  logger.info(
+      `[incrementAccountCount] UID ${callerUid}: ${accountType} ` +
+      `(${counted ? "+1" : "đã tính trước đó"}, Daily: ${todayStr})`,
   );
-
-  logger.info(`[incrementAccountCount] Tăng bộ đếm ${accountType} +1`);
 
   return {
     success: true,
     accountType: accountType,
+    date: todayStr,
+    counted: counted,
   };
 });
 
@@ -111,24 +208,29 @@ exports.incrementAccountCount = onCall(async (request) => {
  * Sử dụng Transaction server-side đảm bảo atomic và chống trùng lặp
  */
 exports.allocateGuestUsername = onCall(async (request) => {
+  requireCallerUid(request, "xin cấp tên khách");
   const db = admin.firestore();
   const statsRef = db.collection("Counters").doc("AccountStats");
 
   const guestUsername = await db.runTransaction(async (transaction) => {
     const snap = await transaction.get(statsRef);
-    let currentCount = 0;
-    if (snap.exists && snap.data() && snap.data().GuestCount) {
-      currentCount = snap.data().GuestCount;
+    let currentSequence = 0;
+    if (snap.exists && snap.data()) {
+      if (snap.data().GuestSequence) {
+        currentSequence = snap.data().GuestSequence;
+      } else if (snap.data().GuestCount) {
+        currentSequence = snap.data().GuestCount;
+      }
     }
 
-    const newCount = currentCount + 1;
+    const newSequence = currentSequence + 1;
     transaction.set(
         statsRef,
-        {GuestCount: newCount},
+        {GuestSequence: newSequence},
         {merge: true},
     );
 
-    return `Guest${newCount}`;
+    return `Guest${newSequence}`;
   });
 
   logger.info(`[allocateGuestUsername] Cấp phát: ${guestUsername}`);
@@ -143,22 +245,7 @@ exports.allocateGuestUsername = onCall(async (request) => {
  * 4. Cập nhật thời gian đăng nhập mới nhất (LastLogin) (Callable onCall)
  */
 exports.updateLastLogin = onCall(async (request) => {
-  const callerUid = request.auth ? request.auth.uid : null;
-  const targetUid = (request.data && request.data.userId) || callerUid;
-
-  if (!targetUid) {
-    throw new HttpsError(
-        "unauthenticated",
-        "Yêu cầu đăng nhập hoặc cung cấp userId hợp lệ.",
-    );
-  }
-
-  if (callerUid && targetUid !== callerUid) {
-    throw new HttpsError(
-        "permission-denied",
-        "Bạn không có quyền cập nhật LastLogin cho người dùng khác.",
-    );
-  }
+  const targetUid = requireCallerUid(request, "cập nhật LastLogin");
 
   const now = new Date().toISOString();
   const db = admin.firestore();
@@ -180,15 +267,7 @@ exports.updateLastLogin = onCall(async (request) => {
  * 5. Lấy thông tin UserProfile (Callable onCall)
  */
 exports.getUserProfile = onCall(async (request) => {
-  const callerUid = request.auth ? request.auth.uid : null;
-  const targetUid = (request.data && request.data.userId) || callerUid;
-
-  if (!targetUid) {
-    throw new HttpsError(
-        "invalid-argument",
-        "Thiếu thông tin userId.",
-    );
-  }
+  const targetUid = resolveTargetUid(request, "xem hồ sơ");
 
   const db = admin.firestore();
   const snap = await db.collection("Users").doc(targetUid).get();
@@ -270,12 +349,33 @@ exports.onUserRoleChanged = onDocumentWritten(
         return null;
       }
 
-      const roleAfter = dataAfter.Role || "player";
+      const roleAfter = String(dataAfter.Role || "player");
       const roleBefore = dataBefore ? dataBefore.Role : null;
 
       // Chỉ cập nhật khi trường Role có sự thay đổi
       if (roleAfter !== roleBefore) {
         const userId = event.params.userId;
+
+        // Chặn role lạ: khôi phục về role trước đó (hoặc "player")
+        if (!VALID_ROLES.includes(roleAfter)) {
+          const safeRole = (roleBefore && VALID_ROLES.includes(roleBefore)) ?
+            roleBefore : "player";
+          logger.warn(
+              `[onUserRoleChanged] UID: ${userId} - Role '${roleAfter}' ` +
+              `không hợp lệ, khôi phục '${safeRole}'.`,
+          );
+          try {
+            await admin.firestore().collection("Users").doc(userId)
+                .set({Role: safeRole}, {merge: true});
+          } catch (err) {
+            logger.error(
+                `[onUserRoleChanged] Lỗi khôi phục Role UID: ${userId} ` +
+                `- ${err.message}`,
+            );
+          }
+          return null;
+        }
+
         try {
           await admin.auth().setCustomUserClaims(userId, {role: roleAfter});
           logger.info(
@@ -292,3 +392,420 @@ exports.onUserRoleChanged = onDocumentWritten(
     },
 );
 
+/**
+ * Kiểm tra trạng thái bảo trì của server ngay tại Backend (không tin client).
+ * Người dùng chỉ được vào khi server mở, hoặc server bảo trì nhưng bật
+ * AllowTesterWhitelist và Role (lấy từ Firestore, không phải từ client)
+ * thuộc nhóm được phép.
+ * @param {object} shardDb Firestore shard của server
+ * @param {object} defaultDb Firestore default (Master)
+ * @param {string} uid UID người chơi
+ * @param {object} request Yêu cầu Callable
+ * @return {Promise<void>}
+ */
+async function assertServerAccessible(shardDb, defaultDb, uid, request) {
+  const isTrue = (v) => v === true || String(v).toLowerCase() === "true";
+
+  let cfg = null;
+  try {
+    const snap = await shardDb.collection("ServerConfig").doc("Config").get();
+    if (snap.exists) cfg = snap.data();
+  } catch (e) {
+    logger.warn(`[assertServerAccessible] Lỗi đọc ServerConfig: ${e.message}`);
+  }
+  if (!cfg) {
+    try {
+      const snap = await defaultDb.collection("ServerConfig")
+          .doc("Config").get();
+      if (snap.exists) cfg = snap.data();
+    } catch (e) {
+      // Không có cấu hình => coi như server đang mở
+    }
+  }
+
+  if (!cfg || !isTrue(cfg.Maintenance)) return;
+
+  let role = String(
+      (request.auth.token && request.auth.token.role) || "",
+  ).toLowerCase();
+  try {
+    const uSnap = await defaultDb.collection("Users").doc(uid).get();
+    if (uSnap.exists && uSnap.data().Role) {
+      role = String(uSnap.data().Role).toLowerCase();
+    }
+  } catch (e) {
+    // Giữ role từ token
+  }
+
+  const allowed = isTrue(cfg.AllowTesterWhitelist) &&
+    MAINTENANCE_BYPASS_ROLES.includes(role);
+  if (!allowed) {
+    throw new HttpsError(
+        "failed-precondition",
+        cfg.MaintenanceMessage || "Máy chủ đang bảo trì. Vui lòng quay lại sau.",
+    );
+  }
+}
+
+/**
+ * 8. Lấy toàn bộ 6 Document trong UserData của người chơi tại Server Shard.
+ * Nếu là TÂN THỦ: Server tự khởi tạo dữ liệu mặc định (Vàng, Gems, Hero)
+ * bằng Firebase Admin SDK trên Server để đảm bảo chống hack 100%.
+ */
+exports.getInitialUserData = onCall(async (request) => {
+  const targetUid = resolveTargetUid(request, "tải dữ liệu người chơi");
+
+  const {FieldValue} = require("firebase-admin/firestore");
+
+  const defaultDb = admin.firestore();
+  const {serverId, shardDb} = await resolveShard(
+      request.data && request.data.serverId,
+  );
+
+  // Kiểm tra bảo trì / whitelist tại Backend
+  await assertServerAccessible(shardDb, defaultDb, targetUid, request);
+
+  try {
+    const now = new Date().toISOString();
+
+    // 1. Ghi nhận LastServerId mới vào Database default (Master)
+    await defaultDb.collection("Users").doc(targetUid).set(
+        {
+          LastServerId: serverId,
+          LastLogin: now,
+        },
+        {merge: true},
+    );
+
+    const userDocRef = shardDb.collection("Users").doc(targetUid);
+    const userDataCol = userDocRef.collection("UserData");
+
+    // 2. Đọc 7 Document trong UserData (bao gồm GachaState)
+    const [
+      profileSnap,
+      walletSnap,
+      heroesSnap,
+      formationSnap,
+      inventorySnap,
+      progressSnap,
+      gachaStateSnap,
+    ] = await Promise.all([
+      userDataCol.doc("Profile").get(),
+      userDataCol.doc("Wallet").get(),
+      userDataCol.doc("Heroes").get(),
+      userDataCol.doc("Formation").get(),
+      userDataCol.doc("Inventory").get(),
+      userDataCol.doc("Progress").get(),
+      userDataCol.doc("GachaState").get(),
+    ]);
+
+    // 3. Nếu chưa có Profile => TÂN THỦ lần đầu vào Server Shard này
+    if (!profileSnap.exists) {
+      let inGameName = "Valkyrie";
+      try {
+        const uSnap = await defaultDb.collection("Users").doc(targetUid).get();
+        if (uSnap.exists) {
+          const uData = uSnap.data();
+          const emailPrefix = uData.Email ? uData.Email.split("@")[0] : "";
+          inGameName = uData.Username || emailPrefix || "Valkyrie";
+        }
+      } catch (err) {
+        // Fallback tên mặc định
+      }
+
+      // Khởi tạo bộ dữ liệu tân thủ chuẩn mực từ Server
+      const defaultProfile = {
+        InGameName: inGameName,
+        Level: 1,
+        Exp: 0,
+        AvatarId: "avatar_hitomi_01",
+        FrameId: "frame_default",
+        RenameCount: 0,
+        TotalCombatPower: 1200,
+      };
+
+      const defaultWallet = {
+        Gold: 50000,
+        Gems: 1200,
+        Energy: 120,
+        MaxEnergy: 120,
+        LastEnergyRecover: Math.floor(Date.now() / 1000),
+      };
+
+      const defaultHeroes = {
+        hero_hitomi: {
+          HeroId: "hero_hitomi",
+          Level: 1,
+          Star: 1,
+          Exp: 0,
+          SkillLvs: [1, 1, 1],
+          EquippedItemIds: [],
+        },
+      };
+
+      const defaultFormation = {
+        ActiveTeamIndex: 1,
+        Team1: [{HeroId: "hero_hitomi", SlotIndex: 4}],
+        Team2: [],
+        Team3: [],
+      };
+
+      const defaultInventory = {
+        item_01: 50, // Chip cải tiến sơ cấp (+200 XP)
+        item_02: 20, // Chip cải tiến trung cấp (+2,000 XP)
+        item_03: 5, // Chip cải tiến cao cấp (+20,000 XP)
+        item_04: 10, // Lỗi cộng hưởng sơ cấp (Triệu hồi sơ cấp)
+        item_05: 5, // Lỗi cộng hưởng cao cấp (Triệu hồi giới hạn)
+      };
+
+      const defaultProgress = {
+        MaxStage: "1-1",
+        StarsWon: {},
+      };
+
+      // Ghi nguyên tử (Atomic Batch Write) trên Server bằng Admin SDK
+      const batch = shardDb.batch();
+      batch.set(userDataCol.doc("Profile"), defaultProfile);
+      batch.set(userDataCol.doc("Wallet"), defaultWallet);
+      batch.set(userDataCol.doc("Heroes"), defaultHeroes);
+      batch.set(userDataCol.doc("Formation"), defaultFormation);
+      batch.set(userDataCol.doc("Inventory"), defaultInventory);
+      batch.set(userDataCol.doc("Progress"), defaultProgress);
+
+      await batch.commit();
+
+      // Cập nhật ServerCharacters ở database (default) để hiển thị tóm tắt
+      await defaultDb.collection("Users").doc(targetUid).set(
+          {
+            ServerCharacters: {
+              [serverId]: {
+                Name: defaultProfile.InGameName,
+                Level: 1,
+                AvatarId: defaultProfile.AvatarId,
+              },
+            },
+          },
+          {merge: true},
+      );
+
+      logger.info(
+          `[getInitialUserData] Khởi tạo tân thủ: ${targetUid} (${serverId})`,
+      );
+
+      return {
+        success: true,
+        isNewPlayer: true,
+        profile: defaultProfile,
+        wallet: defaultWallet,
+        heroes: defaultHeroes,
+        formation: defaultFormation,
+        inventory: defaultInventory,
+        progress: defaultProgress,
+        gachaState: {
+          PityByGroup: {},
+          TotalRollsByBanner: {},
+          LastUpdated: "",
+        },
+      };
+    }
+
+    // 4. Nếu người chơi đã có dữ liệu => Trả về toàn bộ dữ liệu 6 Document
+    logger.info(
+        `[getInitialUserData] Tải dữ liệu: ${targetUid} (${serverId})`,
+    );
+
+    const inventoryData = inventorySnap.data() || {};
+
+    // Tự động chuyển đổi các mã ID vật phẩm cũ (legacy) sang ID mới nếu có
+    const legacyKeys = ["ticket_gacha_standard", "item_exp_book_small", "ticket_gacha_limited"];
+    const hasLegacy = legacyKeys.some((k) => inventoryData[k] !== undefined);
+
+    if (hasLegacy) {
+      const invUpdates = {};
+      if (inventoryData.ticket_gacha_standard !== undefined) {
+        const qty = Number(inventoryData.ticket_gacha_standard) || 0;
+        invUpdates.item_04 = (Number(inventoryData.item_04) || 0) + qty;
+        invUpdates.ticket_gacha_standard = FieldValue.delete();
+        inventoryData.item_04 = invUpdates.item_04;
+        delete inventoryData.ticket_gacha_standard;
+      }
+      if (inventoryData.ticket_gacha_limited !== undefined) {
+        const qty = Number(inventoryData.ticket_gacha_limited) || 0;
+        invUpdates.item_05 = (Number(inventoryData.item_05) || 0) + qty;
+        invUpdates.ticket_gacha_limited = FieldValue.delete();
+        inventoryData.item_05 = invUpdates.item_05;
+        delete inventoryData.ticket_gacha_limited;
+      }
+      if (inventoryData.item_exp_book_small !== undefined) {
+        const qty = Number(inventoryData.item_exp_book_small) || 0;
+        invUpdates.item_01 = (Number(inventoryData.item_01) || 0) + qty;
+        invUpdates.item_exp_book_small = FieldValue.delete();
+        inventoryData.item_01 = invUpdates.item_01;
+        delete inventoryData.item_exp_book_small;
+      }
+      if (inventoryData.item_02 === undefined) {
+        invUpdates.item_02 = 20;
+        inventoryData.item_02 = 20;
+      }
+      if (inventoryData.item_03 === undefined) {
+        invUpdates.item_03 = 5;
+        inventoryData.item_03 = 5;
+      }
+
+      try {
+        await userDataCol.doc("Inventory").set(invUpdates, {merge: true});
+        logger.info(
+            `[getInitialUserData] Đã tự động chuyển đổi vật phẩm cũ cho UID ${targetUid}`,
+            invUpdates,
+        );
+      } catch (migErr) {
+        logger.warn(`[getInitialUserData] Lỗi chuyển đổi vật phẩm cũ: ${migErr.message}`);
+      }
+    }
+
+    const rawGacha = (gachaStateSnap.exists && gachaStateSnap.data()) || {};
+    let gachaLastUpdated = "";
+    if (typeof rawGacha.LastUpdated === "string") {
+      gachaLastUpdated = rawGacha.LastUpdated;
+    } else if (
+      rawGacha.LastUpdated &&
+      typeof rawGacha.LastUpdated.toDate === "function"
+    ) {
+      gachaLastUpdated = rawGacha.LastUpdated.toDate().toISOString();
+    }
+
+    return {
+      success: true,
+      isNewPlayer: false,
+      profile: profileSnap.data() || {},
+      wallet: walletSnap.data() || {},
+      heroes: heroesSnap.data() || {},
+      formation: formationSnap.data() || {},
+      inventory: inventoryData,
+      progress: progressSnap.data() || {},
+      gachaState: {
+        PityByGroup: rawGacha.PityByGroup || {},
+        TotalRollsByBanner: rawGacha.TotalRollsByBanner || {},
+        LastUpdated: gachaLastUpdated,
+      },
+    };
+  } catch (error) {
+    logger.error(`[getInitialUserData] Lỗi: ${error.message}`);
+    const msg = error.message || "Lỗi xử lý nạp dữ liệu tại máy chủ.";
+    throw new HttpsError("internal", msg);
+  }
+});
+
+/**
+ * 9. Lưu đội hình chiến đấu (Formation) và cập nhật Lực Chiến Tổng (Callable)
+ * Ghi dữ liệu vào Users/{userId}/UserData/Formation & Profile trên Server Shard
+ */
+exports.saveUserFormation = onCall(async (request) => {
+  const targetUid = resolveTargetUid(request, "lưu đội hình");
+
+  const data = request.data || {};
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+  const activeTeamIndex = Number(data.ActiveTeamIndex) || 1;
+
+  const sanitizeTeam = (arr) => {
+    if (!Array.isArray(arr)) return [];
+    const seenHeroes = new Set();
+    const seenSlots = new Set();
+    const result = [];
+
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (!item) continue;
+      const heroId = String(item.HeroId || item.heroId || "").trim();
+      const slotIndex = Number(
+        item.SlotIndex !== undefined ? item.SlotIndex : item.slotIndex,
+      );
+
+      if (!heroId || Number.isNaN(slotIndex)) continue;
+      if (slotIndex < 0 || slotIndex > 8) continue;
+      if (seenHeroes.has(heroId.toLowerCase())) continue;
+      if (seenSlots.has(slotIndex)) continue;
+
+      seenHeroes.add(heroId.toLowerCase());
+      seenSlots.add(slotIndex);
+      result.push({
+        HeroId: heroId,
+        SlotIndex: slotIndex,
+      });
+
+      if (result.length >= MAX_TEAM_SIZE) break;
+    }
+    return result;
+  };
+
+  const formationDoc = {
+    ActiveTeamIndex: Math.min(Math.max(activeTeamIndex, 1), 3),
+    Team1: sanitizeTeam(data.Team1),
+    Team2: sanitizeTeam(data.Team2),
+    Team3: sanitizeTeam(data.Team3),
+  };
+
+  const activeTeamKey = `Team${formationDoc.ActiveTeamIndex}`;
+  if (!formationDoc[activeTeamKey] || formationDoc[activeTeamKey].length < 1) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Đội hình xuất trận phải có ít nhất 1 nhân vật.",
+    );
+  }
+
+  try {
+    const userDataCol = shardDb
+        .collection("Users")
+        .doc(targetUid)
+        .collection("UserData");
+
+    // Xác minh quyền sở hữu: mọi tướng trong 3 đội phải có trong UserData/Heroes
+    const heroesSnap = await userDataCol.doc("Heroes").get();
+    const heroesData = (heroesSnap.exists && heroesSnap.data()) || {};
+
+    const allTeams = [
+      ...formationDoc.Team1,
+      ...formationDoc.Team2,
+      ...formationDoc.Team3,
+    ];
+    for (const slot of allTeams) {
+      if (!heroesData[slot.HeroId]) {
+        throw new HttpsError(
+            "permission-denied",
+            `Người chơi chưa sở hữu tướng ${slot.HeroId}.`,
+        );
+      }
+    }
+
+    // Lực chiến do SERVER tính từ Heroes + HeroConfigs (bỏ qua giá trị client)
+    const activeHeroIds = formationDoc[activeTeamKey].map((s) => s.HeroId);
+    const totalCombatPower =
+      await computeTeamCombatPower(activeHeroIds, heroesData);
+
+    const batch = shardDb.batch();
+    batch.set(userDataCol.doc("Formation"), formationDoc);
+    batch.set(
+        userDataCol.doc("Profile"),
+        {TotalCombatPower: totalCombatPower},
+        {merge: true},
+    );
+    await batch.commit();
+
+    logger.info(
+        `[saveUserFormation] UID: ${targetUid} (${serverId}) - ` +
+        `${activeTeamKey}: ${activeHeroIds.length} tướng, ` +
+        `CP(server): ${totalCombatPower}`,
+    );
+
+    return {
+      success: true,
+      formation: formationDoc,
+      totalCombatPower: totalCombatPower,
+    };
+  } catch (error) {
+    logger.error(`[saveUserFormation] Lỗi: ${error.message}`);
+    if (error instanceof HttpsError) throw error;
+    const msg = error.message || "Lỗi lưu đội hình tại máy chủ.";
+    throw new HttpsError("internal", msg);
+  }
+});

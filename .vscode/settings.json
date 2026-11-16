@@ -75,5 +75,7 @@
         "list.errorForeground": "#FF3B30",
         "list.warningForeground": "#FF9500"
     },
-    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx"
+    "dotnet.defaultSolution": "ValkyriaOfVerya.slnx",
+    "files.autoSave": "off",
+    "chat.editing.alwaysSaveWithGeneratedChanges": false
 }

@@ -253,6 +253,7 @@ public class PanelTotalDameUI : MonoBehaviour
     public static void ShowTotalDamage(int totalDamage)
     {
         if (totalDamage <= 0) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
 
         EnsureInstanceAvailable();
 

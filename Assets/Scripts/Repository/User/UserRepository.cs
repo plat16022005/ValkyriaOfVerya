@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using Firebase.Firestore;
 using Firebase.Extensions;
@@ -16,6 +17,15 @@ public class UserRepository : IUserRepository
     // ── Singleton Instance ───────────────────────────────────────────────────
     public static UserRepository Instance { get; } = new UserRepository();
 
+    /// <summary>Hồ sơ người dùng hiện tại trong phiên đăng nhập</summary>
+    public UserProfile CurrentProfile { get; private set; }
+
+    /// <summary>Xóa cache hồ sơ người dùng khi đăng xuất</summary>
+    public void ClearCurrentProfile()
+    {
+        CurrentProfile = null;
+    }
+
     // ── DTO Requests cho Firebase Callable Functions ─────────────────────────
     [Serializable]
     private class SaveUserRequestData
@@ -23,6 +33,7 @@ public class UserRepository : IUserRepository
         public string userId;
         public string username;
         public string email;
+        public string provider;
     }
 
     [Serializable]
@@ -54,7 +65,7 @@ public class UserRepository : IUserRepository
     /// <summary>
     /// Lưu thông tin UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
-    public void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null)
+    public void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null, string provider = "Email")
     {
         if (string.IsNullOrEmpty(userId))
         {
@@ -66,7 +77,8 @@ public class UserRepository : IUserRepository
         {
             userId = userId,
             username = username ?? "",
-            email = email ?? ""
+            email = email ?? "",
+            provider = string.IsNullOrEmpty(provider) ? "Email" : provider
         };
 
         string jsonPayload = JsonUtility.ToJson(data);
@@ -74,7 +86,7 @@ public class UserRepository : IUserRepository
         FirebaseFunctionsCaller.CallFunction("saveUserProfile", jsonPayload,
             responseJson =>
             {
-                Debug.Log($"[UserRepository] Lưu UserProfile qua Cloud Function thành công: {userId} ({username})");
+                Debug.Log($"[UserRepository] Lưu UserProfile qua Cloud Function thành công: {userId} ({username}) [Provider: {data.provider}]");
                 onSuccess?.Invoke();
             },
             error =>
@@ -95,11 +107,26 @@ public class UserRepository : IUserRepository
             return;
         }
 
-        SaveUserProfile(profile.UserId, profile.Username, profile.Email, onSuccess, onFailure);
+        SaveUserProfile(profile.UserId, profile.Username, profile.Email, onSuccess, onFailure, profile.Provider);
     }
 
     /// <summary>
-    /// Tăng bộ đếm kiểm kê tài khoản thông qua Firebase Cloud Function 'incrementAccountCount'.
+    /// [Zero-Trust] Chuyển hướng sang Cloud Function 'incrementAccountCount' thay vì ghi trực tiếp từ Client.
+    /// </summary>
+    public void UpdateAccountStatsCounter(string method)
+    {
+        if (string.IsNullOrEmpty(method)) return;
+
+        string cleanMethod = "EmailCount";
+        if (method.IndexOf("google", StringComparison.OrdinalIgnoreCase) >= 0) cleanMethod = "GoogleCount";
+        else if (method.IndexOf("guest", StringComparison.OrdinalIgnoreCase) >= 0) cleanMethod = "GuestCount";
+
+        IncrementAccountCount(cleanMethod);
+    }
+
+    /// <summary>
+    /// Tăng bộ đếm kiểm kê tài khoản thông qua Firebase Cloud Function 'incrementAccountCount' (Admin SDK).
+    /// Server tự suy ra loại tài khoản từ Auth Token và đảm bảo mỗi UID chỉ tính 1 lần.
     /// </summary>
     /// <param name="accountType">Tên field: "GuestCount" | "EmailCount" | "GoogleCount"</param>
     public void IncrementAccountCount(string accountType)
@@ -116,11 +143,11 @@ public class UserRepository : IUserRepository
         FirebaseFunctionsCaller.CallFunction("incrementAccountCount", jsonPayload,
             responseJson =>
             {
-                Debug.Log($"[UserRepository] AccountStats.{accountType} +1 qua Cloud Function");
+                Debug.Log($"[UserRepository] AccountStats.{accountType} đã đồng bộ qua Cloud Function");
             },
             error =>
             {
-                Debug.LogWarning($"[UserRepository] IncrementAccountCount('{accountType}') qua Function thất bại: {error}");
+                Debug.LogWarning($"[UserRepository] incrementAccountCount thất bại: {error}");
             });
     }
 
@@ -226,17 +253,190 @@ public class UserRepository : IUserRepository
                     return;
                 }
 
+                var data = snap.ToDictionary();
+                object GetVal(string key)
+                {
+                    if (data == null) return null;
+                    if (data.TryGetValue(key, out var v)) return v;
+                    foreach (var kvp in data)
+                    {
+                        if (kvp.Key.Equals(key, StringComparison.OrdinalIgnoreCase))
+                            return kvp.Value;
+                    }
+                    return null;
+                }
+
+                string GetString(string key, string fallback = "")
+                {
+                    var val = GetVal(key);
+                    return val != null ? val.ToString() : fallback;
+                }
+
+                bool GetBool(string key, bool fallback = false)
+                {
+                    var val = GetVal(key);
+                    if (val == null) return fallback;
+                    if (val is bool b) return b;
+                    string str = val.ToString().Trim();
+                    if (bool.TryParse(str, out bool pb)) return pb;
+                    if (str == "1") return true;
+                    if (str.Equals("banned", StringComparison.OrdinalIgnoreCase)) return true;
+                    return fallback;
+                }
+
                 UserProfile profile = new UserProfile
                 {
-                    UserId    = snap.TryGetValue("UserId",    out string uid)   ? uid   : userId,
-                    Username  = snap.TryGetValue("Username",  out string uname) ? uname : "",
-                    Email     = snap.TryGetValue("Email",     out string email) ? email : "",
-                    Role      = snap.TryGetValue("Role",      out string role)  ? role  : "player",
-                    CreatedAt = snap.TryGetValue("CreatedAt", out string cat)   ? cat   : "",
-                    LastLogin = snap.TryGetValue("LastLogin", out string llg)   ? llg   : ""
+                    UserId    = GetString("UserId", userId),
+                    Username  = GetString("Username", ""),
+                    Email     = GetString("Email", ""),
+                    Role      = GetString("Role", "player"),
+                    Status    = GetString("Status", "active"),
+                    IsBanned  = GetBool("IsBanned", false),
+                    Provider  = GetString("Provider", "Email"),
+                    CreatedAt = GetString("CreatedAt", ""),
+                    LastLogin = GetString("LastLogin", ""),
+                    LastServerId = GetString("LastServerId", "")
                 };
 
+                // Chuẩn hóa trạng thái nếu Status là banned (không phân biệt hoa/thường: Banned, banned, BANNED...)
+                if (!string.IsNullOrEmpty(profile.Status) && profile.Status.Equals("banned", StringComparison.OrdinalIgnoreCase))
+                {
+                    profile.IsBanned = true;
+                }
+
+                // Đọc BanDetails nếu tài khoản bị khóa (chấp nhận cả BanDetails lẫn banDetails, và mọi kiểu IDictionary)
+                object banObj = GetVal("BanDetails");
+                if (banObj is System.Collections.IDictionary banDict && banDict != null)
+                {
+                    string GetBanStr(string k)
+                    {
+                        foreach (var keyObj in banDict.Keys)
+                        {
+                            if (keyObj != null && keyObj.ToString().Equals(k, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var valObj = banDict[keyObj];
+                                return valObj != null ? valObj.ToString() : "";
+                            }
+                        }
+                        return "";
+                    }
+
+                    List<string> GetBanStringList(string k)
+                    {
+                        var list = new List<string>();
+                        foreach (var keyObj in banDict.Keys)
+                        {
+                            if (keyObj != null && keyObj.ToString().Equals(k, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var valObj = banDict[keyObj];
+                                if (valObj is System.Collections.IEnumerable enumerable && !(valObj is string))
+                                {
+                                    foreach (var item in enumerable)
+                                    {
+                                        if (item != null)
+                                        {
+                                            list.Add(item.ToString());
+                                        }
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                        return list;
+                    }
+
+                    List<BanTermDetail> GetBanTermsList(string k)
+                    {
+                        var list = new List<BanTermDetail>();
+                        foreach (var keyObj in banDict.Keys)
+                        {
+                            if (keyObj != null && keyObj.ToString().Equals(k, StringComparison.OrdinalIgnoreCase))
+                            {
+                                var valObj = banDict[keyObj];
+                                if (valObj is System.Collections.IEnumerable enumerable && !(valObj is string))
+                                {
+                                    foreach (var item in enumerable)
+                                    {
+                                        if (item is System.Collections.IDictionary itemDict)
+                                        {
+                                            string id = "";
+                                            string title = "";
+                                            string content = "";
+                                            foreach (var subKey in itemDict.Keys)
+                                            {
+                                                if (subKey == null) continue;
+                                                string sk = subKey.ToString();
+                                                string sv = itemDict[subKey]?.ToString() ?? "";
+                                                if (sk.Equals("id", StringComparison.OrdinalIgnoreCase)) id = sv;
+                                                else if (sk.Equals("title", StringComparison.OrdinalIgnoreCase)) title = sv;
+                                                else if (sk.Equals("content", StringComparison.OrdinalIgnoreCase)) content = sv;
+                                            }
+                                            list.Add(new BanTermDetail(id, title, content));
+                                        }
+                                    }
+                                }
+                                break;
+                            }
+                        }
+                        return list;
+                    }
+
+                    profile.BanDetails = new BanDetailsData
+                    {
+                        termId      = GetBanStr("termId"),
+                        termTitle   = GetBanStr("termTitle"),
+                        termContent = GetBanStr("termContent"),
+                        termIds     = GetBanStringList("termIds"),
+                        termTitles  = GetBanStringList("termTitles"),
+                        terms       = GetBanTermsList("terms"),
+                        note        = GetBanStr("note"),
+                        bannedAt    = GetBanStr("bannedAt"),
+                        bannedBy    = GetBanStr("bannedBy"),
+                        username    = GetBanStr("username"),
+                        email       = GetBanStr("email"),
+                    };
+                }
+
+                CurrentProfile = profile;
                 onSuccess?.Invoke(profile);
             });
+    }
+
+    /// <summary>
+    /// Cập nhật Server người chơi đã chọn gần nhất (LastServerId) vào Firestore.
+    /// </summary>
+    public void UpdateLastServer(string userId, string serverId, Action onSuccess = null, Action<string> onFailure = null)
+    {
+        if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(serverId)) return;
+
+        try
+        {
+            FirebaseFirestore.DefaultInstance
+                .Collection(COLLECTION_USERS)
+                .Document(userId)
+                .SetAsync(new System.Collections.Generic.Dictionary<string, object>
+                {
+                    { "LastServerId", serverId }
+                }, SetOptions.MergeAll)
+                .ContinueWithOnMainThread(task =>
+                {
+                    if (task.IsFaulted || task.IsCanceled)
+                    {
+                        string err = task.Exception?.Flatten().InnerException?.Message ?? "Lỗi cập nhật LastServerId.";
+                        Debug.LogWarning($"[UserRepository] UpdateLastServer thất bại: {err}");
+                        onFailure?.Invoke(err);
+                    }
+                    else
+                    {
+                        Debug.Log($"[UserRepository] Cập nhật LastServerId = {serverId} cho UID: {userId} thành công.");
+                        onSuccess?.Invoke();
+                    }
+                });
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[UserRepository] Lỗi ngoại lệ UpdateLastServer: {ex.Message}");
+            onFailure?.Invoke(ex.Message);
+        }
     }
 }

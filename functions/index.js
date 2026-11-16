@@ -22,6 +22,8 @@ const gacha = require("./modules/gacha/gachaController");
 const battle = require("./modules/battle/battleController");
 const user = require("./modules/user/userController");
 const system = require("./modules/system/systemController");
+const server = require("./modules/server/serverController");
+const item = require("./modules/item/itemController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -38,6 +40,8 @@ exports.testCallableGameFunction = demo.testCallableGameFunction;
 
 // [Tính năng Game: Quay tướng Gacha]
 exports.rollHeroGacha = gacha.rollHeroGacha;
+exports.getGachaHistory = gacha.getGachaHistory;
+exports.getGachaState = gacha.getGachaState;
 
 // [Tính năng Game: Nhận thưởng trận chiến 3x3]
 exports.claimBattleReward = battle.claimBattleReward;
@@ -50,3 +54,17 @@ exports.updateLastLogin = user.updateLastLogin;
 exports.getUserProfile = user.getUserProfile;
 exports.setUserRole = user.setUserRole;
 exports.onUserRoleChanged = user.onUserRoleChanged;
+exports.getInitialUserData = user.getInitialUserData;
+exports.saveUserFormation = user.saveUserFormation;
+
+// [Quản Lý Máy Chủ Gameplay (Multi-Database Shards) & Security Rules]
+exports.createNewServer = server.createNewServer;
+exports.applyRulesToServer = server.applyRulesToServer;
+
+// [Tính năng Vật Phẩm & Trang Bị: Item & Inventory Operations]
+exports.useItem = item.useItem;
+exports.useHeroExpBatch = item.useHeroExpBatch;
+exports.equipHeroItem = item.equipHeroItem;
+exports.unequipHeroItem = item.unequipHeroItem;
+exports.addInventoryItems = item.addInventoryItems;
+

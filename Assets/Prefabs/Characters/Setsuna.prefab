@@ -1150,7 +1150,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 5870213d66521f04b8c784be08c7fcd8, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::DraggableHero
-  heroStats: {fileID: 0}
+  heroStats: {fileID: 11400000, guid: 95a6b7cf17ec8084c8ccb87fe588d622, type: 2}
   liftHeight: 0.4
   followSpeed: 20
   snapDuration: 0.18

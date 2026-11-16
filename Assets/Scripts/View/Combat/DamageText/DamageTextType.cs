@@ -18,6 +18,12 @@ public enum DamageTextType
     /// <summary>Né đòn / Đánh hụt (Màu xám sáng, chữ MISS).</summary>
     Miss,
 
+    /// <summary>Đỡ đòn / Chặn sát thương (Màu xanh cyan / vàng cam, chữ PARRY! và số sát thương giảm).</summary>
+    Parry,
+
+    /// <summary>Đòn đánh phản kích / Phản đòn (Màu cam lửa, chữ COUNTER!).</summary>
+    Counter,
+
     /// <summary>Lượt bổ sung / Hiệp phụ (Màu vàng kim rực rỡ, chữ nổi bật).</summary>
     ExtraTurn
 }

@@ -17,6 +17,16 @@ public class HeroRuntimeStats
     public float CritRate { get; set; }
     public float CritDamage { get; set; }
 
+    // ── Đỡ Đòn & Tránh Né ─────────────────────────────────────────────────────
+    /// <summary>Tỷ lệ tránh né đòn (0 - 100%). Khi né thành công, hoàn toàn miễn 100% sát thương.</summary>
+    public float DodgeRate { get; set; } = 5f;
+
+    /// <summary>Tỷ lệ đỡ đòn (0 - 100%). Khi đỡ đòn thành công, giảm 50% sát thương nhận vào và phản kích 50% đòn thường.</summary>
+    public float ParryRate { get; set; } = 5f;
+
+    /// <summary>Hệ số sát thương phản kích sau khi đỡ đòn thành công (mặc định 0.5f = 50% đòn đánh thường).</summary>
+    public float CounterDamageMultiplier { get; set; } = 0.5f;
+
     // ── Nộ Khí ────────────────────────────────────────────────────────────────
     public float CurrentRage { get; set; }
     public float MaxRage { get; set; } = 100f;
@@ -29,7 +39,7 @@ public class HeroRuntimeStats
 
     public HeroRuntimeStats() { }
 
-    public HeroRuntimeStats(float maxHp, float atk, float def, float speed, float critRate, float critDamage, float maxRage = 100f)
+    public HeroRuntimeStats(float maxHp, float atk, float def, float speed, float critRate, float critDamage, float maxRage = 100f, float dodgeRate = 5f, float parryRate = 5f)
     {
         MaxHp = Mathf.Max(1f, maxHp);
         CurrentHp = MaxHp;
@@ -41,6 +51,9 @@ public class HeroRuntimeStats
         CritDamage = Mathf.Max(100f, critDamage);
         MaxRage = Mathf.Max(1f, maxRage);
         CurrentRage = 0f;
+        DodgeRate = Mathf.Clamp(dodgeRate, 0f, 100f);
+        ParryRate = Mathf.Clamp(parryRate, 0f, 100f);
+        CounterDamageMultiplier = 0.5f;
     }
 
     /// <summary>

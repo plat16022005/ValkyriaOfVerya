@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// [Controller] Quản lý Lưới Thiết Lập Đội Hình 3x3 và điều phối toàn bộ các Tướng tham gia kéo thả.
@@ -20,17 +21,37 @@ public class FormationGridController : MonoBehaviour
     [Tooltip("Khoảng cách tối đa để nhân vật nhận diện và hít vào ô")]
     [SerializeField] private float snapDistance = 3.0f;
 
+    [Header("── Danh Sách Ánh Xạ Tướng (Hero Mappings) ─────")]
+    [Tooltip("Danh sách ánh xạ giữa Hero ID, ScriptableObject chỉ số và Prefab nhân vật 3D")]
+    [SerializeField] private List<HeroPrefabMapping> heroMappings = new List<HeroPrefabMapping>();
+
     [Header("── Cấu Hình Tướng Có Sẵn Trong Dự Án ───────")]
     [Tooltip("Các asset HeroStats có thể xuất hiện trong game để tra cứu")]
     [SerializeField] private List<HeroStats> availableHeroes = new List<HeroStats>();
 
+    public static FormationGridController Instance { get; private set; }
     public FormationGrid FormationGrid { get; private set; }
+    public List<HeroPrefabMapping> HeroMappings => heroMappings;
+    public int MaxHeroes => FormationGrid != null ? FormationGrid.MaxHeroes : 5;
+    public int GetOccupiedCount() => FormationGrid != null ? FormationGrid.OccupiedCount : slotOccupantMap.Count;
+
+    public event System.Action OnFormationChanged;
 
     private FormationSlotView currentlyHoveredSlot;
     private readonly Dictionary<FormationSlotView, DraggableHero> slotOccupantMap = new Dictionary<FormationSlotView, DraggableHero>();
+    private readonly Dictionary<int, string> savedSlotSnapshot = new Dictionary<int, string>();
+    private bool isLoadingFormation = false;
+    private bool hasStarted = false;
+
+    public void NotifyFormationChanged()
+    {
+        OnFormationChanged?.Invoke();
+    }
 
     private void Awake()
     {
+        Instance = this;
+
         // 1. Tự động thu thập các ô SlotView nếu chưa gán Inspector
         if (slotViews == null || slotViews.Count == 0)
         {
@@ -41,14 +62,134 @@ public class FormationGridController : MonoBehaviour
             }
         }
 
-        // 2. Khởi tạo Model Lưới 3x3
+        // 2. Đăng ký các ScriptableObject local vào SystemConfigManager để tính lực chiến chuẩn
+        if (availableHeroes != null && availableHeroes.Count > 0)
+        {
+            SystemConfigManager.Instance.RegisterLocalTemplates(availableHeroes);
+        }
+
+        if (heroMappings != null)
+        {
+            foreach (var m in heroMappings)
+            {
+                if (m != null && m.heroStats != null)
+                {
+                    SystemConfigManager.Instance.RegisterLocalTemplate(m.heroStats);
+                }
+            }
+        }
+
+        // 3. Khởi tạo Model Lưới 3x3
         FormationGrid = new FormationGrid(3, 3, maxHeroes: 5);
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this)
+        {
+            Instance = null;
+        }
+    }
+
+    private void OnEnable()
+    {
+        Instance = this;
+
+        // Khi SetupGrid được mở lại từ trạng thái ẩn trong RAM (từ lần thứ 2 trở đi),
+        // tự động đồng bộ lại đội hình và chỉ số mới nhất từ PlayerDataManager.
+        if (hasStarted && PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
+        {
+            LoadSavedFormation();
+            CleanupStrayBenchHeroes();
+            NotifyFormationChanged();
+        }
     }
 
     private void Start()
     {
-        // 3. Tự động nạp đội hình đã lưu (nếu có)
+        hasStarted = true;
+        EnsureFormationInfoHUD();
+
+        // Hỗ trợ trường hợp chạy trực tiếp Scene SetupGrid trong Editor chưa qua LoadingScene
+        if (PlayerDataManager.Instance == null || !PlayerDataManager.Instance.IsDataLoaded)
+        {
+            Debug.Log("[FormationGridController] Chưa có dữ liệu Firebase trong RAM, đang tự động nạp từ Server...");
+            PlayerLoadingFlowService.Instance.StartLoadingFlow(
+                onProgress: null,
+                onSuccess: () =>
+                {
+                    LoadSavedFormation();
+                    CleanupStrayBenchHeroes();
+                    NotifyFormationChanged();
+                },
+                onFailure: err =>
+                {
+                    Debug.LogWarning($"[FormationGridController] Không thể nạp từ Server ({err}), dùng dữ liệu hiện có.");
+                    LoadSavedFormation();
+                    CleanupStrayBenchHeroes();
+                    NotifyFormationChanged();
+                }
+            );
+            return;
+        }
+
+        // 4. Tự động nạp đội hình từ Singleton PlayerDataManager (Firebase)
         LoadSavedFormation();
+
+        // 5. Dọn dẹp bất kỳ tướng chờ nào còn sót lại trên scene mà chưa vào ô
+        CleanupStrayBenchHeroes();
+
+        NotifyFormationChanged();
+    }
+
+    private void EnsureFormationInfoHUD()
+    {
+        var sceneRoots = gameObject.scene.GetRootGameObjects();
+        for (int i = 0; i < sceneRoots.Length; i++)
+        {
+            if (sceneRoots[i].GetComponentInChildren<FormationInfoHUDController>(true) != null)
+                return;
+        }
+
+        GameObject panelObj = null;
+        for (int i = 0; i < sceneRoots.Length; i++)
+        {
+            var transforms = sceneRoots[i].GetComponentsInChildren<Transform>(true);
+            for (int t = 0; t < transforms.Length; t++)
+            {
+                if (transforms[t] != null && transforms[t].name == "PanelHeroInfoHUD")
+                {
+                    panelObj = transforms[t].gameObject;
+                    break;
+                }
+            }
+            if (panelObj != null) break;
+        }
+
+        if (panelObj != null)
+        {
+            panelObj.AddComponent<FormationInfoHUDController>();
+        }
+        else
+        {
+            gameObject.AddComponent<FormationInfoHUDController>();
+        }
+    }
+
+    /// <summary>
+    /// Tra cứu dữ liệu cấp độ và bậc sao thực tế của Tướng từ PlayerDataManager (Firebase).
+    /// </summary>
+    private UserHeroData ResolveUserHeroData(string heroId)
+    {
+        if (string.IsNullOrEmpty(heroId)) return null;
+
+        if (PlayerDataManager.Instance != null)
+        {
+            var hero = PlayerDataManager.Instance.GetHero(heroId);
+            if (hero != null) return hero;
+        }
+
+        return new UserHeroData(heroId, level: 1, star: 1);
     }
 
     // ── KÉO THẢ TỪ DRAGGABLE HERO ────────────────────────────────────────────
@@ -151,26 +292,28 @@ public class FormationGridController : MonoBehaviour
     }
 
     /// <summary>
-    /// Gỡ Tướng ra khỏi đội hình và trả về vị trí hàng chờ khi ném ra ngoài Lưới.
+    /// Gỡ Tướng ra khỏi đội hình và xóa bỏ mô hình 3D khỏi Scene khi ném ra ngoài Lưới.
     /// </summary>
     public void RemoveHeroFromFormation(DraggableHero hero)
     {
+        if (hero == null) return;
+
         FormationSlotView oldSlot = hero.CurrentSlot;
         if (oldSlot != null)
         {
             slotOccupantMap.Remove(oldSlot);
             oldSlot.SetOccupied(false);
-            FormationGrid.RemoveAt(oldSlot.Row, oldSlot.Column);
+            FormationGrid?.RemoveAt(oldSlot.Row, oldSlot.Column);
             hero.CurrentSlot = null;
 
             Debug.Log($"🗑️ [Formation] Đã gỡ {hero.HeroId} khỏi đội hình (thả ra ngoài ô {oldSlot.Position}).");
-
-            // Tự động lưu lại đội hình đã cập nhật
-            SaveCurrentFormation();
         }
 
-        // Trả nhân vật về vị trí hàng chờ ban đầu
-        hero.MoveToPosition(hero.DefaultBenchPosition);
+        // Tự động xóa đối tượng GameObject thay vì đưa về vị trí cũ (do chuyển qua cơ chế UI)
+        Debug.Log($"🗑️ [Formation] Xóa tướng {hero.HeroId} khỏi Scene.");
+        Destroy(hero.gameObject);
+
+        NotifyFormationChanged();
     }
 
     /// <summary>
@@ -196,8 +339,9 @@ public class FormationGridController : MonoBehaviour
         bool isFull = (FormationGrid != null && FormationGrid.IsFull) || slotOccupantMap.Count >= (FormationGrid != null ? FormationGrid.MaxHeroes : 5);
         if (oldSlot == null && existingHero == null && (targetSlot.IsBlocked || isFull))
         {
-            Debug.LogWarning($"⛔ [Formation] Đội hình đã đạt giới hạn tối đa ({FormationGrid?.MaxHeroes ?? 5} tướng). Không thể thêm {hero.HeroId} vào ô {targetSlot.Position}! Tướng tự động trả về hàng chờ.");
-            hero.ReturnToPreviousPosition(true);
+            Debug.LogWarning($"⛔ [Formation] Đội hình đã đạt giới hạn tối đa ({FormationGrid?.MaxHeroes ?? 5} tướng). Không thể thêm {hero.HeroId} vào ô {targetSlot.Position}! Tướng tự động xóa.");
+            Destroy(hero.gameObject);
+            NotifyFormationChanged();
             return;
         }
 
@@ -221,12 +365,13 @@ public class FormationGridController : MonoBehaviour
             }
             else
             {
-                // Hero 1 kéo từ ngoài vào ô đã có người -> Đẩy Hero cũ ra ngoài về hàng chờ
+                // Hero 1 kéo từ UI vào ô đã có người -> Thay thế: Xóa tướng cũ trên ô
                 bool assignSuccess = false;
                 if (FormationGrid != null)
                 {
+                    UserHeroData userData = ResolveUserHeroData(hero.HeroId);
                     assignSuccess = hero.HeroStats != null
-                        ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column)
+                        ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column, userData)
                         : FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
                 }
                 else
@@ -238,17 +383,18 @@ public class FormationGridController : MonoBehaviour
                 {
                     slotOccupantMap[targetSlot] = hero;
                     existingHero.CurrentSlot = null;
-                    existingHero.MoveToPosition(existingHero.DefaultBenchPosition);
+                    Destroy(existingHero.gameObject); // Xóa tướng cũ bị thay thế
 
                     hero.SnapToSlot(targetSlot);
                     targetSlot.SetOccupied(true);
 
-                    Debug.Log($"➡️ [Formation] Đặt {hero.HeroId} vào ô {targetSlot.Position} (Đẩy {existingHero.HeroId} về hàng chờ)");
+                    Debug.Log($"➡️ [Formation] Đặt {hero.HeroId} vào ô {targetSlot.Position} (Thay thế và xóa tướng cũ {existingHero.HeroId})");
                 }
                 else
                 {
-                    Debug.LogWarning($"⛔ [Formation] Không thể thay thế tướng {hero.HeroId} vào ô {targetSlot.Position}. Trả về vị trí cũ.");
-                    hero.ReturnToPreviousPosition(true);
+                    Debug.LogWarning($"⛔ [Formation] Không thể thay thế tướng {hero.HeroId} vào ô {targetSlot.Position}. Tự động xóa.");
+                    Destroy(hero.gameObject);
+                    NotifyFormationChanged();
                     return;
                 }
             }
@@ -259,8 +405,9 @@ public class FormationGridController : MonoBehaviour
             bool assignSuccess = false;
             if (FormationGrid != null)
             {
+                UserHeroData userData = ResolveUserHeroData(hero.HeroId);
                 assignSuccess = hero.HeroStats != null
-                    ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column)
+                    ? FormationGrid.AssignHero(hero.HeroStats, targetSlot.Row, targetSlot.Column, userData)
                     : FormationGrid.AssignHero(hero.HeroId, targetSlot.Row, targetSlot.Column);
             }
             else
@@ -270,8 +417,16 @@ public class FormationGridController : MonoBehaviour
 
             if (!assignSuccess)
             {
-                Debug.LogWarning($"⛔ [Formation] Không thể gán {hero.HeroId} vào ô {targetSlot.Position}. Trả về vị trí cũ.");
-                hero.ReturnToPreviousPosition(true);
+                Debug.LogWarning($"⛔ [Formation] Không thể gán {hero.HeroId} vào ô {targetSlot.Position}.");
+                if (oldSlot != null)
+                {
+                    hero.SnapToSlot(oldSlot);
+                }
+                else
+                {
+                    Destroy(hero.gameObject);
+                }
+                NotifyFormationChanged();
                 return;
             }
 
@@ -288,8 +443,11 @@ public class FormationGridController : MonoBehaviour
             Debug.Log($"✅ [Formation] Đặt thành công {hero.HeroId} vào {targetSlot.Position}");
         }
 
-        // Tự động lưu cấu hình đội hình mỗi khi có thay đổi
-        SaveCurrentFormation();
+        // Thông báo giao diện cập nhật trạng thái (chỉ lưu lên Firebase khi bấm nút Lưu Đội Hình)
+        if (!isLoadingFormation)
+        {
+            NotifyFormationChanged();
+        }
     }
 
     /// <summary>
@@ -358,57 +516,459 @@ public class FormationGridController : MonoBehaviour
         }
     }
 
-    // ── LƯU & NẠP ĐỘI HÌNH ───────────────────────────────────────────────────
+    // ── LƯU, SO SÁNH THAY ĐỔI & NẠP ĐỘI HÌNH ─────────────────────────────────
 
     /// <summary>
-    /// Lưu sơ đồ đội hình hiện tại xuống PlayerPrefs (Storage Service).
+    /// Ghi nhận bản chụp (Snapshot) đội hình đã lưu để so sánh xem người chơi có thay đổi gì chưa.
     /// </summary>
-    [ContextMenu("💾 Lưu Đội Hình Ngay Lập Tức")]
-    public void SaveCurrentFormation()
+    private void CaptureSavedSnapshot()
     {
-        if (FormationGrid != null)
+        savedSlotSnapshot.Clear();
+        if (FormationGrid == null) return;
+
+        foreach (var slot in FormationGrid.GetOccupiedSlots())
         {
-            FormationStorageService.SaveFormation(FormationGrid);
+            string id = slot.HeroStats != null ? slot.HeroStats.HeroId : slot.HeroId;
+            if (!string.IsNullOrEmpty(id))
+            {
+                int slotIndex = slot.Row * 3 + slot.Column;
+                savedSlotSnapshot[slotIndex] = id.Trim().ToLowerInvariant();
+            }
         }
     }
 
     /// <summary>
-    /// Nạp cấu hình đội hình đã lưu từ trước và xếp các tướng lên ô tương ứng.
+    /// Kiểm tra xem đội hình hiện tại trên bàn cờ 3x3 có khác với bản đã lưu gần nhất hay không.
+    /// </summary>
+    public bool HasUnsavedChanges()
+    {
+        if (FormationGrid == null) return false;
+
+        var currentSlots = FormationGrid.GetOccupiedSlots();
+        if (currentSlots.Count != savedSlotSnapshot.Count)
+        {
+            return true;
+        }
+
+        foreach (var slot in currentSlots)
+        {
+            string id = slot.HeroStats != null ? slot.HeroStats.HeroId : slot.HeroId;
+            string cleanId = string.IsNullOrEmpty(id) ? string.Empty : id.Trim().ToLowerInvariant();
+            int slotIndex = slot.Row * 3 + slot.Column;
+
+            if (!savedSlotSnapshot.TryGetValue(slotIndex, out string savedHeroId) ||
+                !string.Equals(savedHeroId, cleanId, System.StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Tính tổng Lực Chiến của các tướng đang đứng trên bàn cờ 3x3 theo thời gian thực.
+    /// </summary>
+    public long GetCurrentBoardCombatPower()
+    {
+        if (FormationGrid == null) return 0;
+
+        long totalCp = 0;
+        foreach (var slot in FormationGrid.GetOccupiedSlots())
+        {
+            string id = slot.HeroStats != null ? slot.HeroStats.HeroId : slot.HeroId;
+            if (string.IsNullOrEmpty(id)) continue;
+
+            if (PlayerDataManager.Instance != null)
+            {
+                long cp = PlayerDataManager.Instance.GetHeroCombatPower(id);
+                if (cp > 0)
+                {
+                    totalCp += cp;
+                    continue;
+                }
+            }
+
+            totalCp += CalculateHeroCpFallback(slot.HeroStats);
+        }
+
+        return totalCp;
+    }
+
+    private long CalculateHeroCpFallback(HeroStats stats)
+    {
+        if (stats == null) return 1000;
+        float critDmgBonus = Mathf.Max(0f, stats.BaseCritDamage - 100f) * 15f;
+        float baseCp = (stats.BaseHp * 0.2f) + (stats.BaseAtk * 5f) + (stats.BaseDef * 3f) + (stats.BaseSpeed * 15f) + (stats.BaseCritRate * 25f) + critDmgBonus;
+        return (long)System.Math.Round(baseCp + 500 + 600);
+    }
+
+    /// <summary>
+    /// Lưu sơ đồ đội hình hiện tại lên Singleton PlayerDataManager & Firebase (khi nhấn nút Lưu Đội Hình).
+    /// </summary>
+    [ContextMenu("💾 Lưu Đội Hình Ngay Lập Tức")]
+    public void SaveCurrentFormation()
+    {
+        SaveCurrentFormation(null, null);
+    }
+
+    /// <summary>
+    /// Lưu sơ đồ đội hình hiện tại lên Singleton PlayerDataManager & Firebase kèm callback hoàn tất.
+    /// </summary>
+    public void SaveCurrentFormation(System.Action onSuccess, System.Action<string> onFailure)
+    {
+        if (FormationGrid == null)
+        {
+            onFailure?.Invoke("FormationGrid chưa khởi tạo.");
+            return;
+        }
+
+        if (GetOccupiedCount() < 1)
+        {
+            const string msg = "Đội hình phải có ít nhất 1 nhân vật trong trận mới được lưu.";
+            Debug.LogWarning($"⚠️ [FormationGridController] {msg}");
+            NotifyFormationChanged();
+            onFailure?.Invoke(msg);
+            return;
+        }
+
+        FormationStorageService.SaveFormation(
+            FormationGrid,
+            syncToServer: true,
+            onSuccess: () =>
+            {
+                CaptureSavedSnapshot();
+                NotifyFormationChanged();
+                onSuccess?.Invoke();
+            },
+            onFailure: err =>
+            {
+                Debug.LogError($"❌ [FormationGridController] Không thể lưu đội hình lên Firestore: {err}");
+                NotifyFormationChanged();
+                onFailure?.Invoke(err);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Xóa toàn bộ tướng đang đứng trên bàn cờ 3x3 (chưa lưu lên Firebase cho tới khi bấm nút Lưu Đội Hình).
+    /// </summary>
+    public void ClearBoardOnly()
+    {
+        if (FormationGrid != null)
+        {
+            FormationGrid.ClearFormation();
+        }
+
+        foreach (var kvp in slotOccupantMap)
+        {
+            if (kvp.Value != null)
+            {
+                Destroy(kvp.Value.gameObject);
+            }
+        }
+        slotOccupantMap.Clear();
+
+        foreach (var slot in slotViews)
+        {
+            if (slot != null)
+            {
+                slot.SetOccupied(false);
+                slot.SetBlocked(false);
+            }
+        }
+
+        NotifyFormationChanged();
+    }
+
+    /// <summary>
+    /// Tự động chọn tối đa 5 tướng sở hữu có Lực Chiến cao nhất và xếp lên bàn cờ 3x3.
+    /// </summary>
+    public void AutoDeployTopHeroes()
+    {
+        if (heroMappings == null || heroMappings.Count == 0) return;
+
+        bool filterByOwned = PlayerDataManager.Instance != null
+            && PlayerDataManager.Instance.IsDataLoaded
+            && PlayerDataManager.Instance.Heroes != null
+            && PlayerDataManager.Instance.Heroes.Heroes != null
+            && PlayerDataManager.Instance.Heroes.Heroes.Count > 0;
+
+        List<HeroPrefabMapping> candidates = new List<HeroPrefabMapping>();
+        foreach (var m in heroMappings)
+        {
+            if (m == null || m.characterPrefab == null) continue;
+            string checkId = m.heroStats != null && !string.IsNullOrEmpty(m.heroStats.HeroId)
+                ? m.heroStats.HeroId
+                : m.heroId;
+
+            if (!filterByOwned || PlayerDataManager.Instance.GetHero(checkId) != null)
+            {
+                candidates.Add(m);
+            }
+        }
+
+        if (candidates.Count == 0) return;
+
+        // Sắp xếp giảm dần theo Lực Chiến
+        candidates.Sort((a, b) =>
+        {
+            string idA = a.heroStats != null ? a.heroStats.HeroId : a.heroId;
+            string idB = b.heroStats != null ? b.heroStats.HeroId : b.heroId;
+            long cpA = PlayerDataManager.Instance != null ? PlayerDataManager.Instance.GetHeroCombatPower(idA) : CalculateHeroCpFallback(a.heroStats);
+            long cpB = PlayerDataManager.Instance != null ? PlayerDataManager.Instance.GetHeroCombatPower(idB) : CalculateHeroCpFallback(b.heroStats);
+            return cpB.CompareTo(cpA);
+        });
+
+        // Thứ tự ô ưu tiên trên lưới 3x3: Tiền tuyến giữa -> Trung tuyến giữa -> Hậu phương giữa -> Tiền tuyến trái/phải
+        int[,] preferredCoords = new int[,]
+        {
+            { 0, 1 },
+            { 1, 1 },
+            { 2, 1 },
+            { 0, 0 },
+            { 0, 2 },
+            { 1, 0 },
+            { 1, 2 },
+            { 2, 0 },
+            { 2, 2 }
+        };
+
+        isLoadingFormation = true;
+        try
+        {
+            ClearBoardOnly();
+
+            int maxCount = Mathf.Min(MaxHeroes, candidates.Count);
+            int placed = 0;
+
+            for (int i = 0; i < preferredCoords.GetLength(0) && placed < maxCount; i++)
+            {
+                int r = preferredCoords[i, 0];
+                int c = preferredCoords[i, 1];
+                FormationSlotView slotView = GetSlotView(r, c);
+                if (slotView == null) continue;
+
+                var mapping = candidates[placed];
+                string spawnId = mapping.heroStats != null && !string.IsNullOrEmpty(mapping.heroStats.HeroId)
+                    ? mapping.heroStats.HeroId
+                    : mapping.heroId;
+
+                DraggableHero spawned = SpawnHero(spawnId);
+                if (spawned != null)
+                {
+                    PlaceHeroToSlot(spawned, slotView);
+                    placed++;
+                }
+            }
+        }
+        finally
+        {
+            isLoadingFormation = false;
+        }
+
+        CleanupStrayBenchHeroes();
+        NotifyFormationChanged();
+    }
+
+    /// <summary>
+    /// Nạp cấu hình đội hình từ Singleton PlayerDataManager (Firebase) và xếp các tướng lên ô tương ứng.
+    /// Nếu nhân vật chưa có trên Scene, hệ thống tự động sinh (Instantiate) từ Prefab tương ứng.
     /// </summary>
     [ContextMenu("📂 Tải Lại Đội Hình Đã Lưu")]
     public void LoadSavedFormation()
     {
-        if (!FormationStorageService.HasSavedFormation()) return;
+        if (!FormationStorageService.HasSavedFormation())
+        {
+            CaptureSavedSnapshot();
+            NotifyFormationChanged();
+            return;
+        }
 
         SavedFormationData savedData = FormationStorageService.LoadFormation();
-        if (savedData == null || savedData.slots == null || savedData.slots.Count == 0) return;
-
-        Debug.Log($"📂 [Formation] Đang nạp {savedData.slots.Count} vị trí tướng đã lưu từ trước...");
-
-        // Quét tất cả các DraggableHero đang có trong Scene
-        DraggableHero[] heroesInScene = FindObjectsByType<DraggableHero>();
-
-        foreach (var savedSlot in savedData.slots)
+        if (savedData == null || savedData.slots == null || savedData.slots.Count == 0)
         {
-            FormationSlotView targetView = GetSlotView(savedSlot.row, savedSlot.column);
-            if (targetView == null) continue;
+            CaptureSavedSnapshot();
+            NotifyFormationChanged();
+            return;
+        }
 
-            // Tìm DraggableHero khớp với heroId
-            DraggableHero matchingHero = null;
-            foreach (var h in heroesInScene)
+        Debug.Log($"📂 [Formation] Đang nạp {savedData.slots.Count} vị trí tướng từ dữ liệu người chơi...");
+
+        isLoadingFormation = true;
+        try
+        {
+            if (FormationGrid != null)
             {
-                if (h.HeroId == savedSlot.heroId || (h.HeroStats != null && h.HeroStats.HeroId == savedSlot.heroId))
+                FormationGrid.ClearFormation();
+            }
+
+            foreach (var kvp in slotOccupantMap)
+            {
+                if (kvp.Value != null)
                 {
-                    matchingHero = h;
-                    break;
+                    Destroy(kvp.Value.gameObject);
+                }
+            }
+            slotOccupantMap.Clear();
+
+            foreach (var slot in slotViews)
+            {
+                if (slot != null)
+                {
+                    slot.SetOccupied(false);
+                    slot.SetBlocked(false);
                 }
             }
 
-            if (matchingHero != null)
+            foreach (var savedSlot in savedData.slots)
             {
-                PlaceHeroToSlot(matchingHero, targetView);
+                if (savedSlot == null || string.IsNullOrEmpty(savedSlot.heroId)) continue;
+
+                FormationSlotView targetView = GetSlotView(savedSlot.row, savedSlot.column);
+                if (targetView == null) continue;
+
+                DraggableHero matchingHero = SpawnHero(savedSlot.heroId);
+                if (matchingHero != null)
+                {
+                    PlaceHeroToSlot(matchingHero, targetView);
+                }
             }
         }
+        finally
+        {
+            isLoadingFormation = false;
+        }
+
+        // Chụp lại trạng thái đội hình gốc vừa tải để nút Lưu đội hình ở trạng thái Disabled ban đầu
+        CaptureSavedSnapshot();
+
+        // Đồng bộ lại Lực Chiến Tổng sau khi nạp đầy đủ HeroStats + UserHeroData
+        if (PlayerDataManager.Instance != null)
+        {
+            PlayerDataManager.Instance.CalculateActiveTeamCombatPower();
+        }
+
+        CleanupStrayBenchHeroes();
+        NotifyFormationChanged();
+    }
+
+    /// <summary>
+    /// Dọn dẹp bất kỳ tướng chờ nào còn sót lại trên Scene mà chưa được đặt vào ô.
+    /// </summary>
+    public void CleanupStrayBenchHeroes()
+    {
+        DraggableHero[] allHeroes = FindObjectsByType<DraggableHero>(FindObjectsSortMode.None);
+        foreach (var h in allHeroes)
+        {
+            if (h != null && h.gameObject.scene == gameObject.scene && h.CurrentSlot == null)
+            {
+                Destroy(h.gameObject);
+            }
+        }
+    }
+
+    // ── TRA CỨU & SINH TƯỚNG (HERO LOOKUP & SPAWN) ───────────────────────────
+
+    /// <summary>
+    /// Kiểm tra xem một Tướng (theo ID) đã được triển khai lên lưới hay chưa.
+    /// </summary>
+    public bool IsHeroDeployed(string heroId)
+    {
+        if (string.IsNullOrEmpty(heroId)) return false;
+        string cleanQuery = heroId.Trim().ToLower();
+
+        foreach (var kvp in slotOccupantMap)
+        {
+            var hero = kvp.Value;
+            if (hero == null) continue;
+
+            if (hero.HeroId.Equals(cleanQuery, System.StringComparison.OrdinalIgnoreCase) ||
+                (hero.HeroStats != null && hero.HeroStats.HeroId.Equals(cleanQuery, System.StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Lấy tham chiếu DraggableHero đang đứng trên sân khớp với heroId.
+    /// </summary>
+    public DraggableHero GetDeployedHero(string heroId)
+    {
+        if (string.IsNullOrEmpty(heroId)) return null;
+        string cleanQuery = heroId.Trim().ToLower();
+
+        foreach (var kvp in slotOccupantMap)
+        {
+            var hero = kvp.Value;
+            if (hero == null) continue;
+
+            if (hero.HeroId.Equals(cleanQuery, System.StringComparison.OrdinalIgnoreCase) ||
+                (hero.HeroStats != null && hero.HeroStats.HeroId.Equals(cleanQuery, System.StringComparison.OrdinalIgnoreCase)))
+            {
+                return hero;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Tra cứu cấu hình HeroPrefabMapping theo heroId.
+    /// </summary>
+    public HeroPrefabMapping FindMapping(string heroId)
+    {
+        if (heroMappings == null || heroMappings.Count == 0) return null;
+        return heroMappings.Find(m => m != null && m.IsMatch(heroId));
+    }
+
+    /// <summary>
+    /// Sinh một instance mô hình 3D mới của Tướng từ Prefab và đưa vào sàn đấu.
+    /// </summary>
+    public DraggableHero SpawnHero(string heroId, Vector2? screenPos = null)
+    {
+        HeroPrefabMapping mapping = FindMapping(heroId);
+        if (mapping == null || mapping.characterPrefab == null)
+        {
+            Debug.LogError($"❌ [FormationGridController] Không tìm thấy mapping/prefab cho Hero ID: '{heroId}'!");
+            return null;
+        }
+
+        Vector3 spawnPos = Vector3.zero;
+        Camera cam = Camera.main;
+        if (cam != null)
+        {
+            Vector2 sPos = screenPos ?? new Vector2(Screen.width * 0.5f, Screen.height * 0.5f);
+            Ray ray = cam.ScreenPointToRay(sPos);
+            Plane groundPlane = new Plane(Vector3.up, new Vector3(0, 0, 0));
+            if (groundPlane.Raycast(ray, out float enter))
+            {
+                spawnPos = ray.GetPoint(enter);
+            }
+        }
+
+        GameObject instance = Instantiate(mapping.characterPrefab, spawnPos, Quaternion.identity);
+        instance.name = mapping.characterPrefab.name;
+
+        // Đảm bảo nhân vật sinh ra luôn nằm trong đúng Scene SetupGrid khi mở bằng Additive
+        if (gameObject.scene.IsValid() && instance.scene != gameObject.scene)
+        {
+            SceneManager.MoveGameObjectToScene(instance, gameObject.scene);
+        }
+
+        DraggableHero draggable = instance.GetComponent<DraggableHero>();
+        if (draggable == null)
+        {
+            draggable = instance.AddComponent<DraggableHero>();
+        }
+
+        if (mapping.heroStats != null)
+        {
+            draggable.HeroStats = mapping.heroStats;
+        }
+
+        return draggable;
     }
 
     [ContextMenu("📋 In Sơ Đồ Đội Hình")]
@@ -424,22 +984,67 @@ public class FormationGridController : MonoBehaviour
     public void ClearSavedFormation()
     {
         FormationStorageService.ClearSavedFormation();
-        if (FormationGrid != null)
-        {
-            FormationGrid.ClearFormation();
-        }
-        slotOccupantMap.Clear();
-        foreach (var slot in slotViews)
-        {
-            if (slot != null)
-            {
-                slot.SetOccupied(false);
-                slot.SetBlocked(false);
-            }
-        }
+        ClearBoardOnly();
+        CaptureSavedSnapshot();
+        NotifyFormationChanged();
     }
 
 #if UNITY_EDITOR
+    /// <summary>
+    /// Tiện ích tự động quét tất cả các ScriptableObject HeroStats và Character Prefab để thiết lập HeroMappings.
+    /// </summary>
+    [ContextMenu("⚡ Tự Động Thiết Lập Mappings & Tướng (Auto Setup Mappings)")]
+    public void AutoSetupMappings()
+    {
+        string[] statGuids = UnityEditor.AssetDatabase.FindAssets("t:HeroStats", new[] { "Assets/DataObject/Hero" });
+        List<HeroStats> loadedStats = new List<HeroStats>();
+        foreach (var guid in statGuids)
+        {
+            string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+            HeroStats stat = UnityEditor.AssetDatabase.LoadAssetAtPath<HeroStats>(path);
+            if (stat != null) loadedStats.Add(stat);
+        }
+
+        string[] prefabGuids = UnityEditor.AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/Prefabs/Characters" });
+        Dictionary<string, GameObject> prefabMap = new Dictionary<string, GameObject>(System.StringComparer.OrdinalIgnoreCase);
+        foreach (var guid in prefabGuids)
+        {
+            string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+            GameObject prefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab != null)
+            {
+                prefabMap[prefab.name] = prefab;
+            }
+        }
+
+        heroMappings = new List<HeroPrefabMapping>();
+        foreach (var stat in loadedStats)
+        {
+            HeroPrefabMapping mapping = new HeroPrefabMapping
+            {
+                heroId = stat.HeroId,
+                displayName = stat.HeroName,
+                heroStats = stat
+            };
+
+            string simpleName = stat.HeroName.Trim();
+            if (prefabMap.TryGetValue(simpleName, out GameObject matchedPrefab))
+            {
+                mapping.characterPrefab = matchedPrefab;
+            }
+            else if (prefabMap.TryGetValue(stat.name, out GameObject matchedByName))
+            {
+                mapping.characterPrefab = matchedByName;
+            }
+
+            heroMappings.Add(mapping);
+        }
+
+        availableHeroes = new List<HeroStats>(loadedStats);
+        UnityEditor.EditorUtility.SetDirty(this);
+        Debug.Log($"⚡ [FormationGridController] Đã tự động thiết lập thành công {heroMappings.Count} mappings tướng!");
+    }
+
     /// <summary>
     /// Tiện ích tự động tạo nhanh 9 ô mẫu trên Hierarchy để người dùng không cần tạo thủ công từng ô.
     /// </summary>

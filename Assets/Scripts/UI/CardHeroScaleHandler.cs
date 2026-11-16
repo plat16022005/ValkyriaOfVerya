@@ -214,6 +214,14 @@ public class CardHeroScaleHandler : MonoBehaviour, IPointerEnterHandler, IPointe
     {
         if (targetCard == null) return;
 
+        // Object đang inactive (VD: panel vừa mở / thẻ vừa được clone) thì không thể chạy Coroutine -> gán scale trực tiếp
+        if (!isActiveAndEnabled)
+        {
+            scaleCoroutine = null;
+            targetCard.localScale = target;
+            return;
+        }
+
         if (scaleCoroutine != null)
         {
             StopCoroutine(scaleCoroutine);

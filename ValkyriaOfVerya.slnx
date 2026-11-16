@@ -13,12 +13,12 @@
   <Project Path="Unity.RenderPipelines.Universal.2D.Runtime.csproj" />
   <Project Path="UnityEngine.UI.csproj" />
   <Project Path="Unity.Addressables.Editor.csproj" />
+  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Unity.VisualScripting.Core.Editor.csproj" />
   <Project Path="Unity.RenderPipelines.Universal.Editor.csproj" />
   <Project Path="Unity.PerformanceTesting.Editor.csproj" />
   <Project Path="UnityEngine.TestRunner.csproj" />
   <Project Path="Unity.Burst.csproj" />
-  <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Unity.VisualScripting.Flow.Editor.csproj" />
   <Project Path="Unity.FilmInternalUtilities.Editor.csproj" />
   <Project Path="Unity.VisualStudio.Editor.csproj" />
@@ -92,9 +92,9 @@
   <Project Path="Unity.Collections.Player.csproj" />
   <Project Path="Unity.RenderPipelines.Universal.2D.Runtime.Player.csproj" />
   <Project Path="UnityEngine.UI.Player.csproj" />
+  <Project Path="Assembly-CSharp.Player.csproj" />
   <Project Path="UnityEngine.TestRunner.Player.csproj" />
   <Project Path="Unity.Burst.Player.csproj" />
-  <Project Path="Assembly-CSharp.Player.csproj" />
   <Project Path="Unity.ResourceManager.Player.csproj" />
   <Project Path="Firebase.App.Internal.Player.csproj" />
   <Project Path="Unity.VisualScripting.Core.Player.csproj" />

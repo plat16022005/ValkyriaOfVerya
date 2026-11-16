@@ -1,0 +1,406 @@
+fileFormatVersion: 2
+guid: dd8604ddcaec39041a5c5ee66700df1d
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 0
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_0"
+      rect:
+        serializedVersion: 2
+        x: 19
+        y: 149
+        width: 913
+        height: 581
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: b33cff19cc6c65143a7a5fe97d4e6821
+      internalID: 1042973299
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_1"
+      rect:
+        serializedVersion: 2
+        x: 102
+        y: 743
+        width: 801
+        height: 334
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 54030af142483d443ab444e43afe825d
+      internalID: -1888933767
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_2"
+      rect:
+        serializedVersion: 2
+        x: 1215
+        y: 819
+        width: 219
+        height: 86
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 48352e9e609a9c14ea806d99681cce6c
+      internalID: 408937938
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_3"
+      rect:
+        serializedVersion: 2
+        x: 1212
+        y: 696
+        width: 225
+        height: 114
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 36015ea24eadb5f49a8b12cea78bc4ea
+      internalID: -2092853460
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_4"
+      rect:
+        serializedVersion: 2
+        x: 1200
+        y: 616
+        width: 60
+        height: 50
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 0452d167132edae41960975b1083e35e
+      internalID: 864178621
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_5"
+      rect:
+        serializedVersion: 2
+        x: 949
+        y: 464
+        width: 486
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 393a174d834938441bef5848dd957423
+      internalID: 202506455
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_6"
+      rect:
+        serializedVersion: 2
+        x: 949
+        y: 383
+        width: 486
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 5071756ffdebe7e43b6b24a41f02dcd9
+      internalID: -1735541056
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_7"
+      rect:
+        serializedVersion: 2
+        x: 948
+        y: 300
+        width: 486
+        height: 71
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e016cd64949416b48a3d03cf23b1e79e
+      internalID: 1754452909
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_8"
+      rect:
+        serializedVersion: 2
+        x: 1078
+        y: 148
+        width: 44
+        height: 36
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 54416ddb51e116d4194ca05d2cb3da36
+      internalID: 1751426259
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_9"
+      rect:
+        serializedVersion: 2
+        x: 1213
+        y: 137
+        width: 62
+        height: 49
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 899650d0a6fc434419443708032d3201
+      internalID: -2022152881
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_10"
+      rect:
+        serializedVersion: 2
+        x: 288
+        y: 42
+        width: 868
+        height: 72
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 3912752381d63b54588a279384850fb1
+      internalID: 142154150
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_11"
+      rect:
+        serializedVersion: 2
+        x: 1044
+        y: 555
+        width: 284
+        height: 53
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 8d6a8fd93ae1cce4c9647de065138138
+      internalID: -1276712591
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: 0a34d18a3095a3c4ea487a33adbacfcc
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries: []
+    nameFileIdTable:
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_0": 1042973299
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_1": -1888933767
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_10": 142154150
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_11": -1276712591
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_2": 408937938
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_3": -2092853460
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_4": 864178621
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_5": 202506455
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_6": -1735541056
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_7": 1754452909
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_8": 1751426259
+      "B\u1ED9 linh ki\u1EC7n giao di\u1EC7n t\u0103ng c\u1EA5p_9": -2022152881
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

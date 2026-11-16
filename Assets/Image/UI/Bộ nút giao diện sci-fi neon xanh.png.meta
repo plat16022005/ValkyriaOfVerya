@@ -1,0 +1,408 @@
+fileFormatVersion: 2
+guid: d894f91f9191016499147f3a85ffa82e
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 0
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_0"
+      rect:
+        serializedVersion: 2
+        x: 57
+        y: 468
+        width: 1043
+        height: 242
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 9b71c576881e40a4690e8524d102481d
+      internalID: 1200927630
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_1"
+      rect:
+        serializedVersion: 2
+        x: 1114
+        y: 467
+        width: 999
+        height: 239
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 26af4b96f406db34eaa225da77e372e2
+      internalID: -991971996
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_2"
+      rect:
+        serializedVersion: 2
+        x: 117
+        y: 326
+        width: 916
+        height: 135
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 0307404830dc83c40bbe458b8981ee4c
+      internalID: 515349667
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_3"
+      rect:
+        serializedVersion: 2
+        x: 1123
+        y: 325
+        width: 931
+        height: 135
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: fc8a507bd0c64084d91226d13ee800ef
+      internalID: -28564660
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_4"
+      rect:
+        serializedVersion: 2
+        x: 33
+        y: 47
+        width: 343
+        height: 253
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: f6759cf23664e8846ba8652a253c6c4e
+      internalID: 1603157036
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_5"
+      rect:
+        serializedVersion: 2
+        x: 401
+        y: 46
+        width: 343
+        height: 252
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e3607f10544f87c42ad66a95bddee0d0
+      internalID: -2041828678
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_6"
+      rect:
+        serializedVersion: 2
+        x: 835
+        y: 32
+        width: 279
+        height: 276
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: f0de4370929ec684a99f9e587ea538c9
+      internalID: 2103409279
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_7"
+      rect:
+        serializedVersion: 2
+        x: 1142
+        y: 31
+        width: 276
+        height: 278
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 0747e26e886eb1945ab65f5f2cf9f6f3
+      internalID: 1683577883
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_8"
+      rect:
+        serializedVersion: 2
+        x: 1500
+        y: 183
+        width: 291
+        height: 120
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 6fca56c37d982b545b6ac00698b9dc8b
+      internalID: 524850089
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_9"
+      rect:
+        serializedVersion: 2
+        x: 1829
+        y: 182
+        width: 296
+        height: 122
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e6f8dfa6bb679b64ab5dea0f765a7f34
+      internalID: -769930704
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_10"
+      rect:
+        serializedVersion: 2
+        x: 1492
+        y: 38
+        width: 303
+        height: 122
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: ce3c338aac75e6648b822ed5e1e5845e
+      internalID: -197890736
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_11"
+      rect:
+        serializedVersion: 2
+        x: 1814
+        y: 38
+        width: 300
+        height: 121
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 05be1809066c0904e86b80569b9f090a
+      internalID: 1420941727
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: 7d9f197e27e3c8e46abdc14af0b1afca
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries:
+      - key: SpriteEditor.SliceSettings
+        value: '{"sliceOnImport":false,"gridCellCount":{"x":1.0,"y":1.0},"gridSpriteSize":{"x":64.0,"y":64.0},"gridSpriteOffset":{"x":0.0,"y":0.0},"gridSpritePadding":{"x":0.0,"y":0.0},"pivot":{"x":0.5,"y":0.5},"pivotPixels":{"x":0.0,"y":0.0},"autoSlicingMethod":0,"spriteAlignment":0,"pivotUnitMode":0,"slicingType":0,"keepEmptyRects":false,"isAlternate":false}'
+    nameFileIdTable:
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_0": 1200927630
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_1": -991971996
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_10": -197890736
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_11": 1420941727
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_2": 515349667
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_3": -28564660
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_4": 1603157036
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_5": -2041828678
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_6": 2103409279
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_7": 1683577883
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_8": 524850089
+      "B\u1ED9 n\xFAt giao di\u1EC7n sci-fi neon xanh_9": -769930704
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

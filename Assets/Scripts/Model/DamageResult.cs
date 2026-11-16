@@ -30,13 +30,22 @@ public struct DamageResult
     /// <summary>Mục tiêu có bị tiêu diệt (Máu <= 0) sau đòn đánh này hay không.</summary>
     public bool IsDead;
 
+    /// <summary>Đòn đánh bị né / hụt (Miss/Dodge) hay không. Khi né thành công, sát thương nhận vào = 0.</summary>
+    public bool IsMiss;
+
+    /// <summary>Đòn đánh bị đỡ đòn (Parry) hay không. Khi đỡ đòn thành công, giảm 50% sát thương và phản kích 50% đòn đánh thường.</summary>
+    public bool IsParry;
+
+    /// <summary>Đòn đánh có phải là đòn phản kích (Counter-Attack) hay không.</summary>
+    public bool IsCounter;
+
     /// <summary>Có dùng màu riêng cho Floating Text hay không (VD: DoT thiêu đốt màu đỏ). Mặc định false.</summary>
     public bool HasTextColor;
 
     /// <summary>Màu Floating Text riêng, chỉ có hiệu lực khi <see cref="HasTextColor"/> = true.</summary>
     public Color TextColor;
 
-    public DamageResult(int finalDamage, int rawDamage, int mitigatedDamage, bool isCrit, bool isDead = false, int shieldAbsorbedDamage = 0)
+    public DamageResult(int finalDamage, int rawDamage, int mitigatedDamage, bool isCrit, bool isDead = false, int shieldAbsorbedDamage = 0, bool isMiss = false, bool isParry = false, bool isCounter = false)
     {
         FinalDamage = finalDamage;
         RawDamage = rawDamage;
@@ -44,8 +53,17 @@ public struct DamageResult
         IsCrit = isCrit;
         IsDead = isDead;
         ShieldAbsorbedDamage = shieldAbsorbedDamage;
+        IsMiss = isMiss;
+        IsParry = isParry;
+        IsCounter = isCounter;
         HasTextColor = false;
         TextColor = Color.white;
+    }
+
+    /// <summary>Tạo nhanh kết quả né đòn thành công (0 sát thương).</summary>
+    public static DamageResult CreateMiss(int rawDamage = 0)
+    {
+        return new DamageResult(0, rawDamage, 0, false, false, 0, isMiss: true, isParry: false);
     }
 
     /// <summary>Gán màu riêng cho số sát thương hiển thị.</summary>
@@ -58,6 +76,6 @@ public struct DamageResult
 
     public override string ToString()
     {
-        return $"[DamageResult] Final: {FinalDamage} | Raw: {RawDamage} | Mitigated: {MitigatedDamage} | IsCrit: {IsCrit} | IsDead: {IsDead}";
+        return $"[DamageResult] Final: {FinalDamage} | Raw: {RawDamage} | Mitigated: {MitigatedDamage} | IsCrit: {IsCrit} | IsMiss: {IsMiss} | IsParry: {IsParry} | IsDead: {IsDead}";
     }
 }

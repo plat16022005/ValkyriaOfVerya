@@ -34,6 +34,8 @@ public class HeroCombatAnimationView : MonoBehaviour
     [Header("â”€â”€ 2 Triggers (Chá»‰ TakeHit & Die) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€")]
     [SerializeField] private string takeHitTrigger = "TakeHit";
     [SerializeField] private string dieTrigger = "Die";
+    [SerializeField] private string parryTrigger = "Parry";
+    [SerializeField] private string missTrigger = "Miss";
 
     [Header("â”€â”€ 6 Bools (ÄÃ²n ÄÃ¡nh & Di Chuyá»ƒn) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€")]
     [SerializeField] private string normalAttackBool = "NormalAttack";
@@ -189,6 +191,9 @@ public class HeroCombatAnimationView : MonoBehaviour
 
     private int takeHitHash;
     private int dieHash;
+    private int parryHash;
+    private int missHash;
+    private readonly HashSet<int> existingParamHashes = new();
 
     private int normalAttackHash;
     private int activeSkillHash;
@@ -237,6 +242,8 @@ public class HeroCombatAnimationView : MonoBehaviour
 
         takeHitTrigger = src.takeHitTrigger;
         dieTrigger = src.dieTrigger;
+        parryTrigger = src.parryTrigger;
+        missTrigger = src.missTrigger;
         normalAttackBool = src.normalAttackBool;
         activeSkillBool = src.activeSkillBool;
         ultimateSkillBool = src.ultimateSkillBool;
@@ -373,6 +380,8 @@ public class HeroCombatAnimationView : MonoBehaviour
         // Cache Hashes cho hiá»‡u nÄƒng tá»‘i Æ°u
         takeHitHash = Animator.StringToHash(takeHitTrigger);
         dieHash = Animator.StringToHash(dieTrigger);
+        parryHash = Animator.StringToHash(parryTrigger);
+        missHash = Animator.StringToHash(missTrigger);
 
         normalAttackHash = Animator.StringToHash(normalAttackBool);
         activeSkillHash = Animator.StringToHash(activeSkillBool);
@@ -380,6 +389,8 @@ public class HeroCombatAnimationView : MonoBehaviour
         startedHash = Animator.StringToHash(startedBool);
         moveUpHash = Animator.StringToHash(moveUpBool);
         moveDownHash = Animator.StringToHash(moveDownBool);
+
+        CacheAnimatorParameters();
     }
 
     private void OnEnable()
@@ -459,6 +470,7 @@ public class HeroCombatAnimationView : MonoBehaviour
     private void HandleAttackPerformed(HeroCombatController target, DamageResult damage)
     {
         if (IsActing) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         SkillConfigEntry normalConfig = combatController?.SkillService?.Config?.NormalAttack;
         StartSkillActionSequence(SkillType.NormalAttack, target, normalConfig);
     }
@@ -466,14 +478,16 @@ public class HeroCombatAnimationView : MonoBehaviour
     private void HandleSkillExecuted(SkillResult result)
     {
         if (!result.IsSuccess) return;
-        // Tuyá»‡t Ká»¹ Ä‘Ã£ Ä‘Æ°á»£c khá»Ÿi Ä‘á»™ng trá»±c tiáº¿p qua sá»± kiá»‡n HandleUltimateUnleashed, trÃ¡nh kÃ­ch hoáº¡t láº·p
+        // Tuyệt Kỹ đã được khởi động trực tiếp qua sự kiện HandleUltimateUnleashed, tránh kích hoạt lặp
         if (result.SkillType == SkillType.Ultimate) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         StartSkillActionSequence(result.SkillType, result.MainTarget, result.SkillConfig);
     }
 
     private void HandleUltimateUnleashed(HeroCombatController target)
     {
         if (IsActing) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         SkillConfigEntry ultConfig = combatController?.SkillService?.Config?.UltimateSkill;
         StartSkillActionSequence(SkillType.Ultimate, target, ultConfig);
     }
@@ -481,11 +495,26 @@ public class HeroCombatAnimationView : MonoBehaviour
     private void HandleTakeHit(DamageResult damage, HeroCombatController attacker)
     {
         if (combatController != null && combatController.IsDead) return;
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
+
+        if (damage.IsMiss)
+        {
+            TriggerMiss();
+            return;
+        }
+
+        if (damage.IsParry)
+        {
+            TriggerParry();
+            return;
+        }
+
         TriggerTakeHit();
     }
 
     private void HandleDied(HeroCombatController deadHero)
     {
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         TriggerDie();
     }
 
@@ -1478,6 +1507,65 @@ public class HeroCombatAnimationView : MonoBehaviour
             animator.SetTrigger(takeHitHash);
             animator.Play(takeHitHash, -1, 0f);
         }
+    }
+
+    public void TriggerParry()
+    {
+        if (combatController != null && combatController.IsDead) return;
+
+        if (animator != null && animator.isActiveAndEnabled)
+        {
+            if (HasParameter(parryHash))
+            {
+                animator.ResetTrigger(parryHash);
+                animator.SetTrigger(parryHash);
+                if (animator.HasState(0, parryHash))
+                {
+                    animator.Play(parryHash, -1, 0f);
+                }
+            }
+            else
+            {
+                TriggerTakeHit();
+            }
+        }
+    }
+
+    public void TriggerMiss()
+    {
+        if (combatController != null && combatController.IsDead) return;
+
+        if (animator != null && animator.isActiveAndEnabled)
+        {
+            if (HasParameter(missHash))
+            {
+                animator.ResetTrigger(missHash);
+                animator.SetTrigger(missHash);
+                if (animator.HasState(0, missHash))
+                {
+                    animator.Play(missHash, -1, 0f);
+                }
+            }
+        }
+    }
+
+    private void CacheAnimatorParameters()
+    {
+        existingParamHashes.Clear();
+        if (animator == null || animator.runtimeAnimatorController == null) return;
+        foreach (var p in animator.parameters)
+        {
+            existingParamHashes.Add(p.nameHash);
+        }
+    }
+
+    private bool HasParameter(int hash)
+    {
+        if (existingParamHashes.Count == 0 && animator != null)
+        {
+            CacheAnimatorParameters();
+        }
+        return existingParamHashes.Contains(hash);
     }
 
     public void TriggerDie()

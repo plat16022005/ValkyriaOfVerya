@@ -9,7 +9,7 @@ public interface IUserRepository
     /// <summary>
     /// Lưu thông tin UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
     /// </summary>
-    void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null);
+    void SaveUserProfile(string userId, string username, string email, Action onSuccess = null, Action<string> onFailure = null, string provider = "Email");
 
     /// <summary>
     /// Lưu đối tượng UserProfile thông qua Firebase Cloud Function 'saveUserProfile'.
@@ -28,9 +28,22 @@ public interface IUserRepository
     void IncrementAccountCount(string accountType);
 
     /// <summary>
+    /// Cập nhật bộ đếm tài khoản (Email, Google, Guest) vào Counters/AccountStats
+    /// và subcollection Counters/AccountStats/DailyStats/{todayStr} trực tiếp trên Firestore,
+    /// đồng bộ 100% với Web auth.service.ts.
+    /// </summary>
+    /// <param name="method">"Email" | "Google" | "Guest"</param>
+    void UpdateAccountStatsCounter(string method);
+
+    /// <summary>
     /// Cập nhật thời gian đăng nhập mới nhất (LastLogin) qua Firebase Cloud Function 'updateLastLogin'.
     /// </summary>
     void UpdateLastLogin(string userId, Action onSuccess = null, Action<string> onFailure = null);
+
+    /// <summary>
+    /// Cập nhật Server người chơi đã chọn gần nhất (LastServerId) vào Firestore.
+    /// </summary>
+    void UpdateLastServer(string userId, string serverId, Action onSuccess = null, Action<string> onFailure = null);
 
     /// <summary>
     /// Lấy thông tin UserProfile từ Firestore theo UserId.

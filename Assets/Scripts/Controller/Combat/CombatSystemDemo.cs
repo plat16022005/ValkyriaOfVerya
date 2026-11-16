@@ -25,6 +25,13 @@ public class CombatSystemDemo : MonoBehaviour
     {
         if (string.IsNullOrEmpty(heroId)) return null;
 
+        // Ưu tiên tra cứu từ SystemConfigManager (Firebase)
+        if (SystemConfigManager.Instance != null)
+        {
+            var systemStat = SystemConfigManager.Instance.GetHeroStats(heroId);
+            if (systemStat != null) return systemStat;
+        }
+
         if (availableHeroes != null)
         {
             foreach (var h in availableHeroes)

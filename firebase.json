@@ -1,10 +1,27 @@
 {
-  "firestore": {
-    "database": "(default)",
-    "location": "asia-east1",
-    "rules": "firestore.rules",
-    "indexes": "firestore.indexes.json"
-  },
+  "firestore": [
+    {
+      "database": "(default)",
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
+    },
+    {
+      "database": "server-1",
+      "rules": "firestore.server.rules"
+    },
+    {
+      "database": "server-2",
+      "rules": "firestore.server.rules"
+    },
+    {
+      "database": "server-3",
+      "rules": "firestore.server.rules"
+    },
+    {
+      "database": "veyra-4",
+      "rules": "firestore.server.rules"
+    }
+  ],
   "functions": [
     {
       "source": "functions",

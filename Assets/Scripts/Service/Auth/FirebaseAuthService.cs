@@ -35,6 +35,12 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
     public FirebaseAuth Auth => FirebaseAuth.DefaultInstance;
     public FirebaseUser CurrentUser => Auth != null ? Auth.CurrentUser : null;
 
+    // ── Events ──────────────────────────────────────────────────────────────
+    /// <summary>
+    /// Phát sự kiện khi phát hiện tài khoản bị khóa trên Firestore.
+    /// </summary>
+    public event Action<UserProfile> OnUserBannedDetected;
+
     private void Awake()
     {
         if (instance != null && instance != this)
@@ -92,10 +98,45 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             FirebaseUser user = result.User;
             Debug.Log($"[FirebaseAuthService] Đăng nhập thành công: {user.Email} (UID: {user.UserId})");
 
-            // Ủy thác cập nhật LastLogin sang UserRepository
-            EnsureUserRepository().UpdateLastLogin(user.UserId);
+            // Kiểm tra trạng thái khóa tài khoản trên Firestore
+            EnsureUserRepository().GetUserProfile(user.UserId,
+                profile =>
+                {
+                    if (profile != null && (profile.IsBanned || (!string.IsNullOrEmpty(profile.Status) && profile.Status.Equals("banned", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        Auth.SignOut();
+                        OnUserBannedDetected?.Invoke(profile);
+                        string banReason = profile.BanDetails != null
+                            ? profile.BanDetails.GetFormattedReasonsSummary(false)
+                            : "Vi phạm Điều khoản Dịch vụ.";
+                        string banNote = profile.BanDetails != null && !string.IsNullOrEmpty(profile.BanDetails.note)
+                            ? $"\nGhi chú: {profile.BanDetails.note}"
+                            : "";
+                        string msg = $"Tài khoản của bạn đã bị khóa.\nLý do:\n{banReason}{banNote}";
+                        Debug.LogWarning($"[FirebaseAuthService] Tài khoản {user.UserId} bị khóa: {msg}");
+                        onFailure?.Invoke(msg);
+                        return;
+                    }
 
-            onSuccess?.Invoke(user);
+                    // Hợp lệ → Cập nhật LastLogin
+                    EnsureUserRepository().UpdateLastLogin(user.UserId);
+                    onSuccess?.Invoke(user);
+                },
+                err =>
+                {
+                    Debug.LogWarning($"[FirebaseAuthService] Không thể xác minh trạng thái tài khoản ({err}). Cho phép đăng nhập và tạo/cập nhật hồ sơ dự phòng.");
+                    string displayName = !string.IsNullOrEmpty(user.DisplayName) ? user.DisplayName : (user.Email ?? "Player");
+                    EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "",
+                        () =>
+                        {
+                            EnsureUserRepository().UpdateLastLogin(user.UserId);
+                            onSuccess?.Invoke(user);
+                        },
+                        _ =>
+                        {
+                            onSuccess?.Invoke(user);
+                        }, "Email");
+                });
         });
     }
 
@@ -132,15 +173,30 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
 
             // Kiểm tra xem đã có profile chưa (phân biệt tài khoản mới vs đăng nhập lại)
             EnsureUserRepository().GetUserProfile(user.UserId,
-                _ =>
+                profile =>
                 {
-                    // Đã có profile → chỉ cập nhật LastLogin
+                    if (profile != null && (profile.IsBanned || (!string.IsNullOrEmpty(profile.Status) && profile.Status.Equals("banned", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        Auth.SignOut();
+                        OnUserBannedDetected?.Invoke(profile);
+                        string banReason = profile.BanDetails != null
+                            ? profile.BanDetails.GetFormattedReasonsSummary(false)
+                            : "Vi phạm Điều khoản Dịch vụ.";
+                        string banNote = profile.BanDetails != null && !string.IsNullOrEmpty(profile.BanDetails.note)
+                            ? $"\nGhi chú: {profile.BanDetails.note}"
+                            : "";
+                        string msg = $"Tài khoản của bạn đã bị khóa.\nLý do:\n{banReason}{banNote}";
+                        Debug.LogWarning($"[FirebaseAuthService] Google User {user.UserId} bị khóa: {msg}");
+                        onFailure?.Invoke(msg);
+                        return;
+                    }
+
                     EnsureUserRepository().UpdateLastLogin(user.UserId);
                     onSuccess?.Invoke(user);
                 },
                 __ =>
                 {
-                    // Tài khoản mới → lưu profile và tăng counter
+                    // Tài khoản mới → lưu profile và tăng counter với provider "Google"
                     EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "", () =>
                     {
                         EnsureUserRepository().IncrementAccountCount("GoogleCount");
@@ -149,7 +205,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     {
                         Debug.LogWarning($"[FirebaseAuthService] Lưu thông tin Firestore cho Google User thất bại: {err}");
                         onSuccess?.Invoke(user);
-                    });
+                    }, "Google");
                 });
         });
     }
@@ -187,19 +243,35 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             EnsureUserRepository().GetUserProfile(user.UserId,
                 existingProfile =>
                 {
-                    // Đã có profile → cập nhật LastLogin rồi vào game
+                    if (existingProfile != null && (existingProfile.IsBanned || (!string.IsNullOrEmpty(existingProfile.Status) && existingProfile.Status.Equals("banned", StringComparison.OrdinalIgnoreCase))))
+                    {
+                        Auth.SignOut();
+                        OnUserBannedDetected?.Invoke(existingProfile);
+                        string banReason = existingProfile.BanDetails != null
+                            ? existingProfile.BanDetails.GetFormattedReasonsSummary(false)
+                            : "Vi phạm Điều khoản Dịch vụ.";
+                        string banNote = existingProfile.BanDetails != null && !string.IsNullOrEmpty(existingProfile.BanDetails.note)
+                            ? $"\nGhi chú: {existingProfile.BanDetails.note}"
+                            : "";
+                        string msg = $"Tài khoản khách này đã bị khóa.\nLý do:\n{banReason}{banNote}";
+                        Debug.LogWarning($"[FirebaseAuthService] Guest {user.UserId} bị khóa: {msg}");
+                        onFailure?.Invoke(msg);
+                        return;
+                    }
+
                     EnsureUserRepository().UpdateLastLogin(user.UserId);
                     onSuccess?.Invoke(user);
                 },
                 _ =>
                 {
-                    // Chưa có profile → cấp phát GuestX và lưu mới
+                    // Chưa có profile → cấp phát GuestX và lưu mới với provider "Guest"
                     EnsureUserRepository().AllocateGuestUsername(
                         guestName =>
                         {
                             EnsureUserRepository().SaveUserProfile(user.UserId, guestName, "",
                                 () =>
                                 {
+                                    EnsureUserRepository().IncrementAccountCount("GuestCount");
                                     Debug.Log($"[FirebaseAuthService] Đã lưu profile Guest: {guestName} (UID: {user.UserId})");
                                     onSuccess?.Invoke(user);
                                 },
@@ -207,7 +279,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                                 {
                                     Debug.LogWarning($"[FirebaseAuthService] Lưu profile Guest thất bại: {saveErr}");
                                     onSuccess?.Invoke(user); // Vẫn vào game dù lưu thất bại
-                                });
+                                }, "Guest");
                         },
                         allocErr =>
                         {
@@ -256,7 +328,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     Debug.LogWarning("[FirebaseAuthService] Không thể cập nhật DisplayName.");
                 }
 
-                // Ủy thác lưu hồ sơ sang UserRepository
+                // Ủy thác lưu hồ sơ sang UserRepository với provider "Email"
                 EnsureUserRepository().SaveUserProfile(user.UserId, username, email, () =>
                 {
                     EnsureUserRepository().IncrementAccountCount("EmailCount");
@@ -265,7 +337,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                 {
                     Debug.LogWarning($"[FirebaseAuthService] Lưu hồ sơ Firestore thất bại: {err}");
                     onSuccess?.Invoke(user);
-                });
+                }, "Email");
             });
         });
     }

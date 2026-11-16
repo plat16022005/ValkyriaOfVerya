@@ -6,25 +6,22 @@ using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 /// <summary>
-/// Hình dạng khung viền của nút hành động.
+/// Hình dạng khung viền của nút hành động (giữ lại để tương thích serialization cũ).
 /// </summary>
 public enum ActionButtonShape
 {
-    SquareOrRectangle = 0, // Dạng vuông hoặc chữ nhật (Khung viền ActionBar chuẩn)
-    Circle = 1              // Dạng tròn
+    SquareOrRectangle = 0,
+    Circle = 1
 }
 
 /// <summary>
-/// [UI Component] Nút Hành Động (Action Button) - Dành riêng cho các nút mới thêm.
+/// [UI Component] Nút Hành Động (Action Button).
 /// <para>
-/// <b>Cấu Trúc Tối Giản:</b> Nút của bạn chỉ cần 1 Icon (Image) và Text (TextMeshProUGUI hoặc Text).
-/// </para>
-/// <para>
-/// <b>Cơ Chế Hoạt Động (Zero Logic Phức Tạp):</b>
+/// <b>Cơ Chế Hoạt Động:</b>
 /// <list type="bullet">
-///   <item><b>Nhấn vào là ON</b>: Nút và Icon chuyển sang màu VÀNG KIM (#FFE033), kích hoạt hiệu ứng ánh sáng chạy dọc viền như ActionBarUI.</item>
-///   <item><b>Nhấn lại lần nữa là OFF</b>: Tắt hiệu ứng viền sáng chạy, hoàn nguyên nút và icon về màu sắc ban đầu.</item>
-///   <item><b>Tự sinh viền sáng chạy</b>: Tự động tạo GameObject viền và gán Shader tia sáng chạy mà bạn KHÔNG cần tự tạo viền thủ công!</item>
+///   <item><b>Không tự sinh viền</b>: Loại bỏ hoàn toàn việc tự sinh GameObject Border/Shader phức tạp.</item>
+///   <item><b>Nhấn vào là ON</b>: Nút/Icon chuyển sang màu VÀNG KIM và nhấp nháy (breathing pulse) êm ái, tốc độ vừa phải không quá nhanh.</item>
+///   <item><b>Nhấn lại lần nữa là OFF</b>: Dừng nhấp nháy, hoàn nguyên nút và icon về màu sắc ban đầu.</item>
 /// </list>
 /// </para>
 /// </summary>
@@ -36,11 +33,18 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     [SerializeField] private bool isOn = false;
 
     [Header("── Màu Sắc Chuyển Đổi (State Colors) ───────────────")]
-    [Tooltip("Màu khi BẬT (Vàng kim ánh sáng rực rỡ #FFE033)")]
+    [Tooltip("Màu khi BẬT (Vàng kim ánh sáng #FFE033)")]
     [SerializeField] private Color onColor = new Color(1.0f, 0.88f, 0.22f, 1.0f);
 
     [Tooltip("Màu khi TẮT (Mặc định tự động sao lưu màu ban đầu)")]
     [SerializeField] private Color offColor = Color.white;
+
+    [Header("── Hiệu Ứng Nhấp Nháy Vàng (Pulse / Blink) ───────────")]
+    [Tooltip("Tốc độ nhấp nháy vàng khi BẬT (ko nhanh quá, radian/giây ~ 3.2 rad/s tương đương ~1.9s một chu kỳ)")]
+    [SerializeField] private float blinkSpeed = 3.2f;
+
+    [Tooltip("Độ mờ tối thiểu của màu vàng khi nhấp nháy (0.35 - 0.45 để ánh vàng lên xuống êm dịu)")]
+    [SerializeField] [Range(0.1f, 0.9f)] private float minBlinkAlphaRatio = 0.4f;
 
     [Header("── Thành Phần Nút (Chỉ Cần Icon & Text) ────────────")]
     [Tooltip("Ảnh Icon của nút (Tự động tìm Image nếu để trống)")]
@@ -55,22 +59,6 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     [Tooltip("Ảnh nền của Button (nếu có riêng ngoài Icon)")]
     [SerializeField] private Image buttonBackgroundImage;
 
-    [Header("── Hiệu Ứng Viền Sáng Chạy (Border Running Light) ───")]
-    [Tooltip("Hình dạng của nút: Chữ nhật / Vuông hoặc Tròn")]
-    [SerializeField] private ActionButtonShape shape = ActionButtonShape.SquareOrRectangle;
-
-    [Tooltip("Tự động sinh viền ánh sáng chạy khi BẬT nếu chưa có sẵn viền trên nút")]
-    [SerializeField] private bool autoGenerateShineBorder = true;
-
-    [Tooltip("Độ dôi ra của viền so với mép nút (Pixel offset)")]
-    [SerializeField] private Vector2 borderPadding = new Vector2(2f, 2f);
-
-    [Tooltip("Sprite viền tùy chỉnh (Để trống sẽ tự động lấy khung viền ActionBar chuẩn)")]
-    [SerializeField] private Sprite customBorderSprite;
-
-    [Tooltip("Shader ánh sáng chạy (Mặc định tự tìm 'UI/ActionButtonBorder')")]
-    [SerializeField] private Shader shineBorderShader;
-
     [Header("── Phím Tắt & Tùy Chọn Bổ Sung ─────────────────────")]
     [Tooltip("Phím tắt bàn phím kích hoạt nhanh Toggle (Tùy chọn)")]
     [SerializeField] private KeyCode hotkey = KeyCode.None;
@@ -79,9 +67,6 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     [SerializeField] private bool punchScaleOnToggle = true;
 
     // Runtime state
-    private GameObject shineBorderObj;
-    private Image shineBorderImage;
-    private Material shineMaterialInstance;
     private Color originalIconColor = Color.white;
     private Color originalTextColor = Color.white;
     private Color originalLegacyTextColor = Color.white;
@@ -89,6 +74,7 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     private bool hasCachedColors = false;
     private Vector3 baseScale = Vector3.one;
     private Coroutine punchCoroutine;
+    private Coroutine blinkCoroutine;
     private Button button;
     private int lastToggleFrame = -1;
 
@@ -105,6 +91,7 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
         EnsureReferences();
         CacheOriginalColors();
         SetupButtonListener();
+        CleanUnwantedBorders();
         ApplyVisualState(isOn, animateScale: false);
     }
 
@@ -115,7 +102,19 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
         {
             CacheOriginalColors();
         }
+        CleanUnwantedBorders();
         ApplyVisualState(isOn, animateScale: false);
+    }
+
+    private void OnDisable()
+    {
+        StopBlinking();
+        if (punchCoroutine != null)
+        {
+            StopCoroutine(punchCoroutine);
+            punchCoroutine = null;
+        }
+        transform.localScale = baseScale;
     }
 
     private void Update()
@@ -128,7 +127,7 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
 
     /// <summary>
     /// Chuyển đổi qua lại giữa ON và OFF (Toggle).
-    /// Nhấn vào là ON (chuyển vàng + viền chạy sáng), nhấn lại lần nữa là OFF (chuyển lại như cũ).
+    /// Nhấn vào là ON (làm vàng nút + nhấp nháy êm ái), nhấn lại lần nữa là OFF (trở lại như cũ).
     /// </summary>
     [ContextMenu("🔄 Chuyển Đổi Trạng Thái (Toggle ON / OFF)")]
     public void Toggle()
@@ -143,17 +142,23 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     /// <summary>
     /// Thiết lập trạng thái BẬT (ON) hoặc TẮT (OFF) cho nút hành động.
     /// </summary>
-    /// <param name="active">True = ON (chuyển vàng + viền chạy sáng), False = OFF (trở về màu cũ)</param>
-    public void SetOn(bool active)
+    /// <param name="active">True = ON (vàng + nhấp nháy ko nhanh), False = OFF (trở về ban đầu)</param>
+    /// <param name="notify">Có bắn sự kiện OnToggleChanged hay không (mặc định true)</param>
+    public void SetOn(bool active, bool notify = true)
     {
+        if (isOn == active) return;
+
         isOn = active;
         ApplyVisualState(isOn, animateScale: punchScaleOnToggle);
-        OnToggleChanged?.Invoke(isOn);
+        if (notify)
+        {
+            OnToggleChanged?.Invoke(isOn);
+        }
 
-        Debug.Log($"🔘 [ActionButton] Nút 【{gameObject.name}】 -> {(isOn ? "<color=yellow>ON (Chuyển Vàng + Viền Chạy Sáng)</color>" : "<color=white>OFF (Chuyển Lại Như Cũ)</color>")}");
+        Debug.Log($"🔘 [ActionButton] Nút 【{gameObject.name}】 -> {(isOn ? "<color=yellow>ON (Làm Vàng + Nhấp Nháy)</color>" : "<color=white>OFF (Trở Về Ban Đầu)</color>")}");
     }
 
-    [ContextMenu("🔘 Bật Nút (Toggle ON - Vàng Kim & Viền Sáng Chạy)")]
+    [ContextMenu("🔘 Bật Nút (Toggle ON - Vàng & Nhấp Nháy)")]
     public void TurnOn()
     {
         SetOn(true);
@@ -166,7 +171,32 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     }
 
     /// <summary>
-    /// Áp dụng màu sắc và trạng thái viền sáng chạy theo ON / OFF.
+    /// Dọn dẹp triệt để các GameObject viền (ShineBorder / Border_Circle) nếu đã từng tạo trước đây.
+    /// </summary>
+    private void CleanUnwantedBorders()
+    {
+        Transform[] potentialBorders = new Transform[]
+        {
+            transform.Find("ShineBorder"),
+            transform.Find("Border_Circle"),
+            transform.Find("Border")
+        };
+
+        foreach (var borderTf in potentialBorders)
+        {
+            if (borderTf != null)
+            {
+                borderTf.gameObject.SetActive(false);
+                if (Application.isPlaying)
+                {
+                    Destroy(borderTf.gameObject);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Áp dụng màu sắc và trạng thái nhấp nháy theo ON / OFF.
     /// </summary>
     private void ApplyVisualState(bool active, bool animateScale)
     {
@@ -175,81 +205,24 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
         {
             CacheOriginalColors();
         }
-        EnsureShineBorder();
+
+        CleanUnwantedBorders();
 
         if (active)
         {
             // ══════════════════════════════════════════════════════════════
-            // TRẠNG THÁI ON: CHUYỂN SANG VÀNG KIM & VIỀN ÁNH SÁNG CHẠY
+            // TRẠNG THÁI ON: LÀM VÀNG NÚT & KÍCH HOẠT NHẤP NHÁY (KO NHANH)
             // ══════════════════════════════════════════════════════════════
-            if (iconImage != null)
-            {
-                iconImage.color = onColor;
-            }
-
-            if (labelText != null)
-            {
-                labelText.color = onColor;
-            }
-
-            if (legacyLabelText != null)
-            {
-                legacyLabelText.color = onColor;
-            }
-
-            if (buttonBackgroundImage != null && buttonBackgroundImage != iconImage)
-            {
-                buttonBackgroundImage.color = Color.Lerp(originalButtonBgColor, onColor, 0.45f);
-            }
-
-            // Kích hoạt viền sáng chạy
-            if (shineBorderObj != null)
-            {
-                shineBorderObj.SetActive(true);
-            }
-
-            if (shineMaterialInstance != null)
-            {
-                shineMaterialInstance.SetFloat("_EffectMode", 2.0f); // Mode 2: Chạy tia sáng vàng kim
-                shineMaterialInstance.SetFloat("_ButtonType", 1.0f);
-                shineMaterialInstance.SetColor("_GoldenOnColor", onColor);
-            }
+            SetDirectColor(onColor);
+            StartBlinking();
         }
         else
         {
             // ══════════════════════════════════════════════════════════════
-            // TRẠNG THÁI OFF: TẮT VIỀN SÁNG & HOÀN NGUYÊN VỀ MÀU CŨ BAN ĐẦU
+            // TRẠNG THÁI OFF: DỪNG NHẤP NHÁY & HOÀN NGUYÊN VỀ MÀU CŨ BAN ĐẦU
             // ══════════════════════════════════════════════════════════════
-            if (iconImage != null)
-            {
-                iconImage.color = originalIconColor;
-            }
-
-            if (labelText != null)
-            {
-                labelText.color = originalTextColor;
-            }
-
-            if (legacyLabelText != null)
-            {
-                legacyLabelText.color = originalLegacyTextColor;
-            }
-
-            if (buttonBackgroundImage != null && buttonBackgroundImage != iconImage)
-            {
-                buttonBackgroundImage.color = originalButtonBgColor;
-            }
-
-            // Tắt viền sáng chạy
-            if (shineBorderObj != null)
-            {
-                shineBorderObj.SetActive(false);
-            }
-
-            if (shineMaterialInstance != null)
-            {
-                shineMaterialInstance.SetFloat("_EffectMode", 0.0f);
-            }
+            StopBlinking();
+            RestoreOriginalColors();
         }
 
         if (animateScale && gameObject.activeInHierarchy)
@@ -259,85 +232,108 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
         }
     }
 
-    /// <summary>
-    /// Đảm bảo nút có GameObject Viền Sáng Chạy (ShineBorder).
-    /// Tự động sinh nếu chưa có sẵn, bạn KHÔNG cần phải tự dựng viền bằng tay!
-    /// </summary>
-    private void EnsureShineBorder()
+    private void SetDirectColor(Color color)
     {
-        if (shineBorderObj != null && shineMaterialInstance != null) return;
-
-        // 1. Tìm GameObject ShineBorder nếu đã có từ trước
-        if (shineBorderObj == null)
+        if (iconImage != null)
         {
-            Transform existing = transform.Find("ShineBorder") ?? 
-                                 transform.Find("Border_Circle") ?? 
-                                 transform.Find("Border") ?? 
-                                 transform.Find("Frame");
-            if (existing != null)
-            {
-                shineBorderObj = existing.gameObject;
-                shineBorderImage = shineBorderObj.GetComponent<Image>();
-            }
+            iconImage.color = color;
         }
 
-        // 2. Nếu chưa có: Tự động sinh GameObject ShineBorder làm con của nút
-        if (shineBorderObj == null && autoGenerateShineBorder)
+        if (labelText != null)
         {
-            shineBorderObj = new GameObject("ShineBorder", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-            shineBorderObj.transform.SetParent(transform, false);
-            shineBorderObj.transform.SetAsLastSibling();
-
-            RectTransform rt = shineBorderObj.GetComponent<RectTransform>();
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.offsetMin = -borderPadding;
-            rt.offsetMax = borderPadding;
-
-            shineBorderImage = shineBorderObj.GetComponent<Image>();
-            shineBorderImage.raycastTarget = false; // Tuyệt đối không cản trở click chuột của nút
-
-            if (customBorderSprite == null)
-            {
-#if UNITY_EDITOR
-                if (shape == ActionButtonShape.Circle)
-                {
-                    customBorderSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Image/UI/ui_thin_border_ring-Photoroom.png")
-                                        ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Image/UI/ActionBar_Card_Frame_Hollow.png");
-                }
-                else
-                {
-                    customBorderSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Image/UI/ActionBar_Card_Frame_Hollow.png")
-                                        ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Image/UI/ActionBar_Card_ThinBorder.png")
-                                        ?? UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Image/UI/ActionBar_Card_Ally_Hollow.png");
-                }
-#endif
-            }
-
-            if (customBorderSprite != null)
-            {
-                shineBorderImage.sprite = customBorderSprite;
-                shineBorderImage.type = customBorderSprite.border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple;
-            }
-
-            shineBorderObj.SetActive(false);
+            labelText.color = color;
         }
 
-        // 3. Khởi tạo Material riêng với Shader ánh sáng chạy UI/ActionButtonBorder
-        if (shineBorderImage != null && shineMaterialInstance == null)
+        if (legacyLabelText != null)
         {
-            if (shineBorderShader == null)
+            legacyLabelText.color = color;
+        }
+
+        if (buttonBackgroundImage != null && buttonBackgroundImage != iconImage)
+        {
+            buttonBackgroundImage.color = Color.Lerp(originalButtonBgColor, color, 0.45f);
+        }
+    }
+
+    private void RestoreOriginalColors()
+    {
+        if (iconImage != null)
+        {
+            iconImage.color = originalIconColor;
+        }
+
+        if (labelText != null)
+        {
+            labelText.color = originalTextColor;
+        }
+
+        if (legacyLabelText != null)
+        {
+            legacyLabelText.color = originalLegacyTextColor;
+        }
+
+        if (buttonBackgroundImage != null && buttonBackgroundImage != iconImage)
+        {
+            buttonBackgroundImage.color = originalButtonBgColor;
+        }
+    }
+
+    private void StartBlinking()
+    {
+        StopBlinking();
+        if (gameObject.activeInHierarchy)
+        {
+            blinkCoroutine = StartCoroutine(BlinkRoutine());
+        }
+    }
+
+    private void StopBlinking()
+    {
+        if (blinkCoroutine != null)
+        {
+            StopCoroutine(blinkCoroutine);
+            blinkCoroutine = null;
+        }
+    }
+
+    /// <summary>
+    /// Coroutine nhấp nháy màu vàng nhịp nhàng, tốc độ vừa phải, không quá nhanh.
+    /// </summary>
+    private IEnumerator BlinkRoutine()
+    {
+        while (isOn)
+        {
+            // Dao động hình sin êm dịu từ 0 tới 1 theo unscaledTime (chu kỳ ~ 1.9 giây)
+            float t = (Mathf.Sin(Time.unscaledTime * blinkSpeed) + 1.0f) * 0.5f;
+
+            // Màu dịu (dim) khi nhịp xuống: giữ sắc thái vàng kim ấm, giảm alpha & độ sáng nhẹ
+            Color dimColor = new Color(onColor.r * 0.75f, onColor.g * 0.75f, onColor.b * 0.25f, onColor.a * minBlinkAlphaRatio);
+            Color currentColor = Color.Lerp(dimColor, onColor, Mathf.SmoothStep(0f, 1f, t));
+
+            if (iconImage != null)
             {
-                shineBorderShader = Shader.Find("UI/ActionButtonBorder") ?? Shader.Find("UI/UltimateEnergyBorder");
+                iconImage.color = currentColor;
             }
 
-            if (shineBorderShader != null)
+            if (labelText != null)
             {
-                shineMaterialInstance = new Material(shineBorderShader);
-                shineBorderImage.material = shineMaterialInstance;
+                labelText.color = currentColor;
             }
+
+            if (legacyLabelText != null)
+            {
+                legacyLabelText.color = currentColor;
+            }
+
+            if (buttonBackgroundImage != null && buttonBackgroundImage != iconImage)
+            {
+                buttonBackgroundImage.color = Color.Lerp(originalButtonBgColor, currentColor, 0.5f);
+            }
+
+            yield return null;
         }
+
+        blinkCoroutine = null;
     }
 
     private IEnumerator PunchScaleRoutine()
@@ -456,7 +452,7 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
                 Image[] allImgs = GetComponentsInChildren<Image>(true);
                 foreach (var img in allImgs)
                 {
-                    if (img.gameObject.name == "ShineBorder" || img.gameObject.name.Contains("Border")) continue;
+                    if (img.gameObject.name.Contains("Border") || img.gameObject.name.Contains("Shine")) continue;
                     if (img.gameObject != gameObject)
                     {
                         iconImage = img;
@@ -489,15 +485,6 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
             {
                 buttonBackgroundImage = rootImg;
             }
-        }
-    }
-
-    private void OnDestroy()
-    {
-        if (shineMaterialInstance != null)
-        {
-            Destroy(shineMaterialInstance);
-            shineMaterialInstance = null;
         }
     }
 

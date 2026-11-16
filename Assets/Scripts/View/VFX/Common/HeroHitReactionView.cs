@@ -120,6 +120,7 @@ public class HeroHitReactionView : MonoBehaviour
     /// </summary>
     private void HandleTakeHit(DamageResult damage, HeroCombatController attacker)
     {
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         Vector3? attackerPos = attacker != null ? attacker.transform.position : (Vector3?)null;
         PlayHitFeedback(null, null, attackerPos, damage.IsCrit);
     }
@@ -129,6 +130,7 @@ public class HeroHitReactionView : MonoBehaviour
     /// </summary>
     private void HandleDied(HeroCombatController deadHero)
     {
+        if (CombatBattleController.Instance != null && CombatBattleController.Instance.IsSkippingBattle) return;
         PlayHitFeedback(null, null, null, false);
     }
 

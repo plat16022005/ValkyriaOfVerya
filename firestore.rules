@@ -7,34 +7,197 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Kiểm tra quyền Quản Trị Viên Tối Cao (Admin)
+    function isAdmin() {
+      return request.auth != null && (
+        request.auth.token.role in ['admin', 'Admin'] ||
+        (exists(/databases/$(database)/documents/Users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/Users/$(request.auth.uid)).data.Role in ['Admin', 'admin'])
+      );
+    }
+
+    // Kiểm tra quyền Admin hoặc Manager
+    function isAdminOrManager() {
+      return request.auth != null && (
+        request.auth.token.role in ['admin', 'manager', 'Admin', 'Manager'] ||
+        (exists(/databases/$(database)/documents/Users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/Users/$(request.auth.uid)).data.Role in ['Admin', 'Manager', 'admin', 'manager'])
+      );
+    }
+
     // Cấu hình game (GameInfo): Công khai đọc cho mọi người
-    // Chỉ Admin hoặc Manager (xác thực qua Custom Claims) mới được ghi từ Web
+    // Admin hoặc Manager đặc quyền điều chỉnh từ Web
     match /GameInfo/{document} {
       allow read: if true;
-      allow write: if request.auth != null &&
-                      request.auth.token.role in ['admin', 'manager'];
+      allow write: if isAdminOrManager();
     }
 
-    // Cấu hình thông số tướng (HeroConfigs): Công khai đọc cho game
-    // Chỉ Admin hoặc Manager mới được quyền điều chỉnh chỉ số từ Web
-    match /HeroConfigs/{document} {
+    // Cấu hình hệ thống trò chơi (GameConfig: Terms, Policy, ServerList...):
+    // Công khai đọc cho game client & web; chỉ Admin đặc quyền cập nhật
+    match /GameConfig/{document=**} {
       allow read: if true;
-      allow write: if request.auth != null &&
-                      request.auth.token.role in ['admin', 'manager'];
+      allow write: if isAdmin();
     }
 
-    // Hồ sơ người dùng: Người dùng chỉ đọc dữ liệu của chính mình (hoặc Admin được xem)
+    // Cấu hình thông số tướng & Subcollection Profile hiển thị web:
+    // Đọc công khai; Admin/Manager có quyền ghi
+    match /HeroConfigs/{document=**} {
+      allow read: if true;
+      allow write: if isAdminOrManager();
+    }
+
+    // Cấu hình vật phẩm, trang bị, nguyên liệu (ItemConfigs): Công khai đọc cho game
+    // Admin hoặc Manager đặc quyền điều chỉnh từ Web
+    match /ItemConfigs/{document} {
+      allow read: if true;
+      allow write: if isAdminOrManager();
+    }
+
+    // Cấu hình Banner Gacha theo mùa (GachaBanners):
+    // Công khai đọc cho Game Client (kể cả trước khi đăng nhập); chỉ Admin hoặc Manager được tạo/sửa từ Web
+    match /GachaBanners/{seasonId} {
+      allow read: if true;
+      allow write: if isAdminOrManager();
+    }
+
+    // Cấu hình máy chủ Gacha & công thức xác suất nội bộ (GachaServerConfigs):
+    // Chỉ Firebase Admin SDK (Cloud Functions / Server) truy cập độc quyền, từ chối mọi truy cập từ Client
+    match /GachaServerConfigs/{document=**} {
+      allow read, write: if false;
+    }
+
+    // Hồ sơ người dùng (Users):
+    // - ĐỌC CÔNG KHAI (allow read: if true) để kiểm tra trạng thái tài khoản (IsBanned, Role, Profile) mượt mà không lỗi missing quyền
+    // - TẠO MỚI (create): Admin được tạo mọi role; Manager chỉ được tạo role không đặc quyền; Người dùng tự đăng ký chỉ được tạo role player, IsBanned=false, Status=active
+    // - CẬP NHẬT (update): Chống FieldValue.delete() và leo thang đặc quyền:
+    //   + Admin: toàn quyền
+    //   + Manager: không được sửa tài khoản Admin/Manager khác, không được đổi role bất kỳ ai thành Admin/Manager, không được tự đổi role của chính mình
+    //   + Người dùng: tài khoản không bị ban, giữ nguyên tuyệt đối Role, IsBanned, Status
+    // - XÓA (delete): Chỉ Admin
     match /Users/{userId} {
-      allow read: if request.auth != null &&
-                  (request.auth.uid == userId || request.auth.token.role in ['admin', 'manager']);
-      allow write: if request.auth != null && request.auth.uid == userId;
+      allow read: if true;
+      allow create: if request.auth != null && (
+        isAdmin() ||
+        (
+          isAdminOrManager() &&
+          request.resource.data.get('Role', 'player') in ['player', 'tester', 'whitelist', 'developer']
+        ) ||
+        (
+          request.auth.uid == userId &&
+          request.resource.data.get('Role', 'player') == 'player' &&
+          request.resource.data.get('IsBanned', false) == false &&
+          request.resource.data.get('Status', 'active') == 'active'
+        )
+      );
+      allow update: if request.auth != null && (
+        isAdmin() ||
+        (
+          isAdminOrManager() &&
+          (
+            (
+              request.auth.uid != userId &&
+              !(resource.data.get('Role', 'player') in ['admin', 'Admin', 'manager', 'Manager']) &&
+              (
+                request.resource.data.get('Role', 'player') == resource.data.get('Role', 'player') ||
+                request.resource.data.get('Role', 'player') in ['player', 'tester', 'whitelist', 'developer']
+              )
+            ) ||
+            (
+              request.auth.uid == userId &&
+              resource.data.get('IsBanned', false) == false &&
+              request.resource.data.get('Role', 'player') == resource.data.get('Role', 'player') &&
+              request.resource.data.get('IsBanned', false) == resource.data.get('IsBanned', false) &&
+              request.resource.data.get('Status', 'active') == resource.data.get('Status', 'active')
+            )
+          )
+        ) ||
+        (
+          request.auth.uid == userId &&
+          resource.data.get('IsBanned', false) == false &&
+          request.resource.data.get('Role', 'player') == resource.data.get('Role', 'player') &&
+          request.resource.data.get('IsBanned', false) == resource.data.get('IsBanned', false) &&
+          request.resource.data.get('Status', 'active') == resource.data.get('Status', 'active')
+        )
+      );
+      allow delete: if isAdmin();
+
+      // Phân quyền chi tiết cho tài khoản Manager (Subcollection Permissions):
+      // Chỉ Admin tối cao mới được cấp hoặc sửa đổi quyền hạn (Manager không được tự cấp quyền)
+      match /Permissions/{permissionId} {
+        allow read: if true;
+        allow write: if isAdmin();
+      }
     }
 
-    // Bộ đếm tài khoản: Cho phép đọc đối với người dùng đã xác thực
-    // Nghiêm cấm client ghi trực tiếp; toàn bộ ghi qua Cloud Functions Admin SDK
-    match /Counters/{counterId} {
-      allow read: if request.auth != null;
-      allow write: if false;
+    // Cấu hình hệ thống (SystemConfig): Công khai đọc cho mọi người (Điều khoản, Chính sách, Link tải...)
+    // CHỈ CÓ ADMIN mới có quyền sửa đổi và xuất bản
+    match /SystemConfig/{document} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Bộ đếm tài khoản & thông số hệ thống (Counters & DailyStats subcollections):
+    // Công khai đọc; ghi qua Cloud Functions Admin SDK, chỉ Admin có quyền ghi trực tiếp
+    match /Counters/{document=**} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Nhật ký hoạt động hệ thống (Logs):
+    // Công khai đọc; người dùng đã đăng nhập chỉ được ghi log mới (create), chỉ Admin mới được sửa/xóa
+    match /Logs/{document=**} {
+      allow read: if true;
+      allow create: if request.auth != null;
+      allow update, delete: if isAdmin();
+    }
+
+    // Nhật ký kiểm toán quản trị CMS (AdminAuditLogs): Bảo vệ thông tin nhạy cảm (UpdatedBy, Email Admin...)
+    // Admin hoặc Manager có quyền đọc và ghi log mới; tuyệt đối không thể sửa hoặc xóa (Append-Only / Immutable Audit)
+    match /AdminAuditLogs/{document=**} {
+      allow read, create: if isAdminOrManager();
+      allow update, delete: if false;
+    }
+
+    // Kiểm tra dữ liệu bài viết Blog hợp lệ (dùng chung cho create và update)
+    function isValidBlog(data) {
+      return data.keys().hasAll(['Title', 'Category', 'Content', 'Status', 'AuthorId'])
+        && data.Title is string && data.Title.size() > 0 && data.Title.size() <= 200
+        && data.Category is string && data.Category.size() <= 100
+        && data.Content is string && data.Content.size() <= 900000
+        && data.Status in ['Draft', 'Published']
+        && data.AuthorId is string && data.AuthorId.size() <= 128
+        && (!('Slug' in data) || (data.Slug is string && data.Slug.size() <= 250))
+        && (!('Excerpt' in data) || (data.Excerpt is string && data.Excerpt.size() <= 1000))
+        && (!('CoverUrl' in data) || (data.CoverUrl is string && data.CoverUrl.size() <= 2048))
+        && (!('AuthorName' in data) || (data.AuthorName is string && data.AuthorName.size() <= 200))
+        && (!('CreatedAt' in data) || data.CreatedAt is number)
+        && (!('UpdatedAt' in data) || data.UpdatedAt is number)
+        && (!('PublishedAt' in data) || data.PublishedAt == null || data.PublishedAt is number)
+        && (!('FacebookPostId' in data) || data.FacebookPostId == null || (data.FacebookPostId is string && data.FacebookPostId.size() <= 200))
+        && (!('FacebookPostUrl' in data) || data.FacebookPostUrl == null || (data.FacebookPostUrl is string && data.FacebookPostUrl.size() <= 2048))
+        && (!('FacebookPublishedAt' in data) || data.FacebookPublishedAt == null || data.FacebookPublishedAt is number)
+        && (!('FacebookAutoReplyEnabled' in data) || data.FacebookAutoReplyEnabled == null || data.FacebookAutoReplyEnabled is bool)
+        && (!('FacebookAutoReplyMessage' in data) || data.FacebookAutoReplyMessage == null || (data.FacebookAutoReplyMessage is string && data.FacebookAutoReplyMessage.size() <= 2000))
+        && (!('FacebookRepliedCommentIds' in data) || (data.FacebookRepliedCommentIds is list && data.FacebookRepliedCommentIds.size() <= 5000));
+    }
+
+    // Bài viết Blog (Blogs):
+    // - ĐỌC: mọi người chỉ đọc được bài đã xuất bản (Published); Admin/Manager đọc được cả bản nháp
+    // - GHI: chỉ Admin hoặc Manager; AuthorId không được thay đổi sau khi tạo
+    match /Blogs/{postId} {
+      allow read: if resource.data.Status == 'Published' || isAdminOrManager();
+      allow create: if isAdminOrManager()
+        && isValidBlog(request.resource.data)
+        && request.resource.data.AuthorId == request.auth.uid;
+      allow update: if isAdminOrManager()
+        && isValidBlog(request.resource.data)
+        && request.resource.data.AuthorId == resource.data.AuthorId;
+      allow delete: if isAdminOrManager();
+
+      // Bình luận Facebook đã được tự động trả lời: chỉ Admin hoặc Manager đọc/ghi
+      match /FacebookRepliedComments/{commentId} {
+        allow read, write: if isAdminOrManager();
+      }
     }
 
   }

@@ -48,6 +48,8 @@ public class FloatingDamageTextItem : MonoBehaviour
     [SerializeField] private Color healColor = new Color(0.2f, 0.95f, 0.45f, 1f); // Xanh lá ngọc hồi máu
     [SerializeField] private Color shieldColor = new Color(0.3f, 0.8f, 1f, 1f); // Xanh băng giáp ảo
     [SerializeField] private Color missColor = new Color(0.75f, 0.75f, 0.75f, 1f); // Xám bạc né đòn
+    [SerializeField] private Color parryColor = new Color(0.2f, 0.85f, 1f, 1f); // Xanh cyan đỡ đòn
+    [SerializeField] private Color counterColor = new Color(1f, 0.45f, 0.15f, 1f); // Cam lửa phản đòn (Counter)
     [SerializeField] private Color extraTurnColor = new Color(1f, 0.88f, 0.2f, 1f); // Vàng ánh kim lượt bổ sung
 
     private Camera mainCamera;
@@ -142,7 +144,7 @@ public class FloatingDamageTextItem : MonoBehaviour
 
         // 3. Khởi chạy Coroutine chuyển động nảy và bay lên
         if (activeMotionCoroutine != null) StopCoroutine(activeMotionCoroutine);
-        bool isPunchy = type == DamageTextType.Critical || type == DamageTextType.ExtraTurn;
+        bool isPunchy = type == DamageTextType.Critical || type == DamageTextType.ExtraTurn || type == DamageTextType.Parry || type == DamageTextType.Counter;
         activeMotionCoroutine = StartCoroutine(MotionRoutine(initialPos, isPunchy));
     }
 
@@ -154,6 +156,25 @@ public class FloatingDamageTextItem : MonoBehaviour
                 currentColor = critColor;
                 // Dùng thẻ <size=50%> để thu nhỏ riêng chữ CRIT!, con số {content} bên dưới vẫn giữ nguyên 100% size
                 textMesh.text = $"<size=50%>CRIT!</size>\n{content}";
+                textMesh.fontStyle = FontStyles.Bold;
+                break;
+
+            case DamageTextType.Parry:
+                currentColor = parryColor;
+                textMesh.text = $"<size=50%>PARRY!</size>\n{content}";
+                textMesh.fontStyle = FontStyles.Bold;
+                break;
+
+            case DamageTextType.Counter:
+                currentColor = counterColor;
+                if (string.IsNullOrEmpty(content) || content.Equals("COUNTER!", StringComparison.OrdinalIgnoreCase))
+                {
+                    textMesh.text = "COUNTER!";
+                }
+                else
+                {
+                    textMesh.text = $"<size=50%>COUNTER!</size>\n{content}";
+                }
                 textMesh.fontStyle = FontStyles.Bold;
                 break;
 

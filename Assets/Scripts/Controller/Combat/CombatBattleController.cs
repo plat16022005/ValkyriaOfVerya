@@ -103,7 +103,59 @@ public class CombatBattleController : MonoBehaviour
     public bool IsManualPlayerTurns
     {
         get => manualPlayerTurns;
-        set => manualPlayerTurns = value;
+        set => SetAutoBattle(!value);
+    }
+
+    /// <summary>
+    /// Cho biết trận đấu có đang ở chế độ Tự Động (Auto-Battle) hay không.
+    /// Khi BẬT: Tất cả Tướng Đồng Minh (Ally) sẽ tự động hành động tương tự như Kẻ Địch (Enemy),
+    /// bao gồm tự động xả Tuyệt Kỹ chen lượt khi đầy 100 Nộ, dùng Chiến Kỹ nếu đủ SP và đánh thường nạp điểm.
+    /// </summary>
+    public bool IsAutoBattle
+    {
+        get => !manualPlayerTurns;
+        set => SetAutoBattle(value);
+    }
+
+    /// <summary>Bắn ra khi trạng thái Tự Động (Auto-Battle) thay đổi: (isAuto).</summary>
+    public event Action<bool> OnAutoBattleToggled;
+
+    /// <summary>
+    /// Bật hoặc tắt chế độ Tự Động (Auto Battle).
+    /// </summary>
+    public void SetAutoBattle(bool enabled)
+    {
+        manualPlayerTurns = !enabled;
+        Debug.Log($"🤖 [CombatBattleController] Chế độ Tự Động (Auto Battle): {(enabled ? "<color=yellow>BẬT (Allies tự động đánh & xả nộ như quái)</color>" : "<color=white>TẮT (Điều khiển tay)</color>")}");
+
+        OnAutoBattleToggled?.Invoke(enabled);
+
+        if (enabled)
+        {
+            // 1. Nếu đang dừng chờ người chơi bấm chiêu, lập tức hủy chờ và cho Tướng tự đánh ngay
+            if (IsWaitingForPlayerInput)
+            {
+                Debug.Log("🤖 [CombatBattleController] Đang trong lượt Phe Ta -> Tự động ra chiêu ngay lập tức!");
+                IsWaitingForPlayerInput = false;
+                hasReceivedPlayerInput = false;
+                if (skillPanelUI != null)
+                {
+                    skillPanelUI.HandleTurnEnded();
+                }
+            }
+
+            // 2. Kích hoạt xả Tuyệt Kỹ ngay cho bất kỳ Ally nào đã sẵn sàng 100 Nộ
+            if (Allies != null)
+            {
+                foreach (var ally in Allies)
+                {
+                    if (ally != null && ally.CanUnleashUltimate)
+                    {
+                        CheckAndTriggerAutoUltimate(ally);
+                    }
+                }
+            }
+        }
     }
 
     [Header("── Cơ Chế Tuyệt Kỹ Chen Lượt Kẻ Địch (Enemy Cut-In Ultimate) ──")]
@@ -122,6 +174,13 @@ public class CombatBattleController : MonoBehaviour
     [Header("── Bảng Tổng Sát Thương (Total Damage Panel) ────────")]
     [SerializeField] private PanelTotalDameUI totalDamePanelUI;
     public PanelTotalDameUI TotalDamePanelUI => totalDamePanelUI;
+
+    [Header("── Bảng Thống Kê Chi Tiết Sát Thương (Dame Detail Panel) ──")]
+    [SerializeField] private PanelDameDetailUI dameDetailPanelUI;
+    public PanelDameDetailUI DameDetailPanelUI => dameDetailPanelUI;
+
+    /// <summary>Cho biết trận đấu có đang trong quá trình mô phỏng nhanh để Skip trận hay không.</summary>
+    public bool IsSkippingBattle { get; private set; }
 
     /// <summary>Cho biết trận đấu có đang tạm dừng chờ người chơi bấm nút chọn chiêu hay không.</summary>
     public bool IsWaitingForPlayerInput { get; private set; }
@@ -156,6 +215,8 @@ public class CombatBattleController : MonoBehaviour
     private void Start()
     {
         EnsureSkillPanelAttached();
+        EnsureAutoBattleToggleControllerAttached();
+        EnsureBattleSkipControllerAttached();
 
         // Tự động kết nối TurnIndicatorManager để hiển thị VFX chỉ định lượt
         if (TurnIndicatorManager.Instance != null)
@@ -173,6 +234,11 @@ public class CombatBattleController : MonoBehaviour
         if (totalDamePanelUI == null)
         {
             totalDamePanelUI = PanelTotalDameUI.EnsureInstanceAvailable();
+        }
+
+        if (dameDetailPanelUI == null)
+        {
+            dameDetailPanelUI = FindFirstObjectByType<PanelDameDetailUI>(FindObjectsInactive.Include);
         }
 
         if (autoStartOnPlay)
@@ -213,6 +279,38 @@ public class CombatBattleController : MonoBehaviour
         {
             skillPanelUI.ConnectToBattleController(this);
             Debug.Log($"🔧 [CombatBattleController] Đã kết nối thành công với CombatSkillPanelUI trên '{skillPanelUI.gameObject.name}'!");
+        }
+    }
+
+    public void EnsureAutoBattleToggleControllerAttached()
+    {
+        if (FindFirstObjectByType<AutoBattleToggleController>(FindObjectsInactive.Include) != null) return;
+
+        var allObjects = Resources.FindObjectsOfTypeAll<GameObject>();
+        foreach (var go in allObjects)
+        {
+            if (go.name.Equals("Auto", StringComparison.OrdinalIgnoreCase) && go.scene.isLoaded)
+            {
+                var toggleCtrl = go.GetComponent<AutoBattleToggleController>() ?? go.AddComponent<AutoBattleToggleController>();
+                Debug.Log($"🤖 [CombatBattleController] Đã tự động kết nối AutoBattleToggleController với nút '{go.name}'!");
+                break;
+            }
+        }
+    }
+
+    public void EnsureBattleSkipControllerAttached()
+    {
+        if (FindFirstObjectByType<BattleSkipController>(FindObjectsInactive.Include) != null) return;
+
+        var allObjects = Resources.FindObjectsOfTypeAll<GameObject>();
+        foreach (var go in allObjects)
+        {
+            if (go.name.Equals("Skip", StringComparison.OrdinalIgnoreCase) && go.scene.isLoaded)
+            {
+                var skipCtrl = go.GetComponent<BattleSkipController>() ?? go.AddComponent<BattleSkipController>();
+                Debug.Log($"⏩ [CombatBattleController] Đã tự động kết nối BattleSkipController với nút '{go.name}'!");
+                break;
+            }
         }
     }
 
@@ -268,6 +366,11 @@ public class CombatBattleController : MonoBehaviour
         BattleManager.OnTurnStarted += (hero) => OnTurnStarted?.Invoke(hero);
         BattleManager.OnTurnFinished += (hero) => OnTurnFinished?.Invoke(hero);
         BattleManager.OnBattleEnded += (state) => OnBattleEnded?.Invoke(state);
+
+        if (dameDetailPanelUI != null)
+        {
+            dameDetailPanelUI.SetupHeroes(this);
+        }
 
         Debug.Log(BattleGrid.GetAsciiGrid());
         Debug.Log("✅ [CombatBattleController] Đã chuẩn bị xong chiến trường! Sẵn sàng bấm Bắt Đầu Trận Đấu.");
@@ -360,7 +463,7 @@ public class CombatBattleController : MonoBehaviour
         OnBattleStarted?.Invoke();
         Debug.Log("✅ [CombatBattleController] Đã kết toán xong giai đoạn đầu trận! Sẵn sàng giao tranh.");
 
-        // Kiểm tra nếu có Kẻ Địch khởi đầu trận đấu đã đầy 100 Nộ thì kích hoạt chen lượt
+        // Kiểm tra nếu có Kẻ Địch hoặc Tướng Phe Ta (khi bật Auto) khởi đầu trận đấu đã đầy 100 Nộ thì kích hoạt chen lượt
         if (Enemies != null)
         {
             foreach (var enemy in Enemies)
@@ -368,6 +471,17 @@ public class CombatBattleController : MonoBehaviour
                 if (enemy != null && enemy.CanUnleashUltimate)
                 {
                     CheckAndTriggerAutoUltimate(enemy);
+                }
+            }
+        }
+
+        if (!manualPlayerTurns && Allies != null)
+        {
+            foreach (var ally in Allies)
+            {
+                if (ally != null && ally.CanUnleashUltimate)
+                {
+                    CheckAndTriggerAutoUltimate(ally);
                 }
             }
         }
@@ -523,6 +637,21 @@ public class CombatBattleController : MonoBehaviour
                     }
                     else if (activeHero != null && !activeHero.IsDead && BattleManager.State == BattleState.InProgress)
                     {
+                        // Nếu chuyển sang Auto giữa lúc đang chờ: kiểm tra xả nộ trước nếu đủ
+                        if (activeHero.CanUnleashUltimate)
+                        {
+                            RequestUltimate(activeHero);
+                            while (IsExecutingUltimate || HasPendingUltimates)
+                            {
+                                yield return null;
+                            }
+
+                            if (activeHero == null || activeHero.IsDead || BattleManager.State != BattleState.InProgress)
+                            {
+                                break;
+                            }
+                        }
+
                         BattleManager.ExecuteTurnAction(verboseLog: true);
                     }
 
@@ -629,6 +758,7 @@ public class CombatBattleController : MonoBehaviour
     private static bool IsHeroActing(HeroCombatController hero)
     {
         if (hero == null) return false;
+        if (hero.HasPendingCounter) return true;
         var animView = hero.GetComponent<HeroCombatAnimationView>() ?? hero.GetComponentInChildren<HeroCombatAnimationView>();
         return animView != null && animView.IsActing;
     }
@@ -641,10 +771,150 @@ public class CombatBattleController : MonoBehaviour
 
         float timer = 0f;
         float maxWait = 15.0f;
-        while (animView.IsActing && timer < maxWait)
+        while ((animView.IsActing || hero.HasPendingCounter) && timer < maxWait)
         {
             timer += Time.deltaTime;
             yield return null;
+        }
+    }
+
+    // ── BƯỚC 4.5: BỎ QUA TRẬN ĐẤU (SKIP BATTLE) ──────────────────────────────
+
+    /// <summary>
+    /// Chuẩn bị môi trường để Skip trận đấu: Ngắt toàn bộ Coroutine diễn họa,
+    /// thu hồi spotlight, làm sạch hàng đợi hiệu ứng và bật cờ IsSkippingBattle.
+    /// Được gọi bởi BattleSkipController trước khi chạy BattleSkipService.
+    /// </summary>
+    public void BeginSkipBattle()
+    {
+        IsSkippingBattle = true;
+
+        if (autoBattleCoroutine != null)
+        {
+            StopCoroutine(autoBattleCoroutine);
+            autoBattleCoroutine = null;
+        }
+
+        if (processUltimateQueueCoroutine != null)
+        {
+            StopCoroutine(processUltimateQueueCoroutine);
+            processUltimateQueueCoroutine = null;
+        }
+
+        if (combatStartCoroutine != null)
+        {
+            StopCoroutine(combatStartCoroutine);
+            combatStartCoroutine = null;
+        }
+
+        IsCombatStarting = false;
+        IsExecutingUltimate = false;
+        CurrentUltimateCaster = null;
+        IsWaitingForPlayerInput = false;
+        hasReceivedPlayerInput = false;
+
+        EffectPresentationQueue.IsStaggering = false;
+        if (UltimateSpotlightView.Instance != null)
+        {
+            UltimateSpotlightView.Instance.RestoreLightingImmediate();
+        }
+    }
+
+    /// <summary>
+    /// Hoàn tất Skip trận đấu sau khi BattleSkipService đã tính toán xong:
+    /// Đồng bộ lại Máu/Khiên/Nộ, tư thế tử trận, dọn dẹp Turn Indicator, bắn OnBattleEnded và mở Panel Thắng/Thua.
+    /// </summary>
+    public void EndSkipBattle(BattleSkipResult result)
+    {
+        SyncBattlefieldVisualsAfterSkip();
+
+        if (skillPanelUI != null)
+        {
+            skillPanelUI.HandleTurnEnded();
+        }
+
+        IsSkippingBattle = false;
+        OnBattleEnded?.Invoke(result.FinalState);
+
+        if (totalDamePanelUI != null)
+        {
+            totalDamePanelUI.Hide();
+        }
+
+        if (dameDetailPanelUI != null)
+        {
+            dameDetailPanelUI.RefreshAllViews(immediate: true);
+        }
+    }
+
+    /// <summary>
+    /// Bỏ qua phần còn lại của trận đấu (Skip Battle).
+    /// Ủy quyền thực thi cho BattleSkipController (nơi trực tiếp quản lý và gọi BattleSkipService).
+    /// </summary>
+    [ContextMenu("⏩ Bỏ Qua Trận Đấu (Skip Battle)")]
+    public void SkipBattle()
+    {
+        if (BattleManager == null || BattleManager.State != BattleState.InProgress)
+        {
+            Debug.LogWarning("⚠️ [CombatBattleController] Không thể Skip: Trận đấu chưa bắt đầu hoặc đã kết thúc!");
+            return;
+        }
+
+        if (BattleSkipController.Instance != null)
+        {
+            BattleSkipController.Instance.ExecuteSkip();
+        }
+        else
+        {
+            BeginSkipBattle();
+            IBattleSkipService fallbackService = new BattleSkipService();
+            BattleSkipResult result = fallbackService.FastResolve(BattleManager);
+            EndSkipBattle(result);
+        }
+    }
+
+    private void SyncBattlefieldVisualsAfterSkip()
+    {
+        List<HeroCombatController> allHeroes = new List<HeroCombatController>();
+        if (Allies != null) allHeroes.AddRange(Allies);
+        if (Enemies != null) allHeroes.AddRange(Enemies);
+
+        foreach (var hero in allHeroes)
+        {
+            if (hero == null) continue;
+
+            // Cập nhật lại UI thanh máu, nộ, giáp ảo
+            hero.NotifyHpChanged();
+            hero.NotifyShieldChanged();
+            hero.NotifyRageChanged();
+
+            var statusBar = hero.GetComponentInChildren<HeroStatusBarView>(true);
+            if (statusBar != null)
+            {
+                statusBar.RefreshCurrentState();
+            }
+
+            var animView = hero.GetComponent<HeroCombatAnimationView>() ?? hero.GetComponentInChildren<HeroCombatAnimationView>();
+
+            if (hero.IsDead)
+            {
+                if (animView != null)
+                {
+                    animView.TriggerDie();
+                }
+            }
+            else
+            {
+                if (animView != null)
+                {
+                    animView.ResetAllActionBools();
+                }
+            }
+        }
+
+        if (TurnIndicatorManager.Instance != null)
+        {
+            TurnIndicatorManager.Instance.Hide(immediate: true);
         }
     }
 
@@ -1138,16 +1408,29 @@ public class CombatBattleController : MonoBehaviour
                     StepNextTurn();
                 }
 
+                string autoModeLabel = !manualPlayerTurns 
+                    ? "🤖 Auto: <color=yellow>BẬT (Allies tự đánh như quái)</color>" 
+                    : "🤖 Auto: <color=white>TẮT (Điều khiển tay)</color>";
+                if (GUILayout.Button(autoModeLabel, GUILayout.Height(30)))
+                {
+                    SetAutoBattle(manualPlayerTurns);
+                }
+
+                if (GUILayout.Button("⏩ Skip Trận Đấu (Fast Resolve)", GUILayout.Height(30)))
+                {
+                    SkipBattle();
+                }
+
                 if (autoBattleCoroutine == null)
                 {
-                    if (GUILayout.Button("⏩ Tự Động Đánh (Auto Battle)", GUILayout.Height(32)))
+                    if (GUILayout.Button("⏩ Vòng Lặp Trận Đấu (Run Battle Loop)", GUILayout.Height(32)))
                     {
                         RunAutoBattle();
                     }
                 }
                 else
                 {
-                    if (GUILayout.Button("⏸️ Tạm Dừng Tự Động (Pause Auto)", GUILayout.Height(32)))
+                    if (GUILayout.Button("⏸️ Tạm Dừng Vòng Lặp (Pause Battle Loop)", GUILayout.Height(32)))
                     {
                         StopCoroutine(autoBattleCoroutine);
                         autoBattleCoroutine = null;

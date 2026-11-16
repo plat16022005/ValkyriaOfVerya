@@ -55,7 +55,7 @@ public class DraggableHero : MonoBehaviour
         set
         {
             canDrag = value;
-            if (!canDrag && (IsDragging || isClickToPlaceMode))
+            if (!canDrag && (IsDragging || CurrentlyDraggedHero == this))
             {
                 CancelDrag();
             }
@@ -66,6 +66,12 @@ public class DraggableHero : MonoBehaviour
     public FormationSlotView CurrentSlot { get; set; }
     public Vector3 DefaultBenchPosition { get; set; }
     public bool IsDragging { get; private set; }
+
+    /// <summary>
+    /// Tướng duy nhất đang được kéo trên toàn bộ lưới (quản lý tập trung chống tranh chấp).
+    /// </summary>
+    public static DraggableHero CurrentlyDraggedHero { get; private set; }
+    private static int lastInputFrame = -1;
 
     private Camera mainCamera;
     private FormationGridController gridController;
@@ -107,9 +113,12 @@ public class DraggableHero : MonoBehaviour
     /// </summary>
     public void CancelDrag(bool returnToPrevious = false)
     {
-        bool wasDragging = IsDragging || isClickToPlaceMode;
+        bool wasDragging = IsDragging || CurrentlyDraggedHero == this;
         IsDragging = false;
-        isClickToPlaceMode = false;
+        if (CurrentlyDraggedHero == this)
+        {
+            CurrentlyDraggedHero = null;
+        }
 
         if (heroCollider != null)
         {
@@ -161,14 +170,13 @@ public class DraggableHero : MonoBehaviour
     }
 
     private float dragStartTime;
-    private bool isClickToPlaceMode = false;
 
     private void Update()
     {
         // 1. Nếu bị vô hiệu hóa kéo thả hoặc đang trong trận chiến -> cấm thao tác
         if (!canDrag || IsCombatActive())
         {
-            if (IsDragging || isClickToPlaceMode)
+            if (CurrentlyDraggedHero == this)
             {
                 CancelDrag();
             }
@@ -181,7 +189,7 @@ public class DraggableHero : MonoBehaviour
             gridController = FindAnyObjectByType<FormationGridController>();
             if (gridController == null)
             {
-                if (IsDragging || isClickToPlaceMode)
+                if (CurrentlyDraggedHero == this)
                 {
                     CancelDrag();
                 }
@@ -189,60 +197,125 @@ public class DraggableHero : MonoBehaviour
             }
         }
 
-        if (mainCamera == null)
+        if (mainCamera == null || !mainCamera.isActiveAndEnabled)
         {
             mainCamera = Camera.main;
             if (mainCamera == null) return;
         }
 
-        // 3. Chế độ Click-To-Place (nhấp vào tướng -> tướng bay theo chuột -> nhấp vào ô để đặt)
-        if (isClickToPlaceMode)
+        // 3. Nếu ĐANG CÓ TƯỚNG ĐƯỢC KÉO:
+        if (CurrentlyDraggedHero != null)
         {
-            FollowPointer();
-
-            // Nếu người chơi nhấp chuột lần nữa để đặt tướng
-            if (IsPointerDown())
+            // Chỉ tướng đang kéo mới bám theo con trỏ và nhận sự kiện nhả chuột
+            if (CurrentlyDraggedHero == this)
             {
-                isClickToPlaceMode = false;
-                EndDrag();
-                return;
-            }
-        }
-        // 4. Chế độ Kéo Rê (Giữ chuột kéo -> Thả chuột ra để đặt)
-        else if (IsDragging)
-        {
-            FollowPointer();
+                FollowPointer();
 
-            if (IsPointerUp())
-            {
-                // Nếu người chơi chỉ click cực nhanh (< 0.22s) mà không di chuyển chuột -> chuyển sang chế độ Click-to-Place
-                if (Time.time - dragStartTime < 0.22f && Vector3.Distance(transform.position, dragStartPos) < 0.2f)
+                if (IsPointerUp())
                 {
-                    isClickToPlaceMode = true;
-                    return;
+                    EndDrag();
                 }
-
-                EndDrag();
             }
+            return;
         }
-        // 5. Nhân vật đang đứng yên: Kiểm tra nhấp chuột để bắt đầu cầm tướng
-        else
+
+        // 4. Nếu CHƯA CÓ TƯỚNG NÀO ĐƯỢC KÉO:
+        // Đảm bảo chỉ 1 lần quét input duy nhất trong frame này cho toàn bộ các Hero
+        if (Time.frameCount != lastInputFrame && IsPointerDown())
         {
-            if (IsPointerDown())
+            lastInputFrame = Time.frameCount;
+
+            DraggableHero targetHero = FindHeroUnderPointer();
+            if (targetHero != null)
             {
-                Ray ray = mainCamera.ScreenPointToRay(GetPointerScreenPosition());
-                if (Physics.Raycast(ray, out RaycastHit hit, 100f))
-                {
-                    if (hit.collider == heroCollider || hit.transform.IsChildOf(transform))
-                    {
-                        StartDrag();
-                    }
-                }
+                targetHero.StartDrag();
             }
         }
     }
 
-    private void StartDrag()
+    /// <summary>
+    /// Tìm chính xác Tướng nằm dưới con trỏ chuột dựa trên Raycast và khoảng cách màn hình trực quan.
+    /// </summary>
+    private static DraggableHero FindHeroUnderPointer()
+    {
+        Camera cam = Camera.main;
+        if (cam == null) return null;
+
+        Vector2 pointerPos = GetPointerScreenPosition();
+
+        // Kiểm tra hợp lệ: Bỏ qua nếu con trỏ đang nằm trên UI (Card / Nút bấm)
+        if (UnityEngine.EventSystems.EventSystem.current != null && 
+            UnityEngine.EventSystems.EventSystem.current.IsPointerOverGameObject())
+        {
+            return null;
+        }
+
+        // Kiểm tra hợp lệ: Bỏ qua nếu tọa độ nằm ngoài kích thước màn hình
+        if (pointerPos.x < 0 || pointerPos.x > Screen.width || pointerPos.y < 0 || pointerPos.y > Screen.height)
+        {
+            return null;
+        }
+
+        Ray ray = cam.ScreenPointToRay(pointerPos);
+
+        // 1. RaycastAll để tìm tất cả vật thể bị tia chiếu qua
+        RaycastHit[] hits = Physics.RaycastAll(ray, 100f);
+        DraggableHero bestHero = null;
+        float minScreenDistance = float.MaxValue;
+        float maxAllowedScreenDist = Mathf.Max(80f, Screen.height * 0.15f);
+
+        foreach (var hit in hits)
+        {
+            var hero = hit.collider.GetComponentInParent<DraggableHero>();
+            if (hero == null) hero = hit.collider.GetComponent<DraggableHero>();
+
+            if (hero != null && hero.CanDrag && !hero.IsCombatActive())
+            {
+                // Ưu tiên nhân vật có tâm chiếu trên màn hình gần với con trỏ chuột nhất
+                Vector3 heroCenterWorld = hero.transform.position + Vector3.up * 0.9f;
+                Vector3 screenPos = cam.WorldToScreenPoint(heroCenterWorld);
+                if (screenPos.z > 0)
+                {
+                    float dist = Vector2.Distance(pointerPos, new Vector2(screenPos.x, screenPos.y));
+                    if (dist < minScreenDistance && dist < maxAllowedScreenDist)
+                    {
+                        minScreenDistance = dist;
+                        bestHero = hero;
+                    }
+                }
+            }
+        }
+
+        if (bestHero != null)
+        {
+            return bestHero;
+        }
+
+        // 2. Proximity Fallback: Nếu chạm hơi lệch mép Collider (dung sai ~8% chiều cao màn hình)
+        DraggableHero[] allHeroes = Object.FindObjectsByType<DraggableHero>(FindObjectsSortMode.None);
+        float minNearbyDist = Mathf.Max(60f, Screen.height * 0.08f);
+
+        foreach (var hero in allHeroes)
+        {
+            if (hero == null || !hero.isActiveAndEnabled || !hero.CanDrag || hero.IsCombatActive()) continue;
+
+            Vector3 heroCenterWorld = hero.transform.position + Vector3.up * 0.9f;
+            Vector3 screenPos = cam.WorldToScreenPoint(heroCenterWorld);
+            if (screenPos.z > 0)
+            {
+                float dist = Vector2.Distance(pointerPos, new Vector2(screenPos.x, screenPos.y));
+                if (dist < minNearbyDist)
+                {
+                    minNearbyDist = dist;
+                    bestHero = hero;
+                }
+            }
+        }
+
+        return bestHero;
+    }
+
+    public void StartDrag(Vector2? screenPos = null)
     {
         if (!canDrag || IsCombatActive())
         {
@@ -251,7 +324,7 @@ public class DraggableHero : MonoBehaviour
 
         if (gridController == null)
         {
-            gridController = FindAnyObjectByType<FormationGridController>();
+            gridController = FormationGridController.Instance ?? FindAnyObjectByType<FormationGridController>();
             if (gridController == null)
             {
                 return;
@@ -264,6 +337,7 @@ public class DraggableHero : MonoBehaviour
             currentMoveCoroutine = null;
         }
 
+        CurrentlyDraggedHero = this;
         IsDragging = true;
         dragStartTime = Time.time;
         dragStartPos = transform.position;
@@ -280,15 +354,24 @@ public class DraggableHero : MonoBehaviour
             SetGhostMode(true);
         }
 
+        if (screenPos.HasValue)
+        {
+            FollowPointer(screenPos.Value);
+        }
+
         if (gridController != null)
         {
             gridController.OnHeroDragStart(this);
         }
     }
 
-    private void FollowPointer()
+    public void FollowPointer(Vector2? screenPos = null)
     {
-        Ray ray = mainCamera.ScreenPointToRay(GetPointerScreenPosition());
+        if (mainCamera == null || !mainCamera.isActiveAndEnabled) mainCamera = Camera.main;
+        if (mainCamera == null) return;
+
+        Vector2 pointerPos = screenPos ?? GetPointerScreenPosition();
+        Ray ray = mainCamera.ScreenPointToRay(pointerPos);
         Plane groundPlane = new Plane(Vector3.up, new Vector3(0, groundY, 0));
 
         if (groundPlane.Raycast(ray, out float enterDistance))
@@ -304,10 +387,15 @@ public class DraggableHero : MonoBehaviour
         }
     }
 
-    private void EndDrag()
+    public void EndDrag(Vector2? screenPos = null)
     {
+        if (!IsDragging && CurrentlyDraggedHero != this) return;
+
         IsDragging = false;
-        isClickToPlaceMode = false;
+        if (CurrentlyDraggedHero == this)
+        {
+            CurrentlyDraggedHero = null;
+        }
 
         // Bật lại Collider của nhân vật
         if (heroCollider != null)
@@ -321,7 +409,15 @@ public class DraggableHero : MonoBehaviour
             SetGhostMode(false);
         }
 
-        Ray ray = mainCamera.ScreenPointToRay(GetPointerScreenPosition());
+        if (mainCamera == null || !mainCamera.isActiveAndEnabled) mainCamera = Camera.main;
+        if (mainCamera == null)
+        {
+            ReturnToPreviousPosition();
+            return;
+        }
+
+        Vector2 pointerPos = screenPos ?? GetPointerScreenPosition();
+        Ray ray = mainCamera.ScreenPointToRay(pointerPos);
         Plane groundPlane = new Plane(Vector3.up, new Vector3(0, groundY, 0));
         Vector3 floorPoint = transform.position;
 
@@ -360,19 +456,28 @@ public class DraggableHero : MonoBehaviour
     }
 
     /// <summary>
-    /// Trượt nhân vật về lại vị trí trước khi kéo (hoặc hàng chờ).
+    /// Trượt nhân vật về lại vị trí trước khi kéo (hoặc tự động xóa nếu không thuộc ô nào).
     /// </summary>
     public void ReturnToPreviousPosition(bool animate = true)
     {
         if (enableGhostEffect) SetGhostMode(false);
-        Vector3 target = CurrentSlot != null ? CurrentSlot.GetSnapPosition() : DefaultBenchPosition;
-        if (animate && gameObject.activeInHierarchy)
+
+        if (CurrentSlot != null)
         {
-            MoveToPosition(target);
+            Vector3 target = CurrentSlot.GetSnapPosition();
+            if (animate && gameObject.activeInHierarchy)
+            {
+                MoveToPosition(target);
+            }
+            else
+            {
+                transform.position = target;
+            }
         }
         else
         {
-            transform.position = target;
+            // Không thuộc ô nào trên lưới -> Tự động xóa GameObject
+            Destroy(gameObject);
         }
     }
 
@@ -390,6 +495,12 @@ public class DraggableHero : MonoBehaviour
 
     private IEnumerator AnimateMoveRoutine(Vector3 targetPos, float duration)
     {
+        // Tạm thời vô hiệu hóa collider trong lúc trượt để không cản trở thao tác chuột
+        if (heroCollider != null)
+        {
+            heroCollider.enabled = false;
+        }
+
         Vector3 start = transform.position;
         float elapsed = 0f;
 
@@ -403,6 +514,11 @@ public class DraggableHero : MonoBehaviour
 
         transform.position = targetPos;
         currentMoveCoroutine = null;
+
+        if (heroCollider != null)
+        {
+            heroCollider.enabled = true;
+        }
     }
 
     private class MaterialBackup
@@ -588,71 +704,160 @@ public class DraggableHero : MonoBehaviour
     }
 
     // ── Input Helper (Đồng thời hỗ trợ New Input System & Legacy Input) ───────
-    private Vector2 GetPointerScreenPosition()
+    private static Vector2 GetPointerScreenPosition()
     {
 #if ENABLE_INPUT_SYSTEM
-        if (UnityEngine.InputSystem.Mouse.current != null)
-        {
-            return UnityEngine.InputSystem.Mouse.current.position.ReadValue();
-        }
+        // 1. Ưu tiên hàng đầu: Màn hình cảm ứng (Mobile thật & Device Simulator)
         if (UnityEngine.InputSystem.Touchscreen.current != null)
         {
-            return UnityEngine.InputSystem.Touchscreen.current.primaryTouch.position.ReadValue();
+            var primary = UnityEngine.InputSystem.Touchscreen.current.primaryTouch;
+            if (primary.press.isPressed || primary.press.wasPressedThisFrame || primary.press.wasReleasedThisFrame)
+            {
+                return primary.position.ReadValue();
+            }
+
+            var touches = UnityEngine.InputSystem.Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].press.isPressed || touches[i].press.wasPressedThisFrame)
+                {
+                    return touches[i].position.ReadValue();
+                }
+            }
         }
-        return Vector2.zero;
-#else
-        return Input.mousePosition;
+
+        // 2. Con trỏ chuột trên PC / Desktop (chỉ dùng khi nút chuột trái thực sự được nhấn/giữ)
+        if (UnityEngine.InputSystem.Mouse.current != null)
+        {
+            var mouse = UnityEngine.InputSystem.Mouse.current;
+            if (mouse.leftButton.isPressed || mouse.leftButton.wasPressedThisFrame || mouse.leftButton.wasReleasedThisFrame)
+            {
+                return mouse.position.ReadValue();
+            }
+        }
 #endif
+        // 3. Fallback hệ thống Legacy Touch (Tự động hỗ trợ 100% Android thật & Device Simulator)
+        if (Input.touchCount > 0)
+        {
+            return Input.GetTouch(0).position;
+        }
+
+        // 4. Fallback chuột Legacy
+        return Input.mousePosition;
     }
 
-    private bool IsPointerDown()
+    private static bool IsPointerDown()
     {
 #if ENABLE_INPUT_SYSTEM
+        // 1. Touchscreen (Android thật & Device Simulator)
+        if (UnityEngine.InputSystem.Touchscreen.current != null)
+        {
+            if (UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+            {
+                return true;
+            }
+
+            var touches = UnityEngine.InputSystem.Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].press.wasPressedThisFrame)
+                {
+                    return true;
+                }
+            }
+        }
+
+        // 2. Chuột PC / Desktop
         if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasPressedThisFrame)
         {
             return true;
         }
-        if (UnityEngine.InputSystem.Touchscreen.current != null && UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.wasPressedThisFrame)
+#endif
+        // 3. Fallback Legacy
+        if (Input.touchCount > 0 && Input.GetTouch(0).phase == TouchPhase.Began)
         {
             return true;
         }
-        return false;
-#else
+
         return Input.GetMouseButtonDown(0);
-#endif
     }
 
-    private bool IsPointerHeld()
+    private static bool IsPointerHeld()
     {
 #if ENABLE_INPUT_SYSTEM
+        // 1. Touchscreen (Android thật & Device Simulator)
+        if (UnityEngine.InputSystem.Touchscreen.current != null)
+        {
+            if (UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.isPressed)
+            {
+                return true;
+            }
+
+            var touches = UnityEngine.InputSystem.Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].press.isPressed)
+                {
+                    return true;
+                }
+            }
+        }
+
+        // 2. Chuột PC / Desktop
         if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.isPressed)
         {
             return true;
         }
-        if (UnityEngine.InputSystem.Touchscreen.current != null && UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.isPressed)
+#endif
+        // 3. Fallback Legacy
+        if (Input.touchCount > 0 && (Input.GetTouch(0).phase == TouchPhase.Moved || Input.GetTouch(0).phase == TouchPhase.Stationary))
         {
             return true;
         }
-        return false;
-#else
+
         return Input.GetMouseButton(0);
-#endif
     }
 
-    private bool IsPointerUp()
+    private static bool IsPointerUp()
     {
 #if ENABLE_INPUT_SYSTEM
+        // 1. Touchscreen (Android thật & Device Simulator)
+        if (UnityEngine.InputSystem.Touchscreen.current != null)
+        {
+            if (UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.wasReleasedThisFrame)
+            {
+                return true;
+            }
+
+            // Nếu toàn bộ ngón tay đã nhấc khỏi màn hình
+            bool anyPressed = false;
+            var touches = UnityEngine.InputSystem.Touchscreen.current.touches;
+            for (int i = 0; i < touches.Count; i++)
+            {
+                if (touches[i].press.isPressed)
+                {
+                    anyPressed = true;
+                    break;
+                }
+            }
+            if (!anyPressed && !UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.isPressed)
+            {
+                return true;
+            }
+        }
+
+        // 2. Chuột PC / Desktop
         if (UnityEngine.InputSystem.Mouse.current != null && UnityEngine.InputSystem.Mouse.current.leftButton.wasReleasedThisFrame)
         {
             return true;
         }
-        if (UnityEngine.InputSystem.Touchscreen.current != null && UnityEngine.InputSystem.Touchscreen.current.primaryTouch.press.wasReleasedThisFrame)
+#endif
+        // 3. Fallback Legacy
+        if (Input.touchCount > 0 && (Input.GetTouch(0).phase == TouchPhase.Ended || Input.GetTouch(0).phase == TouchPhase.Canceled))
         {
             return true;
         }
-        return false;
-#else
+
         return Input.GetMouseButtonUp(0);
-#endif
     }
 }

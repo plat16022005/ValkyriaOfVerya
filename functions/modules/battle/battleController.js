@@ -2,7 +2,14 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 
 /**
- * Hàm xác nhận kết thúc trận đấu và nhận thưởng ải (Callable onCall)
+ * Hàm xác nhận kết thúc trận đấu (Callable onCall).
+ *
+ * LƯU Ý BẢO MẬT: Hiện hệ thống CHƯA có battle session phía server (bắt đầu
+ * trận, kiểm tra thể lực, cấu hình màn chơi, kết quả mô phỏng server-side)
+ * nên hàm này KHÔNG ghi bất kỳ phần thưởng nào vào Firestore. Giá trị trả về
+ * chỉ mang tính xem trước (preview) và KHÔNG được dùng để cộng tài sản.
+ * Khi triển khai nhận thưởng thật, phải: đọc stage config từ Firestore, xác
+ * thực battle session do server cấp, rồi mới ghi Wallet/Progress bằng Admin SDK.
  */
 exports.claimBattleReward = onCall(async (request) => {
   if (!request.auth) {
@@ -13,22 +20,27 @@ exports.claimBattleReward = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  const stageId = (request.data && request.data.stageId) || "stage_1_1";
-  const starsWon = (request.data && request.data.starsWon) || 3;
+  const data = request.data || {};
+  const stageId = String(data.stageId || "stage_1_1").trim();
+  const starsWon = Number(data.starsWon === undefined ? 3 : data.starsWon);
 
-  logger.info(`[claimBattleReward] UID ${uid} hoàn thành ải: ${stageId}`);
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(stageId)) {
+    throw new HttpsError("invalid-argument", "stageId không hợp lệ.");
+  }
+  if (!Number.isInteger(starsWon) || starsWon < 1 || starsWon > 3) {
+    throw new HttpsError("invalid-argument", "starsWon phải là số nguyên 1-3.");
+  }
 
-  // Tính toán phần thưởng server-side (chống cheat)
-  const rewardGold = starsWon * 100;
-  const rewardExp = starsWon * 50;
+  logger.info(`[claimBattleReward] UID ${uid} báo hoàn thành ải: ${stageId}`);
 
   return {
     success: true,
-    message: `Vượt ải [${stageId}] thành công! Nhận ${starsWon} sao.`,
+    persisted: false,
+    message: `Ghi nhận ải [${stageId}] (${starsWon} sao) - chưa cộng thưởng.`,
     stageId: stageId,
     rewards: {
-      gold: rewardGold,
-      playerExp: rewardExp,
+      gold: starsWon * 100,
+      playerExp: starsWon * 50,
     },
     serverTime: Date.now(),
   };
