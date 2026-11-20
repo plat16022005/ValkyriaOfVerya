@@ -53,10 +53,15 @@ public class GachaSceneView : MonoBehaviour
     [SerializeField] private TextMeshProUGUI multiRollCostText;
     [SerializeField] private TextMeshProUGUI multiRollLabelText;
 
+    [Header("── Bảng Kết Quả Quay Gacha (Reward Panel) ───────")]
+    [SerializeField] private GachaRewardPanelView rewardPanelView;
+    [SerializeField] private GameObject heroRewardPrefab = null;
+
     public event Action<GachaBannerConfig> OnBannerSelected;
     public event Action OnCloseClicked;
     public event Action OnSingleRollClicked;
     public event Action OnMultiRollClicked;
+    public event Action OnRewardPanelConfirmed;
 
     private static readonly int BaseMapPropertyId = Shader.PropertyToID("_BaseMap");
     private static readonly int MainTexPropertyId = Shader.PropertyToID("_MainTex");
@@ -82,6 +87,12 @@ public class GachaSceneView : MonoBehaviour
     {
         AutoFindReferences();
         BindStaticButtons();
+        InitializeRewardPanel();
+    }
+
+    private void OnDisable()
+    {
+        HideRollRewards();
     }
 
     public void AutoFindReferences()
@@ -91,7 +102,15 @@ public class GachaSceneView : MonoBehaviour
             spriteConfig = GachaUiSpriteConfig.LoadOrCached();
         }
 
+#if UNITY_EDITOR
+        if (heroRewardPrefab == null)
+        {
+            heroRewardPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/UI/HeroReward.prefab");
+        }
+#endif
+
         FindPanels();
+        FindRewardPanelReferences();
         FindBannerListReferences();
         FindSpotlightReferences();
         FindObtainableHeroesReferences();
@@ -131,6 +150,7 @@ public class GachaSceneView : MonoBehaviour
             {
                 RectTransform child = panelRoot.GetChild(i) as RectTransform;
                 if (child == null) continue;
+                if (IsRewardPanelCandidate(child)) continue;
 
                 bool isLeft = FindDeepChild(child, "ObtainableHeroes") != null
                            || FindDeepChild(child, "OwnedHero") != null
@@ -145,6 +165,113 @@ public class GachaSceneView : MonoBehaviour
                     if (rightPanelFrame == null) rightPanelFrame = child;
                 }
             }
+        }
+    }
+
+    private bool IsRewardPanelCandidate(Transform candidate)
+    {
+        if (candidate == null) return false;
+        if (candidate == transform || (panelRoot != null && candidate == panelRoot)) return false;
+        if (candidate.GetComponent<GachaSceneView>() != null) return false;
+        if (FindDeepChild(candidate, "ObtainableHeroes") != null || FindDeepChild(candidate, "OwnedHero") != null) return false;
+
+        if (candidate.GetComponent<GachaRewardPanelView>() != null) return true;
+        return candidate.Find("Confirm") != null
+            && candidate.GetComponentInChildren<ScrollRect>(true) != null;
+    }
+
+    private bool IsValidRewardPanel(GachaRewardPanelView candidateView)
+    {
+        if (candidateView == null) return false;
+
+        Transform candidateTransform = candidateView.transform;
+        if (candidateTransform == transform) return false;
+        if (panelRoot != null && candidateTransform == panelRoot) return false;
+        if (leftPanelRoot != null && candidateTransform == leftPanelRoot) return false;
+        if (rightPanelFrame != null && candidateTransform == rightPanelFrame) return false;
+        if (candidateView.GetComponent<GachaSceneView>() != null) return false;
+        if (FindDeepChild(candidateTransform, "ObtainableHeroes") != null || FindDeepChild(candidateTransform, "OwnedHero") != null) return false;
+
+        GameObject targetRoot = candidateView.TargetPanelRoot;
+        if (targetRoot != null)
+        {
+            Transform targetTransform = targetRoot.transform;
+            if (targetTransform == transform) return false;
+            if (panelRoot != null && targetTransform == panelRoot) return false;
+            if (leftPanelRoot != null && targetTransform == leftPanelRoot) return false;
+            if (rightPanelFrame != null && targetTransform == rightPanelFrame) return false;
+        }
+
+        return true;
+    }
+
+    private void FindRewardPanelReferences()
+    {
+        if (!IsValidRewardPanel(rewardPanelView))
+        {
+            rewardPanelView = null;
+        }
+
+        if (rewardPanelView == null)
+        {
+            Transform searchScope = panelRoot != null ? panelRoot : transform;
+            GachaRewardPanelView[] existingViews = searchScope.GetComponentsInChildren<GachaRewardPanelView>(true);
+            for (int i = 0; i < existingViews.Length; i++)
+            {
+                if (IsValidRewardPanel(existingViews[i]))
+                {
+                    rewardPanelView = existingViews[i];
+                    break;
+                }
+            }
+
+            if (rewardPanelView == null && panelRoot != null)
+            {
+                for (int i = 0; i < panelRoot.childCount; i++)
+                {
+                    Transform child = panelRoot.GetChild(i);
+                    if (child == null || child == leftPanelRoot || child == rightPanelFrame || child == panelRoot) continue;
+                    if (FindDeepChild(child, "ObtainableHeroes") != null || FindDeepChild(child, "OwnedHero") != null) continue;
+
+                    if (IsRewardPanelCandidate(child) || child.name.Equals("Panel", StringComparison.OrdinalIgnoreCase))
+                    {
+                        rewardPanelView = child.GetComponent<GachaRewardPanelView>()
+                                       ?? child.gameObject.AddComponent<GachaRewardPanelView>();
+                        break;
+                    }
+                }
+            }
+
+            if (rewardPanelView == null)
+            {
+                Transform confirmTr = FindDeepChild(searchScope, "Confirm");
+                if (confirmTr != null
+                    && confirmTr.parent != null
+                    && confirmTr.parent != transform
+                    && confirmTr.parent != panelRoot
+                    && confirmTr.parent != leftPanelRoot
+                    && confirmTr.parent != rightPanelFrame
+                    && FindDeepChild(confirmTr.parent, "ObtainableHeroes") == null
+                    && FindDeepChild(confirmTr.parent, "OwnedHero") == null)
+                {
+                    Transform panelTr = confirmTr.parent;
+                    rewardPanelView = panelTr.GetComponent<GachaRewardPanelView>()
+                                   ?? panelTr.gameObject.AddComponent<GachaRewardPanelView>();
+                }
+            }
+        }
+
+        if (IsValidRewardPanel(rewardPanelView))
+        {
+            if (heroRewardPrefab != null)
+            {
+                rewardPanelView.SetHeroRewardPrefab(heroRewardPrefab);
+            }
+            rewardPanelView.AutoFindReferences();
+        }
+        else
+        {
+            rewardPanelView = null;
         }
     }
 
@@ -477,6 +604,8 @@ public class GachaSceneView : MonoBehaviour
         Transform t = btn.transform;
         if (topBarTransform != null && t.IsChildOf(topBarTransform)) return true;
         if (leftPanelRoot != null && t.IsChildOf(leftPanelRoot)) return true;
+        if (rewardPanelView != null && t.IsChildOf(rewardPanelView.transform)) return true;
+        if (btn.name.Equals("Confirm", StringComparison.OrdinalIgnoreCase)) return true;
         if (bannerListContent != null && t.IsChildOf(bannerListContent)) return true;
         if (ownedHeroRoot != null && t.IsChildOf(ownedHeroRoot)) return true;
         if (obtainableHeroesContainer != null && t.IsChildOf(obtainableHeroesContainer)) return true;
@@ -739,6 +868,21 @@ public class GachaSceneView : MonoBehaviour
         RebindButton(closeButton, HandleCloseClicked, true);
         RebindButton(singleRollButton, HandleSingleRollClicked, true);
         RebindButton(multiRollButton, HandleMultiRollClicked, true);
+    }
+
+    private void InitializeRewardPanel()
+    {
+        if (!IsValidRewardPanel(rewardPanelView)) return;
+
+        rewardPanelView.OnConfirmClicked -= HandleRewardPanelConfirmed;
+        rewardPanelView.OnConfirmClicked += HandleRewardPanelConfirmed;
+
+        if (heroRewardPrefab != null)
+        {
+            rewardPanelView.SetHeroRewardPrefab(heroRewardPrefab);
+        }
+
+        rewardPanelView.InitializeHidden();
     }
 
     private static void RebindButton(Button button, UnityEngine.Events.UnityAction action, bool subscribe)
@@ -1076,6 +1220,37 @@ public class GachaSceneView : MonoBehaviour
         OnMultiRollClicked?.Invoke();
     }
 
+    private void HandleRewardPanelConfirmed()
+    {
+        OnRewardPanelConfirmed?.Invoke();
+    }
+
+    public void ShowRollRewards(GachaRollOutcome outcome)
+    {
+        if (!referencesInitialized) AutoFindReferences();
+        if (!IsValidRewardPanel(rewardPanelView) || outcome == null || outcome.Results == null || outcome.Results.Count == 0)
+        {
+            return;
+        }
+
+        if (heroRewardPrefab != null)
+        {
+            rewardPanelView.SetHeroRewardPrefab(heroRewardPrefab);
+        }
+
+        rewardPanelView.OnConfirmClicked -= HandleRewardPanelConfirmed;
+        rewardPanelView.OnConfirmClicked += HandleRewardPanelConfirmed;
+        rewardPanelView.Show(outcome.Results, spriteConfig);
+    }
+
+    public void HideRollRewards()
+    {
+        if (IsValidRewardPanel(rewardPanelView))
+        {
+            rewardPanelView.Hide();
+        }
+    }
+
     public void SetRollingState(bool isRolling)
     {
         if (!referencesInitialized) AutoFindReferences();
@@ -1095,12 +1270,32 @@ public class GachaSceneView : MonoBehaviour
         RebindButton(singleRollButton, HandleSingleRollClicked, false);
         RebindButton(multiRollButton, HandleMultiRollClicked, false);
 
+        if (rewardPanelView != null)
+        {
+            rewardPanelView.OnConfirmClicked -= HandleRewardPanelConfirmed;
+        }
+
         if (runtimeBannerMaterial != null)
         {
             Destroy(runtimeBannerMaterial);
             runtimeBannerMaterial = null;
         }
     }
+
+#if UNITY_EDITOR
+    private void Reset()
+    {
+        AutoFindReferences();
+    }
+
+    private void OnValidate()
+    {
+        if (!Application.isPlaying && heroRewardPrefab == null)
+        {
+            heroRewardPrefab = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/UI/HeroReward.prefab");
+        }
+    }
+#endif
 
     private static Transform FindDeepChild(Transform parent, string exactName)
     {

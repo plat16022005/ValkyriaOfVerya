@@ -49,10 +49,11 @@ service cloud.firestore {
     }
 
     // 1.3. Lịch sử quay Gacha (GachaHistory):
-    // Chỉ chính chủ hoặc Admin/Manager mới được đọc; chỉ Cloud Function được ghi
+    // Users/{userId}/UserData/GachaState đã được bảo vệ bởi rule UserData/{docId} ở mục 1.2;
+    // riêng lịch sử quay lưu tại subcollection GachaHistory/{logId}
     match /Users/{userId}/GachaHistory/{logId} {
       allow read: if isOwner(userId) || isAdminOrManager();
-      allow write: if false;
+      allow write: if false; // Chỉ Cloud Function được phép ghi lịch sử
     }
 
     // =========================================================================
@@ -94,13 +95,19 @@ service cloud.firestore {
       );
       allow write: if false; // Nhận thư, xóa thư, gửi thư qua Cloud Function
     }
-    
+
+    // =========================================================================
+    // 4. CẤU HÌNH CỤM MÁY CHỦ (ServerConfig/Config)
+    // =========================================================================
+
+    // Cấu hình máy chủ (ServerConfig/Config): Trạng thái bảo trì và thông số cụm server
     match /ServerConfig/Config {
       allow read: if isAuthenticated();
       allow write: if isAdminOrManager();
     }
+
     // =========================================================================
-    // 3. QUY TẮC BẢO VỆ CHỐNG GIAN LẬN TOÀN CỤC (Anti-Cheat / Anti-Hack)
+    // 5. QUY TẮC BẢO VỆ CHỐNG GIAN LẬN TOÀN CỤC (Anti-Cheat / Anti-Hack)
     // =========================================================================
 
     // TUYỆT ĐỐI KHÓA TOÀN BỘ THAO TÁC GHI TỪ PHÍA CLIENT

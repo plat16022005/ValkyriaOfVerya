@@ -58,7 +58,56 @@ public class LevelUpSuccessView : MonoBehaviour
     public void Show(HeroLevelUpResult result, Sprite heroAvatar)
     {
         if (result == null) return;
+        ShowProgression(
+            heroAvatar,
+            $"Lv.{result.OldLevel}",
+            $"Lv.{result.NewLevel}",
+            result.OldAtk, result.NewAtk,
+            result.OldDef, result.NewDef,
+            result.OldHp, result.NewHp);
+    }
 
+    /// <summary>
+    /// Hiển thị bảng thông báo kết quả Tăng Phẩm Chất (giới hạn cấp độ & chỉ số trước/sau).
+    /// </summary>
+    public void ShowQualityPromote(HeroQualityPromoteResult result, Sprite heroAvatar)
+    {
+        if (result == null) return;
+        ShowProgression(
+            heroAvatar,
+            $"Max Lv.{result.OldMaxLevel}",
+            $"Max Lv.{result.NewMaxLevel}",
+            result.OldAtk, result.NewAtk,
+            result.OldDef, result.NewDef,
+            result.OldHp, result.NewHp);
+    }
+
+    /// <summary>
+    /// Hiển thị bảng thông báo kết quả Tăng Sao (bậc sao & chỉ số ATK/DEF/HP trước/sau).
+    /// </summary>
+    public void ShowStarPromote(HeroStarPromoteResult result, Sprite heroAvatar)
+    {
+        if (result == null) return;
+        ShowProgression(
+            heroAvatar,
+            $"{result.OldStar} Sao",
+            $"{result.NewStar} Sao",
+            result.OldAtk, result.NewAtk,
+            result.OldDef, result.NewDef,
+            result.OldHp, result.NewHp);
+    }
+
+    private void ShowProgression(
+        Sprite heroAvatar,
+        string beforeLabel,
+        string currentLabel,
+        float oldAtk,
+        float newAtk,
+        float oldDef,
+        float newDef,
+        float oldHp,
+        float newHp)
+    {
         AutoFindReferences();
         BindButtons();
 
@@ -68,19 +117,12 @@ public class LevelUpSuccessView : MonoBehaviour
             avatarHeroImage.enabled = true;
         }
 
-        if (beforeLevelText != null)
-        {
-            beforeLevelText.text = $"Lv.{result.OldLevel}";
-        }
+        if (beforeLevelText != null) beforeLevelText.text = beforeLabel;
+        if (currentLevelText != null) currentLevelText.text = currentLabel;
 
-        if (currentLevelText != null)
-        {
-            currentLevelText.text = $"Lv.{result.NewLevel}";
-        }
-
-        ApplyStatRow(atkRow, result.OldAtk, result.NewAtk);
-        ApplyStatRow(defRow, result.OldDef, result.NewDef);
-        ApplyStatRow(hpRow, result.OldHp, result.NewHp);
+        ApplyStatRow(atkRow, oldAtk, newAtk);
+        ApplyStatRow(defRow, oldDef, newDef);
+        ApplyStatRow(hpRow, oldHp, newHp);
 
         if (cardContainer != null)
         {

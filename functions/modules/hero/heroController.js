@@ -1,0 +1,372 @@
+const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const logger = require("firebase-functions/logger");
+const admin = require("firebase-admin");
+const {FieldValue} = require("firebase-admin/firestore");
+const {resolveShard} = require("../shared/serverGuard");
+const {
+  computeTeamCombatPower,
+  loadHeroConfig,
+} = require("../shared/combatPower");
+const {
+  MAX_QUALITY,
+  QUALITY_CORE_ITEM_ID,
+  clampQuality,
+  getQualityTier,
+} = require("../shared/heroQuality");
+const {
+  MAX_STAR,
+  clampStar,
+  stripHeroPrefix,
+  getShardCostToNextStar,
+} = require("../shared/heroStar");
+
+/**
+ * Kiểm tra đăng nhập, tách heroId và resolve Shard DB từ request onCall.
+ * @param {object} request Dữ liệu request từ Firebase Functions v2
+ * @param {string} unauthMsg Thông báo lỗi khi chưa đăng nhập
+ * @return {Promise<object>} Thông tin callerUid, heroId, serverId, shardDb, refs
+ */
+async function resolveHeroMutationContext(request, unauthMsg) {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError("unauthenticated", unauthMsg);
+  }
+  const callerUid = request.auth.uid;
+  const data = request.data || {};
+  const heroId = String(data.heroId || "").trim();
+  if (!heroId) {
+    throw new HttpsError("invalid-argument", "Thiếu mã tướng (heroId).");
+  }
+
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+  const userDataCol = shardDb
+      .collection("Users")
+      .doc(callerUid)
+      .collection("UserData");
+
+  return {
+    callerUid,
+    heroId,
+    serverId,
+    shardDb,
+    refs: {
+      heroesRef: userDataCol.doc("Heroes"),
+      invRef: userDataCol.doc("Inventory"),
+      formationRef: userDataCol.doc("Formation"),
+      profileRef: userDataCol.doc("Profile"),
+    },
+  };
+}
+
+/**
+ * Đọc danh sách ID Tướng thuộc đội hình đang xuất chiến từ document Formation.
+ * @param {FirebaseFirestore.DocumentSnapshot} formationSnap Snapshot Formation
+ * @return {string[]} Danh sách heroId đang trong đội hình active
+ */
+function extractActiveHeroIds(formationSnap) {
+  const formation = formationSnap.exists ? (formationSnap.data() || {}) : {};
+  const activeIdx = Math.min(
+      Math.max(Number(formation.ActiveTeamIndex) || 1, 1),
+      3,
+  );
+  const activeTeam = Array.isArray(formation[`Team${activeIdx}`]) ?
+    formation[`Team${activeIdx}`] : [];
+  return activeTeam
+      .map((slot) => slot && String(slot.HeroId || "").trim())
+      .filter(Boolean);
+}
+
+/**
+ * Tính lại TotalCombatPower nếu tướng vừa thay đổi nằm trong đội hình xuất chiến.
+ * @param {string} heroId Mã tướng vừa nâng cấp
+ * @param {object} updatedHero Dữ liệu hero mới sau cập nhật
+ * @param {object} heroesData Dữ liệu gốc UserData/Heroes
+ * @param {FirebaseFirestore.DocumentSnapshot} formationSnap Snapshot Formation
+ * @return {Promise<number|null>} CP mới hoặc null nếu tướng không trong đội hình
+ */
+async function recomputeActiveTeamCpIfNeeded(
+    heroId,
+    updatedHero,
+    heroesData,
+    formationSnap,
+) {
+  const activeHeroIds = extractActiveHeroIds(formationSnap);
+  if (!activeHeroIds.includes(heroId)) return null;
+
+  const updatedHeroes = {
+    ...heroesData,
+    [heroId]: updatedHero,
+  };
+  return computeTeamCombatPower(activeHeroIds, updatedHeroes);
+}
+
+/**
+ * Tra cứu cấu hình Mảnh Tướng trên database default (ItemConfigs).
+ * @param {string} heroId Mã tướng
+ * @return {Promise<{shardItemId: string, shardCfg: object|null}>} Cấu hình mảnh
+ */
+async function loadHeroShardConfig(heroId) {
+  const bareKey = stripHeroPrefix(heroId);
+  const col = admin.firestore().collection("ItemConfigs");
+  const candidates = [
+    `shard_hero_${bareKey}`,
+    `shard_${bareKey}`,
+  ];
+
+  for (const docId of candidates) {
+    if (!docId) continue;
+    const snap = await col.doc(docId).get();
+    if (snap.exists) {
+      return {shardItemId: docId, shardCfg: snap.data() || {}};
+    }
+  }
+
+  const shardSnap = await col.where("Type", "==", 3).get();
+  for (const doc of shardSnap.docs) {
+    const cfg = doc.data() || {};
+    if (stripHeroPrefix(cfg.TargetHeroId) === bareKey) {
+      return {shardItemId: doc.id, shardCfg: cfg};
+    }
+  }
+
+  return {
+    shardItemId: bareKey ? `shard_hero_${bareKey}` : "",
+    shardCfg: null,
+  };
+}
+
+/**
+ * Tăng phẩm chất (Đột phá) cho Tướng bằng vật phẩm Lõi thăng hoa (item_06).
+ * Mở giới hạn cấp độ tối đa và cập nhật TotalCombatPower nếu tướng đang xuất trận.
+ */
+exports.promoteHeroQuality = onCall(async (request) => {
+  const {
+    callerUid,
+    heroId,
+    serverId,
+    shardDb,
+    refs,
+  } = await resolveHeroMutationContext(
+      request,
+      "Yêu cầu đăng nhập trước khi tăng phẩm chất tướng.",
+  );
+
+  try {
+    const result = await shardDb.runTransaction(async (transaction) => {
+      const heroesSnap = await transaction.get(refs.heroesRef);
+      if (!heroesSnap.exists) {
+        throw new HttpsError("not-found", "Không tìm thấy danh sách tướng.");
+      }
+
+      const invSnap = await transaction.get(refs.invRef);
+      if (!invSnap.exists) {
+        throw new HttpsError("not-found", "Không tìm thấy kho đồ.");
+      }
+
+      const formationSnap = await transaction.get(refs.formationRef);
+
+      const heroesData = heroesSnap.data() || {};
+      const hero = heroesData[heroId];
+      if (!hero) {
+        throw new HttpsError("not-found", `Không tìm thấy Tướng ${heroId}.`);
+      }
+
+      const oldQuality = clampQuality(hero.Quality);
+      if (oldQuality >= MAX_QUALITY) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Tướng đã đạt phẩm chất tối đa.",
+        );
+      }
+
+      const oldTier = getQualityTier(oldQuality);
+      const requiredCores = oldTier.coreCostToNext;
+      const invData = invSnap.data() || {};
+      const currentCores = Number(invData[QUALITY_CORE_ITEM_ID]) || 0;
+      if (currentCores < requiredCores) {
+        throw new HttpsError(
+            "failed-precondition",
+            `Không đủ Lõi thăng hoa ` +
+            `(Hiện có: ${currentCores}, cần: ${requiredCores}).`,
+        );
+      }
+
+      const newQuality = oldQuality + 1;
+      const newTier = getQualityTier(newQuality);
+      const remainingCoreQty = currentCores - requiredCores;
+
+      const totalCombatPower = await recomputeActiveTeamCpIfNeeded(
+          heroId,
+          {...hero, Quality: newQuality},
+          heroesData,
+          formationSnap,
+      );
+
+      transaction.update(refs.heroesRef, {
+        [`${heroId}.Quality`]: newQuality,
+      });
+      transaction.update(refs.invRef, {
+        [QUALITY_CORE_ITEM_ID]: remainingCoreQty > 0 ?
+          remainingCoreQty : FieldValue.delete(),
+      });
+      if (totalCombatPower !== null) {
+        transaction.set(
+            refs.profileRef,
+            {TotalCombatPower: totalCombatPower},
+            {merge: true},
+        );
+      }
+
+      return {
+        heroId,
+        coreItemId: QUALITY_CORE_ITEM_ID,
+        oldQuality,
+        newQuality,
+        oldQualityName: oldTier.displayName,
+        newQualityName: newTier.displayName,
+        oldMaxLevel: oldTier.maxLevel,
+        newMaxLevel: newTier.maxLevel,
+        coresUsed: requiredCores,
+        remainingCoreQty,
+        totalCombatPower,
+      };
+    });
+
+    logger.info(
+        `[promoteHeroQuality] UID ${callerUid} (${serverId}) tăng phẩm ` +
+        `${heroId}: ${result.oldQuality} -> ${result.newQuality} ` +
+        `(-${result.coresUsed} ${QUALITY_CORE_ITEM_ID})`,
+    );
+
+    return {
+      success: true,
+      message: `Thăng phẩm thành công lên bậc ${result.newQualityName}!`,
+      data: result,
+    };
+  } catch (err) {
+    logger.error(`[promoteHeroQuality] Lỗi: ${err.message}`);
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError("internal", err.message);
+  }
+});
+
+/**
+ * Tăng Sao (1 -> 5) cho Tướng bằng chính Mảnh Tướng tương ứng.
+ * Tăng hệ số Growth theo cấp, chỉ số Speed/Crit và cập nhật TotalCombatPower.
+ */
+exports.promoteHeroStar = onCall(async (request) => {
+  const {
+    callerUid,
+    heroId,
+    serverId,
+    shardDb,
+    refs,
+  } = await resolveHeroMutationContext(
+      request,
+      "Yêu cầu đăng nhập trước khi tăng sao tướng.",
+  );
+
+  try {
+    const [heroCfg, shardInfo] = await Promise.all([
+      loadHeroConfig(heroId),
+      loadHeroShardConfig(heroId),
+    ]);
+
+    const {shardItemId, shardCfg} = shardInfo;
+    if (!shardItemId) {
+      throw new HttpsError(
+          "failed-precondition",
+          `Không tìm thấy vật phẩm mảnh cho Tướng ${heroId}.`,
+      );
+    }
+
+    const result = await shardDb.runTransaction(async (transaction) => {
+      const heroesSnap = await transaction.get(refs.heroesRef);
+      if (!heroesSnap.exists) {
+        throw new HttpsError("not-found", "Không tìm thấy danh sách tướng.");
+      }
+
+      const invSnap = await transaction.get(refs.invRef);
+      if (!invSnap.exists) {
+        throw new HttpsError("not-found", "Không tìm thấy kho đồ.");
+      }
+
+      const formationSnap = await transaction.get(refs.formationRef);
+
+      const heroesData = heroesSnap.data() || {};
+      const hero = heroesData[heroId];
+      if (!hero) {
+        throw new HttpsError("not-found", `Không tìm thấy Tướng ${heroId}.`);
+      }
+
+      const oldStar = clampStar(hero.Star);
+      if (oldStar >= MAX_STAR) {
+        throw new HttpsError(
+            "failed-precondition",
+            `Tướng đã đạt cấp sao tối đa (${MAX_STAR} sao).`,
+        );
+      }
+
+      const requiredShards = getShardCostToNextStar(oldStar, heroCfg, shardCfg);
+      const invData = invSnap.data() || {};
+      const currentShards = Number(invData[shardItemId]) || 0;
+      if (currentShards < requiredShards) {
+        throw new HttpsError(
+            "failed-precondition",
+            `Không đủ Mảnh Tướng ` +
+            `(Hiện có: ${currentShards}, cần: ${requiredShards}).`,
+        );
+      }
+
+      const newStar = oldStar + 1;
+      const remainingShardQty = currentShards - requiredShards;
+
+      const totalCombatPower = await recomputeActiveTeamCpIfNeeded(
+          heroId,
+          {...hero, Star: newStar},
+          heroesData,
+          formationSnap,
+      );
+
+      transaction.update(refs.heroesRef, {
+        [`${heroId}.Star`]: newStar,
+      });
+      transaction.update(refs.invRef, {
+        [shardItemId]: remainingShardQty > 0 ?
+          remainingShardQty : FieldValue.delete(),
+      });
+      if (totalCombatPower !== null) {
+        transaction.set(
+            refs.profileRef,
+            {TotalCombatPower: totalCombatPower},
+            {merge: true},
+        );
+      }
+
+      return {
+        heroId,
+        shardItemId,
+        oldStar,
+        newStar,
+        shardsUsed: requiredShards,
+        remainingShardQty,
+        totalCombatPower,
+      };
+    });
+
+    logger.info(
+        `[promoteHeroStar] UID ${callerUid} (${serverId}) tăng sao ` +
+        `${heroId}: ${result.oldStar} -> ${result.newStar} ` +
+        `(-${result.shardsUsed} ${shardItemId})`,
+    );
+
+    return {
+      success: true,
+      message: `Tăng sao thành công lên ${result.newStar} sao!`,
+      data: result,
+    };
+  } catch (err) {
+    logger.error(`[promoteHeroStar] Lỗi: ${err.message}`);
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError("internal", err.message);
+  }
+});

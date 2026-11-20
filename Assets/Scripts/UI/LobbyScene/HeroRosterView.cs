@@ -32,6 +32,16 @@ public class HeroRosterView : MonoBehaviour
     [Tooltip("Ảnh hiển thị Phẩm chất / Độ hiếm của Tướng (Quality Image)")]
     [SerializeField] private Image qualityImage;
 
+    [Tooltip("Khung nền chi tiết Tướng trong PaneHeroHUD (đổi màu theo phẩm chất)")]
+    [SerializeField] private Image heroDetailFrameImage;
+
+    [Header("── Bảng Chỉ Số (StatsInfo) ─────────────────────")]
+    [SerializeField] private TextMeshProUGUI hpStatText;
+    [SerializeField] private TextMeshProUGUI defStatText;
+    [SerializeField] private TextMeshProUGUI atkStatText;
+    [SerializeField] private TextMeshProUGUI critRateStatText;
+    [SerializeField] private TextMeshProUGUI critDamageStatText;
+
     [Header("── Ảnh Biểu Tượng Chức Nghiệp (Role / Class Sprites) ───")]
     [Tooltip("Icon Đấu Sĩ (Warrior - Song kiếm)")]
     [SerializeField] private Sprite roleSpriteWarrior;
@@ -108,6 +118,8 @@ public class HeroRosterView : MonoBehaviour
     [SerializeField] private Button heroDetailButton;
 
     private readonly List<CardHeroView> spawnedCards = new List<CardHeroView>();
+    private float detailFrameBaseAlpha = 1f;
+    private bool hasCachedDetailFrameAlpha = false;
 
     public Button OffPanelButton => offPanelButton;
     public GameObject PanelRoot => panelRoot != null ? panelRoot : gameObject;
@@ -180,16 +192,49 @@ public class HeroRosterView : MonoBehaviour
             }
         }
 
-        // Tìm các Text hiển thị thông tin
-        FindTextComponent(ref heroNameText, "HeroName");
-        FindTextComponent(ref roleText, "Role");
-        FindTextComponent(ref combatStrengthText, "CombatStrength");
-        FindTextComponent(ref levelText, "Level");
+        // Tìm PaneHeroHUD trước để giới hạn phạm vi tìm kiếm UI của màn hình danh sách
+        if (paneHeroHudRoot == null)
+        {
+            var p = transform.Find("PaneHeroHUD") ?? (panelRoot != null ? panelRoot.transform.Find("PaneHeroHUD") : null);
+            if (p != null) paneHeroHudRoot = p.gameObject;
+        }
 
-        // Tìm Icon của Role (Role/Image)
+        Transform hudScope = paneHeroHudRoot != null ? paneHeroHudRoot.transform : transform;
+
+        // Nếu tham chiếu cũ vô tình trỏ nhầm sang nhánh ngoài PaneHeroHUD (VD: trỏ vào PanelLevelUpHero),
+        // tự động xóa để tìm lại đúng component nằm trong PaneHeroHUD.
+        if (paneHeroHudRoot != null)
+        {
+            if (heroNameText != null && !heroNameText.transform.IsChildOf(hudScope)) heroNameText = null;
+            if (roleText != null && !roleText.transform.IsChildOf(hudScope)) roleText = null;
+            if (combatStrengthText != null && !combatStrengthText.transform.IsChildOf(hudScope)) combatStrengthText = null;
+            if (levelText != null && !levelText.transform.IsChildOf(hudScope)) levelText = null;
+            if (roleIconImage != null && !roleIconImage.transform.IsChildOf(hudScope)) roleIconImage = null;
+            if (qualityImage != null && !qualityImage.transform.IsChildOf(hudScope)) qualityImage = null;
+            if (heroDetailFrameImage != null && !heroDetailFrameImage.transform.IsChildOf(hudScope)) heroDetailFrameImage = null;
+        }
+
+        // Tìm các Text hiển thị thông tin trong phạm vi PaneHeroHUD
+        FindTextComponent(ref heroNameText, "HeroName", hudScope);
+        FindTextComponent(ref roleText, "Role", hudScope);
+        FindTextComponent(ref combatStrengthText, "CombatStrength", hudScope);
+        FindTextComponent(ref levelText, "Level", hudScope);
+
+        // Tìm bảng chỉ số StatsInfo (HP, DEF, ATK, CRR, CRD)
+        var statsInfoTrans = FindDeepChild(hudScope, "StatsInfo");
+        if (statsInfoTrans != null)
+        {
+            FindTextComponent(ref hpStatText, "HP", statsInfoTrans);
+            FindTextComponent(ref defStatText, "DEF", statsInfoTrans);
+            FindTextComponent(ref atkStatText, "ATK", statsInfoTrans);
+            FindTextComponent(ref critRateStatText, "CRR", statsInfoTrans);
+            FindTextComponent(ref critDamageStatText, "CRD", statsInfoTrans);
+        }
+
+        // Tìm Icon của Role (Role/Image) trong phạm vi PaneHeroHUD
         if (roleIconImage == null)
         {
-            var roleTransform = FindDeepChild(transform, "Role");
+            var roleTransform = FindDeepChild(hudScope, "Role");
             if (roleTransform != null)
             {
                 var childImgTransform = roleTransform.Find("Image") ?? roleTransform.Find("Icon") ?? roleTransform.Find("RoleIcon");
@@ -216,14 +261,14 @@ public class HeroRosterView : MonoBehaviour
         // Tìm Quality Image (Phẩm chất dùng Image, không dùng Text)
         if (qualityImage == null)
         {
-            var q = FindDeepChild(transform, "Quality");
+            var q = FindDeepChild(hudScope, "Quality");
             if (q != null) qualityImage = q.GetComponent<Image>();
         }
 
         // Tìm Star Container và Star Template
         if (starContainer == null)
         {
-            var starTransform = FindDeepChild(transform, "Star");
+            var starTransform = FindDeepChild(hudScope, "Star");
             if (starTransform != null)
             {
                 starTemplate = starTransform.gameObject;
@@ -234,16 +279,9 @@ public class HeroRosterView : MonoBehaviour
         // Tìm OffPanel Button
         if (offPanelButton == null)
         {
-            var btn = FindDeepChild(transform, "OffPanel");
+            var btn = FindDeepChild(hudScope, "OffPanel");
             if (btn == null && panelRoot != null) btn = FindDeepChild(panelRoot.transform, "OffPanel");
             if (btn != null) offPanelButton = btn.GetComponent<Button>();
-        }
-
-        // Tìm PaneHeroHUD
-        if (paneHeroHudRoot == null)
-        {
-            var p = transform.Find("PaneHeroHUD") ?? (panelRoot != null ? panelRoot.transform.Find("PaneHeroHUD") : null);
-            if (p != null) paneHeroHudRoot = p.gameObject;
         }
 
         // Tìm HeroLevelUpView
@@ -282,6 +320,17 @@ public class HeroRosterView : MonoBehaviour
                 var img = searchScope.Find("Image");
                 if (img != null) heroDetailButton = img.GetComponent<Button>();
             }
+        }
+
+        if (heroDetailFrameImage == null && heroDetailButton != null)
+        {
+            heroDetailFrameImage = heroDetailButton.GetComponent<Image>();
+        }
+
+        if (heroDetailFrameImage != null && !hasCachedDetailFrameAlpha)
+        {
+            detailFrameBaseAlpha = heroDetailFrameImage.color.a > 0.01f ? heroDetailFrameImage.color.a : 1f;
+            hasCachedDetailFrameAlpha = true;
         }
 
         BindInteractionButtons();
@@ -340,10 +389,11 @@ public class HeroRosterView : MonoBehaviour
         }
     }
 
-    private void FindTextComponent(ref TextMeshProUGUI target, string objectName)
+    private void FindTextComponent(ref TextMeshProUGUI target, string objectName, Transform searchRoot = null)
     {
         if (target != null) return;
-        Transform t = FindDeepChild(transform, objectName);
+        Transform scope = searchRoot != null ? searchRoot : transform;
+        Transform t = FindDeepChild(scope, objectName);
         if (t != null)
         {
             target = t.GetComponent<TextMeshProUGUI>() ?? t.GetComponentInChildren<TextMeshProUGUI>(true);
@@ -369,6 +419,11 @@ public class HeroRosterView : MonoBehaviour
     public void DisplayHeroDetail(HeroDisplayData data)
     {
         if (data == null) return;
+
+        if (roleText == null || (paneHeroHudRoot != null && !roleText.transform.IsChildOf(paneHeroHudRoot.transform)))
+        {
+            AutoFindReferences();
+        }
 
         // 1. Cập nhật ảnh minh họa lớn (ImageHero)
         if (imageHero != null)
@@ -432,7 +487,30 @@ public class HeroRosterView : MonoBehaviour
         // 4. Cập nhật hiển thị số Sao (Star)
         UpdateStarDisplay(data.Star);
 
-        Debug.Log($"[HeroRosterView] Đang hiển thị Tướng: {data.HeroName} | {data.FormattedLevel} | {data.Role} | {data.FormattedCombatPower} | Sao: {data.Star}");
+        // 5. Đổi màu khung chi tiết PaneHeroHUD theo Phẩm chất
+        if (heroDetailFrameImage != null)
+        {
+            float alpha = hasCachedDetailFrameAlpha ? detailFrameBaseAlpha : 1f;
+            heroDetailFrameImage.color = HeroQualityConfig.GetQualityColorWithAlpha(data.Quality, alpha);
+        }
+
+        // 6. Cập nhật bảng chỉ số StatsInfo
+        UpdateStatsInfoDisplay(data);
+
+        Debug.Log($"[HeroRosterView] Đang hiển thị Tướng: {data.HeroName} | {data.FormattedLevel} | Phẩm: {data.QualityName} | {data.Role} | {data.FormattedCombatPower} | Sao: {data.Star}");
+    }
+
+    private void UpdateStatsInfoDisplay(HeroDisplayData data)
+    {
+        if (data == null || data.ConfigStats == null) return;
+        var runtime = HeroStatService.CreateRuntimeStats(data.ConfigStats, data.PlayerEntry);
+        if (runtime == null) return;
+
+        if (hpStatText != null) hpStatText.text = $"HP: {Mathf.RoundToInt(runtime.MaxHp):N0}";
+        if (defStatText != null) defStatText.text = $"DEF: {Mathf.RoundToInt(runtime.Def):N0}";
+        if (atkStatText != null) atkStatText.text = $"ATK: {Mathf.RoundToInt(runtime.Atk):N0}";
+        if (critRateStatText != null) critRateStatText.text = $"CRIT RATE: {runtime.CritRate:0.#}%";
+        if (critDamageStatText != null) critDamageStatText.text = $"CRIT DAME: {runtime.CritDamage:0.#}%";
     }
 
     /// <summary>

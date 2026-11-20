@@ -61,6 +61,7 @@
     <Compile Include="Assets\Scripts\UI\Combat\HeroDameDetailItemView.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\UniversalProjectileBridge.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\HeroColumnLaserBeam.cs" />
+    <Compile Include="Assets\Scripts\Model\HeroStarConfig.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\HeroDetailUI.cs" />
     <Compile Include="Assets\Scripts\View\Combat\HeroPrefabMapping.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Heroes\Hitomi\ElectricRingView.cs" />
@@ -134,6 +135,7 @@
     <Compile Include="Assets\Scripts\Service\Hero\HeroRosterService.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\ActionButtonBorderUI.cs" />
     <Compile Include="Assets\Scripts\Repository\Player\PlayerUserDataRepository.cs" />
+    <Compile Include="Assets\Scripts\Model\HeroSkillConfigData.cs" />
     <Compile Include="Assets\Scripts\Model\Grid\FormationGrid.cs" />
     <Compile Include="Assets\Scripts\View\Combat\DamageText\HeroDamageTextView.cs" />
     <Compile Include="Assets\Scripts\Controller\Combat\AutoBattleDemo.cs" />
@@ -157,12 +159,16 @@
     <Compile Include="Assets\Scripts\View\Combat\HeroCombatAnimationView.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Shield\ProceduralShieldMesh.cs" />
     <Compile Include="Assets\Scripts\View\Combat\TurnIndicator\TurnIndicatorParticleVfx.cs" />
+    <Compile Include="Assets\Scripts\Model\Item\HeroQualityPromoteResult.cs" />
     <Compile Include="Assets\Scripts\Model\SkillResult.cs" />
+    <Compile Include="Assets\Scripts\UI\GachaScene\GachaRewardPanelView.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\HeroFormationHUDController.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\NeveSkillService.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\Controller\BattleSkipController.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\ShieldStatusEffect.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\HotStatusEffect.cs" />
+    <Compile Include="Assets\Scripts\Repository\HeroSkillConfig\HeroSkillConfigRepository.cs" />
+    <Compile Include="Assets\Scripts\Model\Item\HeroStarPromoteResult.cs" />
     <Compile Include="Assets\Scripts\Model\UserHeroData.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\BaseStatusEffect.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\HeroStatusEffectReactionView.cs" />
@@ -184,6 +190,7 @@
     <Compile Include="Assets\GoogleSignIn\Impl\GoogleSignInImpl.cs" />
     <Compile Include="Assets\Scripts\ScriptableObjects\HeroSkillConfig.cs" />
     <Compile Include="Assets\Scripts\Model\Grid\TeamSide.cs" />
+    <Compile Include="Assets\Scripts\Model\HeroQualityConfig.cs" />
     <Compile Include="Assets\Scripts\Model\HeroRuntimeStats.cs" />
     <Compile Include="Assets\Scripts\Model\Grid\BattleState.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\HeroProjectileBullet.cs" />
@@ -191,6 +198,7 @@
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\ITargetScopeService.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\PanelTotalDameUI.cs" />
     <Compile Include="Assets\GoogleSignIn\GoogleSignIn.cs" />
+    <Compile Include="Assets\Scripts\UI\GachaScene\GachaHeroRewardCardView.cs" />
     <Compile Include="Assets\Scripts\View\Formation\FormationSlotView.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Grid\GridBattleManager.cs" />
     <Compile Include="Assets\Scripts\Repository\User\IUserRepository.cs" />

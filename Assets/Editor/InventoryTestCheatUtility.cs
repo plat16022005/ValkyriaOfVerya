@@ -20,19 +20,69 @@ public static class InventoryTestCheatUtility
             { "item_03", 10 }
         };
 
+        string summary =
+            "• Chip cải tiến sơ cấp (item_01): +50\n" +
+            "• Chip cải tiến trung cấp (item_02): +20\n" +
+            "• Chip cải tiến cao cấp (item_03): +10";
+
+        GrantTestItems(itemsToAdd, "Nạp Chip EXP", summary);
+    }
+
+    [MenuItem("Tools/Valkyria/💎 Nhận 20 Lõi Thăng Hoa Test (item_06)", false, 3)]
+    public static void GrantQualityPromotionCores()
+    {
+        var itemsToAdd = new System.Collections.Generic.Dictionary<string, int>
+        {
+            { "item_06", 20 }
+        };
+
+        string summary = "• Lõi thăng hoa (item_06): +20";
+
+        GrantTestItems(itemsToAdd, "Nạp Lõi Thăng Hoa", summary);
+    }
+
+    [MenuItem("Tools/Valkyria/⭐ Nhận Mảnh Tướng Test (shard_hero_*)", false, 4)]
+    public static void GrantHeroShardsTest()
+    {
+        var itemsToAdd = new System.Collections.Generic.Dictionary<string, int>
+        {
+            { "shard_hero_hitomi", 200 },
+            { "shard_hero_yuki", 200 },
+            { "shard_hero_setsuna", 200 },
+            { "shard_hero_ayu", 200 },
+            { "shard_hero_irina", 200 },
+            { "shard_hero_mika", 200 },
+            { "shard_hero_neve", 200 },
+            { "shard_hero_yuuha", 200 }
+        };
+
+        string summary =
+            "• Tất cả Mảnh Tướng (shard_hero_hitomi, yuki, setsuna, ayu, irina, mika, neve, yuuha): +200 mỗi loại";
+
+        GrantTestItems(itemsToAdd, "Nạp Mảnh Tướng Test", summary);
+    }
+
+    private static void GrantTestItems(
+        System.Collections.Generic.Dictionary<string, int> itemsToAdd,
+        string actionTitle,
+        string summaryText)
+    {
         // 1. Nếu game đang Play trong Editor: Dùng InventoryService để cập nhật RAM & Lưu Firestore
         if (Application.isPlaying && InventoryService.Instance != null)
         {
-            EditorUtility.DisplayProgressBar("Nạp Chip EXP", "Đang nạp 50 Chip EXP và LƯU LÊN FIRESTORE...", 0.5f);
+            EditorUtility.DisplayProgressBar(actionTitle, "Đang nạp vật phẩm và LƯU LÊN FIRESTORE...", 0.5f);
             InventoryService.Instance.AddItemsAndSaveToFirestore(itemsToAdd, (success, msg) =>
             {
                 EditorUtility.ClearProgressBar();
-                Debug.Log("<color=green><b>[Cheat] Đã thêm thành công: 50x item_01, 20x item_02, 10x item_03 và LƯU LÊN FIRESTORE!</b></color>");
+                if (!success)
+                {
+                    EditorUtility.DisplayDialog("Lỗi", $"Không thể nạp vật phẩm qua Server: {msg}", "Đóng");
+                    return;
+                }
+
+                Debug.Log($"<color=green><b>[Cheat] {actionTitle} thành công và đã LƯU LÊN FIRESTORE!</b></color>");
                 EditorUtility.DisplayDialog("Thành Công",
-                    "Đã nạp thành công và ĐÃ LƯU LÊN FIRESTORE:\n\n" +
-                    "• Chip cải tiến sơ cấp (item_01): +50\n" +
-                    "• Chip cải tiến trung cấp (item_02): +20\n" +
-                    "• Chip cải tiến cao cấp (item_03): +10\n\n" +
+                    $"Đã nạp thành công và ĐÃ LƯU LÊN FIRESTORE:\n\n{summaryText}\n\n" +
                     "Dữ liệu đã được ghi vào Shard Document (Users/.../UserData/Inventory) và cập nhật tức thì lên giao diện!", "Tuyệt vời");
             });
             return;
@@ -61,25 +111,25 @@ public static class InventoryTestCheatUtility
             return;
         }
 
-        EditorUtility.DisplayProgressBar("Nạp Chip Test", "Đang nạp 50 Chip EXP lên Firestore Shard...", 0.5f);
+        EditorUtility.DisplayProgressBar(actionTitle, "Đang nạp vật phẩm lên Firestore Shard...", 0.5f);
 
         FirebaseFirestore db = PlayerSessionManager.Instance != null
             ? PlayerSessionManager.Instance.GetCurrentServerDatabase()
             : FirebaseFirestore.DefaultInstance;
 
         var invDoc = db.Collection("Users").Document(uid).Collection("UserData").Document("Inventory");
-
-        invDoc.SetAsync(new System.Collections.Generic.Dictionary<string, object>
+        var firestoreUpdates = new System.Collections.Generic.Dictionary<string, object>();
+        foreach (var kv in itemsToAdd)
         {
-            { "item_01", FieldValue.Increment(50) },
-            { "item_02", FieldValue.Increment(20) },
-            { "item_03", FieldValue.Increment(10) }
-        }, SetOptions.MergeAll).ContinueWithOnMainThread(task =>
+            firestoreUpdates[kv.Key] = FieldValue.Increment(kv.Value);
+        }
+
+        invDoc.SetAsync(firestoreUpdates, SetOptions.MergeAll).ContinueWithOnMainThread(task =>
         {
             EditorUtility.ClearProgressBar();
             if (task.IsCompletedSuccessfully)
             {
-                EditorUtility.DisplayDialog("Thành Công", $"Đã nạp và LƯU LÊN FIRESTORE thành công:\n+50x item_01\n+20x item_02\n+10x item_03\n\nUID: {uid}", "Tuyệt vời");
+                EditorUtility.DisplayDialog("Thành Công", $"Đã nạp và LƯU LÊN FIRESTORE thành công:\n{summaryText}\n\nUID: {uid}", "Tuyệt vời");
             }
             else
             {

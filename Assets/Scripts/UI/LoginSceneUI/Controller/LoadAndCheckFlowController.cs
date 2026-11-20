@@ -168,6 +168,40 @@ public class LoadAndCheckFlowController : MonoBehaviour
             Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải dữ liệu nhân vật từ Firebase: {heroFetchError}. Đang sử dụng dữ liệu cục bộ.");
         }
 
+        // ── Bước 5b-2: Tải cấu hình vật phẩm (ItemConfigs) từ Firestore vào SystemConfigManager ─
+        view.SetSubText("Đang tải dữ liệu vật phẩm...");
+        bool itemFetchDone = false;
+        string itemFetchError = null;
+
+        SystemConfigManager.Instance.LoadItemConfigsFromRemote(
+            onSuccess: () => { itemFetchDone = true; },
+            onFailure: err => { itemFetchError = err; itemFetchDone = true; }
+        );
+
+        yield return new WaitUntil(() => itemFetchDone);
+
+        if (itemFetchError != null)
+        {
+            Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải dữ liệu vật phẩm từ Firebase: {itemFetchError}. Đang sử dụng dữ liệu cục bộ.");
+        }
+
+        // ── Bước 5b-3: Tải cấu hình kỹ năng nhân vật (HeroSkillConfigs) từ Firestore vào SystemConfigManager ─
+        view.SetSubText("Đang tải dữ liệu kỹ năng...");
+        bool skillFetchDone = false;
+        string skillFetchError = null;
+
+        SystemConfigManager.Instance.LoadHeroSkillConfigsFromRemote(
+            onSuccess: () => { skillFetchDone = true; },
+            onFailure: err => { skillFetchError = err; skillFetchDone = true; }
+        );
+
+        yield return new WaitUntil(() => skillFetchDone);
+
+        if (skillFetchError != null)
+        {
+            Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải dữ liệu kỹ năng từ Firebase: {skillFetchError}. Đang sử dụng dữ liệu cục bộ.");
+        }
+
         // ── Bước 5c: Tải danh sách Máy chủ từ Firestore (GameConfig/ServerList) ─
         view.SetSubText("Đang tải danh sách máy chủ...");
         bool serverFetchDone = false;

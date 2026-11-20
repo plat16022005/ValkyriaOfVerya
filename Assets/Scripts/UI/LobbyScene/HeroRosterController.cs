@@ -41,9 +41,46 @@ public class HeroRosterController : MonoBehaviour
         InitReferences();
         BindListeners();
 
+        if (PlayerDataManager.Instance != null)
+        {
+            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
+        }
+
         // Khi bật PanelHero lên từ sảnh Lobby, mặc định hiển thị PaneHeroHUD và ẩn PanelLevelUpHero
         CloseLevelUpHeroInternal(refreshRoster: true);
         RefreshRoster();
+    }
+
+    private void OnDisable()
+    {
+        if (PlayerDataManager.Instance != null)
+        {
+            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
+        }
+    }
+
+    private void HandleHeroesUpdated(PlayerHeroesDocument _)
+    {
+        if (rosterView == null) return;
+        RefreshRosterPreservingSelection();
+    }
+
+    private void RefreshRosterPreservingSelection()
+    {
+        string prevId = selectedHero != null ? selectedHero.HeroId : null;
+        currentHeroes = HeroRosterService.Instance.GetOwnedHeroes();
+        if (currentHeroes == null || currentHeroes.Count == 0) return;
+
+        currentCards = rosterView.PopulateCards(currentHeroes, OnHeroSelected);
+
+        HeroDisplayData matched = null;
+        if (!string.IsNullOrEmpty(prevId))
+        {
+            matched = currentHeroes.Find(h => h != null && h.HeroId.Equals(prevId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        SelectHero(matched ?? currentHeroes[0]);
     }
 
     private void InitReferences()
@@ -231,7 +268,7 @@ public class HeroRosterController : MonoBehaviour
     /// </summary>
     public void CloseLevelUpHero()
     {
-        CloseLevelUpHeroInternal(refreshRoster: false);
+        CloseLevelUpHeroInternal(refreshRoster: true);
     }
 
     private void CloseLevelUpHeroInternal(bool refreshRoster)
@@ -244,7 +281,11 @@ public class HeroRosterController : MonoBehaviour
         if (rosterView != null)
         {
             rosterView.SetPaneHeroHudVisible(true);
-            if (selectedHero != null && !refreshRoster)
+            if (refreshRoster)
+            {
+                RefreshRosterPreservingSelection();
+            }
+            else if (selectedHero != null)
             {
                 SelectHero(selectedHero);
             }

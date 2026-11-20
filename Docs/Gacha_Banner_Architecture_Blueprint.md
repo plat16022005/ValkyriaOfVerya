@@ -274,10 +274,10 @@ Ví dụ dưới đây dùng đúng các ID Tướng (`hero_*`) và Vật phẩm
         ]
       },
       "DuplicateConversion": {
-        "UR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 5 },
-        "SSR": { "ShardAmount": 30, "BonusItemId": "item_03", "BonusQty": 3 },
-        "SR": { "ShardAmount": 10, "BonusItemId": "item_02", "BonusQty": 2 },
-        "R": { "ShardAmount": 5, "BonusItemId": "item_01", "BonusQty": 2 }
+        "UR": { "ShardAmount": 75, "BonusItemId": "item_03", "BonusQty": 5 },
+        "SSR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 3 },
+        "SR": { "ShardAmount": 25, "BonusItemId": "item_02", "BonusQty": 2 },
+        "R": { "ShardAmount": 15, "BonusItemId": "item_01", "BonusQty": 2 }
       }
     },
 
@@ -340,10 +340,10 @@ Ví dụ dưới đây dùng đúng các ID Tướng (`hero_*`) và Vật phẩm
         ]
       },
       "DuplicateConversion": {
-        "UR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 5 },
-        "SSR": { "ShardAmount": 30, "BonusItemId": "item_03", "BonusQty": 3 },
-        "SR": { "ShardAmount": 10, "BonusItemId": "item_02", "BonusQty": 2 },
-        "R": { "ShardAmount": 5, "BonusItemId": "item_01", "BonusQty": 2 }
+        "UR": { "ShardAmount": 75, "BonusItemId": "item_03", "BonusQty": 5 },
+        "SSR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 3 },
+        "SR": { "ShardAmount": 25, "BonusItemId": "item_02", "BonusQty": 2 },
+        "R": { "ShardAmount": 15, "BonusItemId": "item_01", "BonusQty": 2 }
       }
     },
 
@@ -403,10 +403,10 @@ Ví dụ dưới đây dùng đúng các ID Tướng (`hero_*`) và Vật phẩm
         ]
       },
       "DuplicateConversion": {
-        "UR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 5 },
-        "SSR": { "ShardAmount": 30, "BonusItemId": "item_03", "BonusQty": 3 },
-        "SR": { "ShardAmount": 10, "BonusItemId": "item_02", "BonusQty": 2 },
-        "R": { "ShardAmount": 5, "BonusItemId": "item_01", "BonusQty": 2 }
+        "UR": { "ShardAmount": 75, "BonusItemId": "item_03", "BonusQty": 5 },
+        "SSR": { "ShardAmount": 50, "BonusItemId": "item_03", "BonusQty": 3 },
+        "SR": { "ShardAmount": 25, "BonusItemId": "item_02", "BonusQty": 2 },
+        "R": { "ShardAmount": 15, "BonusItemId": "item_01", "BonusQty": 2 }
       }
     }
   }

@@ -20,7 +20,48 @@ using TMPro;
 /// </summary>
 public class HeroLevelUpView : MonoBehaviour
 {
-    [Header("── Chi Tiết Nhân Vật (Detail Display) ──────────")]
+    [Header("── Khung Chính & Sub-Panels Theo Tab ──────────")]
+    [Tooltip("Khung nền chính của PanelLevelUpHero (PanelLevelUpHero/Image - đổi màu theo phẩm chất)")]
+    [SerializeField] private Image panelFrameImage;
+
+    [Tooltip("Sub-panel nâng Cấp độ (Level)")]
+    [SerializeField] private GameObject levelSubPanel;
+
+    [Tooltip("Sub-panel nâng Phẩm chất (quality)")]
+    [SerializeField] private GameObject qualitySubPanel;
+
+    [Tooltip("Sub-panel nâng Cấp sao (Star)")]
+    [SerializeField] private GameObject starSubPanel;
+
+    [Tooltip("Sub-panel xem Kỹ năng (Skill)")]
+    [SerializeField] private GameObject skillSubPanel;
+
+    [Tooltip("Sub-panel xem Thông tin chi tiết (Information)")]
+    [SerializeField] private GameObject infoSubPanel;
+
+    [Serializable]
+    public class HeroSkillSlotUI
+    {
+        [Tooltip("Root GameObject của ô kỹ năng (SkillDetail)")]
+        public GameObject root;
+
+        [Tooltip("Ảnh biểu tượng kỹ năng (SkillDetail/Image/Image)")]
+        public Image iconImage;
+
+        [Tooltip("Viền khung kỹ năng (SkillDetail/Border)")]
+        public Image borderImage;
+
+        [Tooltip("Nhãn tên kỹ năng (SkillDetail/Text (TMP))")]
+        public TextMeshProUGUI skillNameText;
+
+        [Tooltip("Nhãn phân loại kỹ năng (SkillDetail/Text (TMP) (2): Đánh thường / Chiến kỹ / Tuyệt kỹ / Nội tại)")]
+        public TextMeshProUGUI skillTypeText;
+
+        [Tooltip("Nhãn mô tả chi tiết kỹ năng (SkillDetail/Text (TMP) (1))")]
+        public TextMeshProUGUI descriptionText;
+    }
+
+    [Header("── Chi Tiết Nhân Vật (Tab Cấp Độ) ─────────────")]
     [Tooltip("Nhãn tên Tướng (HeroName)")]
     [SerializeField] private TextMeshProUGUI heroNameText;
 
@@ -85,6 +126,44 @@ public class HeroLevelUpView : MonoBehaviour
     [SerializeField] private Button exp3Button;
     [SerializeField] private TextMeshProUGUI exp3CountText;
 
+    [Header("── Giao Diện Tab Phẩm Chất (quality) ────────────")]
+    [SerializeField] private TextMeshProUGUI qualityHeroNameText;
+    [SerializeField] private TextMeshProUGUI qualityRoleText;
+    [SerializeField] private Image qualityRoleIconImage;
+    [SerializeField] private Image qualityRarityBadgeImage;
+    [SerializeField] private Image qualityMaterialIconImage;
+    [SerializeField] private TextMeshProUGUI qualityMaterialCountText;
+    [SerializeField] private Button qualityConfirmButton;
+    [SerializeField] private TextMeshProUGUI qualityConfirmButtonText;
+
+    [Header("── Giao Diện Tab Cấp Sao (Star) ─────────────────")]
+    [SerializeField] private TextMeshProUGUI starHeroNameText;
+    [SerializeField] private TextMeshProUGUI starRoleText;
+    [SerializeField] private Image starRoleIconImage;
+    [SerializeField] private Image starRarityBadgeImage;
+    [SerializeField] private Image starMaterialIconImage;
+    [SerializeField] private TextMeshProUGUI starMaterialCountText;
+    [SerializeField] private Button starConfirmButton;
+    [SerializeField] private TextMeshProUGUI starConfirmButtonText;
+
+    [Header("── Giao Diện Tab Kỹ Năng (Skill) ────────────────")]
+    [SerializeField] private TextMeshProUGUI skillHeroNameText;
+    [SerializeField] private TextMeshProUGUI skillRoleText;
+    [SerializeField] private Image skillRoleIconImage;
+    [SerializeField] private Image skillRarityBadgeImage;
+    [SerializeField] private ScrollRect skillScrollRect;
+    [SerializeField] private RectTransform skillContentContainer;
+    [SerializeField] private List<HeroSkillSlotUI> skillSlots = new List<HeroSkillSlotUI>();
+
+    [Header("── Giao Diện Tab Thông Tin (Information) ────────")]
+    [SerializeField] private TextMeshProUGUI infoHeroNameText;
+    [SerializeField] private TextMeshProUGUI infoRoleText;
+    [SerializeField] private Image infoRoleIconImage;
+    [SerializeField] private Image infoRarityBadgeImage;
+    [SerializeField] private ScrollRect infoScrollRect;
+    [SerializeField] private RectTransform infoContentContainer;
+    [SerializeField] private TextMeshProUGUI infoBodyText;
+
     [Header("── Điều Khiển Xác Nhận & Kết Quả ──────────────────")]
     [Tooltip("Nút Xác nhận nâng cấp (Cofirm / Confirm trong scene)")]
     [SerializeField] private Button confirmButton;
@@ -108,9 +187,21 @@ public class HeroLevelUpView : MonoBehaviour
     [Tooltip("Thời gian mỗi nhịp phóng to -> về bình thường (giây)")]
     [SerializeField] private float levelPulseCycleDuration = 0.34f;
 
+    private enum UpgradeTab
+    {
+        Level = 0,
+        Quality = 1,
+        Star = 2,
+        Skill = 3,
+        Information = 4
+    }
+
     // Dữ liệu nội bộ
     private HeroDisplayData currentHeroData;
     private HeroRosterView currentRosterView;
+    private UpgradeTab activeTab = UpgradeTab.Level;
+    private float panelFrameBaseAlpha = 0.98039216f;
+    private bool hasCachedPanelFrameAlpha = false;
     private readonly List<CharacterSelectView> spawnedItems = new List<CharacterSelectView>();
 
     // Trạng thái chọn trước thẻ EXP (ItemId -> Số lượng đang chọn để nâng cấp)
@@ -159,7 +250,16 @@ public class HeroLevelUpView : MonoBehaviour
             PlayerDataManager.Instance.OnInventoryUpdated += HandleInventoryUpdated;
         }
 
-        RefreshExpDisplay();
+        if (SystemConfigManager.HasInstance)
+        {
+            SystemConfigManager.Instance.OnSkillConfigsLoaded -= HandleSkillConfigsLoaded;
+            SystemConfigManager.Instance.OnSkillConfigsLoaded += HandleSkillConfigsLoaded;
+            SystemConfigManager.Instance.OnConfigsLoaded -= HandleSkillConfigsLoaded;
+            SystemConfigManager.Instance.OnConfigsLoaded += HandleSkillConfigsLoaded;
+        }
+
+        ApplyActiveTabState();
+        RefreshAllUpgradeDisplays();
     }
 
     private void OnDisable()
@@ -175,9 +275,24 @@ public class HeroLevelUpView : MonoBehaviour
             PlayerDataManager.Instance.OnInventoryUpdated -= HandleInventoryUpdated;
         }
 
+        if (SystemConfigManager.HasInstance)
+        {
+            SystemConfigManager.Instance.OnSkillConfigsLoaded -= HandleSkillConfigsLoaded;
+            SystemConfigManager.Instance.OnConfigsLoaded -= HandleSkillConfigsLoaded;
+        }
+
         pendingSelectedItems.Clear();
         isUpgrading = false;
         StopLevelPulseImmediate();
+    }
+
+    private void HandleSkillConfigsLoaded()
+    {
+        if (!isUpgrading)
+        {
+            RefreshSkillDisplay(resetScroll: false);
+            RefreshInformationDisplay(resetScroll: false);
+        }
     }
 
     private void HandleHeroesUpdated(PlayerHeroesDocument heroesDoc)
@@ -188,10 +303,13 @@ public class HeroLevelUpView : MonoBehaviour
         {
             currentHeroData.PlayerEntry = entry;
             currentHeroData.Level = entry.Level;
+            currentHeroData.Star = Mathf.Max(1, entry.Star);
+            currentHeroData.Quality = HeroQualityConfig.ClampQuality(entry.Quality);
         }
         if (!isUpgrading)
         {
-            RefreshExpDisplay();
+            ApplyQualityFrameColor(currentHeroData.Quality);
+            RefreshAllUpgradeDisplays();
         }
     }
 
@@ -199,8 +317,17 @@ public class HeroLevelUpView : MonoBehaviour
     {
         if (!isUpgrading)
         {
-            RefreshExpDisplay();
+            RefreshAllUpgradeDisplays();
         }
+    }
+
+    private void RefreshAllUpgradeDisplays()
+    {
+        RefreshExpDisplay();
+        RefreshQualityDisplay();
+        RefreshStarDisplay();
+        RefreshSkillDisplay(resetScroll: false);
+        RefreshInformationDisplay(resetScroll: false);
     }
 
     private void BindButtons()
@@ -209,6 +336,32 @@ public class HeroLevelUpView : MonoBehaviour
         {
             backButton.onClick.RemoveListener(HandleBackClicked);
             backButton.onClick.AddListener(HandleBackClicked);
+        }
+
+        if (tabLevelButton != null)
+        {
+            tabLevelButton.onClick.RemoveListener(HandleSelectLevelTab);
+            tabLevelButton.onClick.AddListener(HandleSelectLevelTab);
+        }
+        if (tabQualityButton != null)
+        {
+            tabQualityButton.onClick.RemoveListener(HandleSelectQualityTab);
+            tabQualityButton.onClick.AddListener(HandleSelectQualityTab);
+        }
+        if (tabStarButton != null)
+        {
+            tabStarButton.onClick.RemoveListener(HandleSelectStarTab);
+            tabStarButton.onClick.AddListener(HandleSelectStarTab);
+        }
+        if (tabSkillButton != null)
+        {
+            tabSkillButton.onClick.RemoveListener(HandleSelectSkillTab);
+            tabSkillButton.onClick.AddListener(HandleSelectSkillTab);
+        }
+        if (tabInfoButton != null)
+        {
+            tabInfoButton.onClick.RemoveListener(HandleSelectInfoTab);
+            tabInfoButton.onClick.AddListener(HandleSelectInfoTab);
         }
 
         if (exp1Button != null)
@@ -231,6 +384,74 @@ public class HeroLevelUpView : MonoBehaviour
         {
             confirmButton.onClick.RemoveListener(HandleConfirmUpgrade);
             confirmButton.onClick.AddListener(HandleConfirmUpgrade);
+        }
+
+        if (qualityConfirmButton != null)
+        {
+            qualityConfirmButton.onClick.RemoveListener(HandleConfirmQualityPromote);
+            qualityConfirmButton.onClick.AddListener(HandleConfirmQualityPromote);
+        }
+
+        if (starConfirmButton != null)
+        {
+            starConfirmButton.onClick.RemoveListener(HandleConfirmStarPromote);
+            starConfirmButton.onClick.AddListener(HandleConfirmStarPromote);
+        }
+    }
+
+    private void HandleSelectLevelTab() => SwitchTab(UpgradeTab.Level);
+    private void HandleSelectQualityTab() => SwitchTab(UpgradeTab.Quality);
+    private void HandleSelectStarTab() => SwitchTab(UpgradeTab.Star);
+    private void HandleSelectSkillTab() => SwitchTab(UpgradeTab.Skill);
+    private void HandleSelectInfoTab() => SwitchTab(UpgradeTab.Information);
+
+    private void SwitchTab(UpgradeTab tab)
+    {
+        if (isUpgrading) return;
+        activeTab = tab;
+        ApplyActiveTabState();
+
+        switch (tab)
+        {
+            case UpgradeTab.Level:
+                RefreshExpDisplay();
+                break;
+            case UpgradeTab.Quality:
+                RefreshQualityDisplay();
+                break;
+            case UpgradeTab.Star:
+                RefreshStarDisplay();
+                break;
+            case UpgradeTab.Skill:
+                RefreshSkillDisplay(resetScroll: true);
+                break;
+            case UpgradeTab.Information:
+                RefreshInformationDisplay(resetScroll: true);
+                break;
+        }
+    }
+
+    private void ApplyActiveTabState()
+    {
+        if (levelSubPanel != null)
+        {
+            levelSubPanel.SetActive(activeTab == UpgradeTab.Level);
+        }
+        if (qualitySubPanel != null)
+        {
+            qualitySubPanel.SetActive(activeTab == UpgradeTab.Quality);
+        }
+        if (starSubPanel != null)
+        {
+            starSubPanel.SetActive(activeTab == UpgradeTab.Star);
+        }
+        if (skillSubPanel != null)
+        {
+            skillSubPanel.SetActive(activeTab == UpgradeTab.Skill);
+        }
+        if (infoSubPanel != null)
+        {
+            infoSubPanel.SetActive(activeTab == UpgradeTab.Information);
         }
     }
 
@@ -256,6 +477,15 @@ public class HeroLevelUpView : MonoBehaviour
     private void HandleToggleSelectExp(string itemId)
     {
         if (isUpgrading || currentHeroData == null) return;
+
+        int curLevel = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Level : currentHeroData.Level;
+        int curQuality = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Quality : currentHeroData.Quality;
+        int maxLevel = HeroQualityConfig.GetMaxLevel(curQuality);
+        if (curLevel >= maxLevel)
+        {
+            Debug.LogWarning($"[HeroLevelUpView] Tướng đã đạt giới hạn Lv.{maxLevel}. Hãy tăng phẩm chất để mở giới hạn cấp!");
+            return;
+        }
 
         int owned = InventoryService.Instance.GetItemCount(itemId);
         if (owned <= 0)
@@ -659,12 +889,47 @@ public class HeroLevelUpView : MonoBehaviour
         // 2. Dữ liệu cấp độ và EXP hiện tại từ Singleton
         int curExp = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Exp : 0;
         int level = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Level : currentHeroData.Level;
+        int quality = currentHeroData.PlayerEntry != null ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality) : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
+        int maxLevel = HeroQualityConfig.GetMaxLevel(quality);
         int maxExp = Mathf.Max(500, level * 1000);
 
         int totalSelectedCount = exp1Selected + exp2Selected + exp3Selected;
 
         // Nếu đang trong quá trình chạy Animation thì không can thiệp vào Slider/Text
         if (isUpgrading) return;
+
+        if (level >= maxLevel)
+        {
+            pendingSelectedItems.Clear();
+
+            if (levelText != null)
+            {
+                levelText.text = $"Lv.{level}/{maxLevel}";
+            }
+
+            if (currentExpText != null)
+            {
+                currentExpText.text = quality < HeroQualityConfig.MAX_QUALITY
+                    ? $"<color=#FFB733>Đạt giới hạn (Cần tăng phẩm)</color>"
+                    : "<color=#FFB733>Đã đạt cấp tối đa</color>";
+            }
+
+            if (expSlider != null)
+            {
+                expSlider.value = 1f;
+            }
+
+            if (confirmButton != null)
+            {
+                confirmButton.interactable = false;
+            }
+
+            if (confirmButtonText != null)
+            {
+                confirmButtonText.text = quality < HeroQualityConfig.MAX_QUALITY ? "CẦN TĂNG PHẨM" : "ĐÃ TỐI ĐA";
+            }
+            return;
+        }
 
         // 3. Chế độ Mô Phỏng (Simulation Preview) khi người chơi đã chọn ít nhất 1 thẻ
         if (totalSelectedCount > 0)
@@ -678,11 +943,11 @@ public class HeroLevelUpView : MonoBehaviour
                 if (targetLevel > level)
                 {
                     int levelsGained = targetLevel - level;
-                    levelText.text = $"Lv.{level} <color=#4EFC85>(+{levelsGained})</color>";
+                    levelText.text = $"Lv.{level}/{maxLevel} <color=#4EFC85>(+{levelsGained})</color>";
                 }
                 else
                 {
-                    levelText.text = $"Lv.{level}";
+                    levelText.text = $"Lv.{level}/{maxLevel}";
                 }
             }
 
@@ -711,7 +976,7 @@ public class HeroLevelUpView : MonoBehaviour
             // Trạng thái bình thường khi chưa chọn thẻ nào
             if (levelText != null)
             {
-                levelText.text = $"Lv.{level}";
+                levelText.text = $"Lv.{level}/{maxLevel}";
             }
 
             if (currentExpText != null)
@@ -734,6 +999,688 @@ public class HeroLevelUpView : MonoBehaviour
                 confirmButtonText.text = "XÁC NHẬN";
             }
         }
+    }
+
+    /// <summary>
+    /// Làm mới giao diện Tab Phẩm chất (Lõi thăng hoa sở hữu/yêu cầu và nút Xác nhận).
+    /// </summary>
+    public void RefreshQualityDisplay()
+    {
+        if (currentHeroData == null) return;
+
+        int quality = currentHeroData.PlayerEntry != null
+            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
+            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
+
+        int ownedCores = InventoryService.Instance.GetItemCount(HeroQualityConfig.QUALITY_CORE_ITEM_ID);
+        ItemConfigSO coreConfig = ItemDatabaseSO.Instance != null
+            ? ItemDatabaseSO.Instance.GetItem(HeroQualityConfig.QUALITY_CORE_ITEM_ID)
+            : null;
+        Sprite icon = coreConfig != null ? coreConfig.Icon : null;
+        bool isMaxed = quality >= HeroQualityConfig.MAX_QUALITY;
+        int requiredCores = isMaxed ? 0 : HeroQualityConfig.GetCoreCostToNext(quality);
+
+        ApplyPromoteMaterialSlotUI(
+            qualityMaterialIconImage,
+            qualityMaterialCountText,
+            qualityConfirmButton,
+            qualityConfirmButtonText,
+            icon,
+            ownedCores,
+            requiredCores,
+            isMaxed,
+            "THIẾU LÕI");
+    }
+
+    /// <summary>
+    /// Làm mới giao diện Tab Cấp sao (Mảnh Tướng sở hữu/yêu cầu và nút Xác nhận).
+    /// </summary>
+    public void RefreshStarDisplay()
+    {
+        if (currentHeroData == null) return;
+
+        int star = currentHeroData.PlayerEntry != null
+            ? HeroStarConfig.ClampStar(currentHeroData.PlayerEntry.Star)
+            : HeroStarConfig.ClampStar(currentHeroData.Star);
+
+        var baseConfig = PlayerDataManager.Instance != null
+            ? PlayerDataManager.Instance.ResolveHeroStats(currentHeroData.HeroId)
+            : null;
+        ItemConfigSO shardConfig = HeroStarConfig.FindShardConfigForHero(currentHeroData.HeroId);
+        string shardItemId = HeroStarConfig.ResolveShardItemId(currentHeroData.HeroId, shardConfig);
+        int ownedShards = !string.IsNullOrEmpty(shardItemId)
+            ? InventoryService.Instance.GetItemCount(shardItemId)
+            : 0;
+        Sprite icon = (shardConfig != null && shardConfig.Icon != null)
+            ? shardConfig.Icon
+            : currentHeroData.Avatar;
+
+        bool isMaxed = star >= HeroStarConfig.MAX_STAR;
+        int requiredShards = isMaxed
+            ? 0
+            : HeroStarConfig.GetShardCostToNext(star, baseConfig, shardConfig);
+
+        ApplyPromoteMaterialSlotUI(
+            starMaterialIconImage,
+            starMaterialCountText,
+            starConfirmButton,
+            starConfirmButtonText,
+            icon,
+            ownedShards,
+            requiredShards,
+            isMaxed,
+            "THIẾU MẢNH");
+    }
+
+    /// <summary>
+    /// Làm mới giao diện Tab Kỹ năng (Đánh thường, Chiến kỹ, Tuyệt kỹ, Nội tại) của Tướng đang chọn.
+    /// </summary>
+    public void RefreshSkillDisplay(bool resetScroll = false)
+    {
+        if (currentHeroData == null) return;
+
+        if (skillSlots == null || skillSlots.Count == 0)
+        {
+            AutoFindSkillSubPanelReferences();
+        }
+
+        // Nếu chạy trực tiếp từ LobbyScene mà SystemConfigManager chưa kịp tải HeroConfigs/{heroId}/Profile/info, kích hoạt tải ngay
+        if (SystemConfigManager.HasInstance)
+        {
+            SystemConfigManager.Instance.EnsureHeroProfileLoaded(currentHeroData.HeroId);
+        }
+
+        HeroSkillConfig skillConfig = ResolveHeroSkillConfig(currentHeroData);
+
+        if (skillSlots != null && skillSlots.Count > 0)
+        {
+            // Kiểm tra xem có dữ liệu thô "HeroConfigs/{heroId}/Profile/info" (mảng Skills) từ Firestore hay không
+            HeroSkillConfigData remoteProfileInfo = SystemConfigManager.HasInstance
+                ? SystemConfigManager.Instance.GetRawHeroSkillConfig(currentHeroData.HeroId)
+                : null;
+
+            // Ô 0: Đòn Đánh Thường (Normal Attack / Skills[0])
+            if (skillSlots.Count > 0)
+            {
+                BindActiveSkillSlot(
+                    skillSlots[0],
+                    skillConfig != null ? skillConfig.NormalAttack : null,
+                    GetRemoteSkillItemAt(remoteProfileInfo, 0),
+                    "Đòn Đánh Thường");
+            }
+
+            // Ô 1: Chiến Kỹ / Kỹ năng đặc biệt (Active Skill / Skills[1])
+            if (skillSlots.Count > 1)
+            {
+                BindActiveSkillSlot(
+                    skillSlots[1],
+                    skillConfig != null ? skillConfig.ActiveSkill : null,
+                    GetRemoteSkillItemAt(remoteProfileInfo, 1),
+                    "Chiến Kỹ");
+            }
+
+            // Ô 2: Tuyệt Kỹ (Ultimate Skill / Skills[2])
+            if (skillSlots.Count > 2)
+            {
+                BindActiveSkillSlot(
+                    skillSlots[2],
+                    skillConfig != null ? skillConfig.UltimateSkill : null,
+                    GetRemoteSkillItemAt(remoteProfileInfo, 2),
+                    "Tuyệt Kỹ");
+            }
+
+            // Ô 3: Nội Tại (Passive Skill / Skills[3])
+            if (skillSlots.Count > 3)
+            {
+                BindPassiveSkillSlot(
+                    skillSlots[3],
+                    skillConfig != null ? skillConfig.PassiveSkill : null,
+                    GetRemoteSkillItemAt(remoteProfileInfo, 3),
+                    "Nội Tại");
+            }
+        }
+
+        if (resetScroll && skillScrollRect != null)
+        {
+            Canvas.ForceUpdateCanvases();
+            skillScrollRect.verticalNormalizedPosition = 1f;
+        }
+    }
+
+    private static HeroSkillInfoItem GetRemoteSkillItemAt(HeroSkillConfigData remoteInfo, int slotIndex)
+    {
+        if (remoteInfo == null) return null;
+        return remoteInfo.GetSkillForSlot(slotIndex);
+    }
+
+    private void BindActiveSkillSlot(HeroSkillSlotUI slot, SkillConfigEntry entry, HeroSkillInfoItem remoteItem, string defaultCategoryLabel)
+    {
+        if (slot == null) return;
+        if (slot.root != null) slot.root.SetActive(true);
+
+        if (entry == null && remoteItem == null)
+        {
+            if (slot.skillNameText != null) slot.skillNameText.text = defaultCategoryLabel;
+            if (slot.skillTypeText != null) slot.skillTypeText.text = defaultCategoryLabel;
+            if (slot.descriptionText != null) slot.descriptionText.text = "Chưa có dữ liệu kỹ năng.";
+            if (slot.iconImage != null) slot.iconImage.enabled = false;
+            return;
+        }
+
+        // Ưu tiên: Dữ liệu mảng Skills[i] từ "HeroConfigs/{heroId}/Profile/info" trên Firestore -> sau đó mới fallback về ScriptableObject
+        string displayName = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.name))
+            ? remoteItem.name
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.skillName) && entry.skillName != "Tên Kỹ Năng"
+                ? entry.skillName
+                : defaultCategoryLabel);
+
+        string typeLabel = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.type))
+            ? remoteItem.type
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.skillType)
+                ? entry.skillType
+                : defaultCategoryLabel);
+
+        string description = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.desc))
+            ? remoteItem.desc
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.description) && entry.description != "Mô tả chiêu thức..."
+                ? entry.description
+                : BuildFallbackSkillDescription(entry, typeLabel));
+
+        if (slot.skillNameText != null) slot.skillNameText.text = displayName;
+        if (slot.skillTypeText != null) slot.skillTypeText.text = typeLabel;
+        if (slot.descriptionText != null) slot.descriptionText.text = description;
+        SetImageSprite(slot.iconImage, entry != null ? entry.icon : null);
+    }
+
+    private void BindPassiveSkillSlot(HeroSkillSlotUI slot, PassiveConfigEntry entry, HeroSkillInfoItem remoteItem, string defaultCategoryLabel)
+    {
+        if (slot == null) return;
+        if (slot.root != null) slot.root.SetActive(true);
+
+        if (entry == null && remoteItem == null)
+        {
+            if (slot.skillNameText != null) slot.skillNameText.text = defaultCategoryLabel;
+            if (slot.skillTypeText != null) slot.skillTypeText.text = defaultCategoryLabel;
+            if (slot.descriptionText != null) slot.descriptionText.text = "Chưa có dữ liệu nội tại.";
+            if (slot.iconImage != null) slot.iconImage.enabled = false;
+            return;
+        }
+
+        string displayName = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.name))
+            ? remoteItem.name
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.passiveName) && entry.passiveName != "Tên Nội Tại"
+                ? entry.passiveName
+                : defaultCategoryLabel);
+
+        string typeLabel = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.type))
+            ? remoteItem.type
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.skillType)
+                ? entry.skillType
+                : defaultCategoryLabel);
+
+        string description = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.desc))
+            ? remoteItem.desc
+            : (entry != null && !string.IsNullOrWhiteSpace(entry.description) && entry.description != "Mô tả nội tại..."
+                ? entry.description
+                : "Kích hoạt hiệu ứng nội tại đặc biệt khi tham chiến.");
+
+        if (slot.skillNameText != null) slot.skillNameText.text = displayName;
+        if (slot.skillTypeText != null) slot.skillTypeText.text = typeLabel;
+        if (slot.descriptionText != null) slot.descriptionText.text = description;
+        SetImageSprite(slot.iconImage, entry != null ? entry.icon : null);
+    }
+
+    private static string BuildFallbackSkillDescription(SkillConfigEntry entry, string categoryLabel)
+    {
+        if (entry == null) return "";
+        if (entry.IsHealSkill)
+        {
+            int healPct = Mathf.RoundToInt(entry.healMultiplier * 100f);
+            return $"{categoryLabel} hồi phục lượng Máu tương đương {healPct}% Tấn công.";
+        }
+
+        int totalPct = Mathf.RoundToInt(entry.TotalDamageMultiplier * 100f);
+        int hitCount = entry.HitCount;
+        TargetScope scope = (entry.hits != null && entry.hits.Count > 0) ? entry.hits[0].targetScope : TargetScope.SingleEnemy;
+        string scopeText = GetTargetScopeDisplayText(scope);
+
+        if (hitCount > 1)
+        {
+            return $"Tung liên hoàn {hitCount} đòn tấn công vào {scopeText}, gây tổng sát thương bằng {totalPct}% Tấn công.";
+        }
+        return $"Tấn công {scopeText}, gây sát thương bằng {totalPct}% Tấn công.";
+    }
+
+    private static string GetTargetScopeDisplayText(TargetScope scope)
+    {
+        switch (scope)
+        {
+            case TargetScope.SingleEnemy:     return "một mục tiêu kẻ địch";
+            case TargetScope.EnemyRow:        return "toàn bộ kẻ địch cùng hàng ngang";
+            case TargetScope.EnemyColumn:     return "toàn bộ kẻ địch cùng cột dọc";
+            case TargetScope.FrontRowEnemies: return "kẻ địch ở hàng tiền đạo";
+            case TargetScope.MidRowEnemies:   return "kẻ địch ở hàng giữa";
+            case TargetScope.BackRowEnemies:  return "kẻ địch ở hàng hậu phương";
+            case TargetScope.AdjacentEnemies: return "mục tiêu và kẻ địch lân cận";
+            case TargetScope.CrossEnemies:    return "kẻ địch theo phạm vi chữ thập";
+            case TargetScope.AllEnemies:      return "toàn bộ kẻ địch trên sân";
+            case TargetScope.LowestHpEnemy:   return "kẻ địch có lượng máu thấp nhất";
+            case TargetScope.RandomEnemy:     return "kẻ địch ngẫu nhiên";
+            case TargetScope.Self:            return "bản thân";
+            case TargetScope.SingleAlly:      return "một đồng đội";
+            case TargetScope.LowestHpAlly:    return "đồng đội thấp máu nhất";
+            case TargetScope.AllAllies:       return "toàn bộ đồng đội";
+            case TargetScope.DiagonalEnemies: return "kẻ địch trên đường chéo";
+            default:                          return "mục tiêu";
+        }
+    }
+
+    private HeroSkillConfig ResolveHeroSkillConfig(HeroDisplayData data)
+    {
+        if (data == null) return null;
+
+        string heroId = data.HeroId;
+
+        // 1. Ưu tiên tra cứu từ SystemConfigManager Cache (đã nạp từ Cloud Firestore HeroSkillConfigs & ghép Icon cục bộ)
+        if (!string.IsNullOrEmpty(heroId) && SystemConfigManager.HasInstance)
+        {
+            var syncedSkill = SystemConfigManager.Instance.GetHeroSkillConfig(heroId);
+            if (syncedSkill != null)
+            {
+                return syncedSkill;
+            }
+        }
+
+        // 2. Fallback về HeroSkillConfig gắn trong ConfigStats của HeroDisplayData
+        if (data.ConfigStats != null && data.ConfigStats.HeroSkillConfig != null)
+        {
+            return data.ConfigStats.HeroSkillConfig;
+        }
+
+        if (string.IsNullOrEmpty(heroId)) return null;
+
+        // 3. Fallback qua PlayerDataManager
+        if (PlayerDataManager.Instance != null)
+        {
+            var resolvedStats = PlayerDataManager.Instance.ResolveHeroStats(heroId);
+            if (resolvedStats != null && resolvedStats.HeroSkillConfig != null)
+            {
+                return resolvedStats.HeroSkillConfig;
+            }
+        }
+
+        // 4. Fallback trực tiếp từ Resources hoặc AssetDatabase (Editor)
+        string cleanName = heroId.Replace("hero_", "").Trim();
+        if (string.IsNullOrEmpty(cleanName)) return null;
+        string capName = char.ToUpper(cleanName[0]) + cleanName.Substring(1);
+
+        var resSkill = Resources.Load<HeroSkillConfig>($"Skill/{capName}Skill")
+                    ?? Resources.Load<HeroSkillConfig>($"Skill/{cleanName}Skill");
+        if (resSkill != null) return resSkill;
+
+#if UNITY_EDITOR
+        var editorSkill = UnityEditor.AssetDatabase.LoadAssetAtPath<HeroSkillConfig>($"Assets/DataObject/Skill/{capName}Skill.asset")
+                       ?? UnityEditor.AssetDatabase.LoadAssetAtPath<HeroSkillConfig>($"Assets/DataObject/Skill/{cleanName}Skill.asset");
+        if (editorSkill != null) return editorSkill;
+#endif
+
+        return null;
+    }
+
+    /// <summary>
+    /// Làm mới giao diện Tab Thông tin chi tiết (Information) của Tướng đang chọn.
+    /// Đọc dữ liệu hồ sơ từ Firestore "HeroConfigs/{heroId}/Profile/info" kết hợp thông số chỉ số chiến đấu hiện tại (bỏ qua CV).
+    /// </summary>
+    public void RefreshInformationDisplay(bool resetScroll = false)
+    {
+        if (currentHeroData == null) return;
+
+        if (infoBodyText == null || infoContentContainer == null)
+        {
+            AutoFindInformationSubPanelReferences();
+        }
+
+        if (SystemConfigManager.HasInstance)
+        {
+            SystemConfigManager.Instance.EnsureHeroProfileLoaded(currentHeroData.HeroId);
+        }
+
+        if (infoBodyText == null) return;
+
+        HeroSkillConfigData remoteProfile = SystemConfigManager.HasInstance
+            ? SystemConfigManager.Instance.GetRawHeroSkillConfig(currentHeroData.HeroId)
+            : null;
+
+        infoBodyText.text = BuildHeroInformationText(currentHeroData, remoteProfile);
+        UpdateInformationContentSize();
+
+        if (resetScroll && infoScrollRect != null)
+        {
+            Canvas.ForceUpdateCanvases();
+            infoScrollRect.verticalNormalizedPosition = 1f;
+        }
+    }
+
+    private string BuildHeroInformationText(HeroDisplayData data, HeroSkillConfigData remoteProfile)
+    {
+        int level = data.PlayerEntry != null ? Mathf.Max(1, data.PlayerEntry.Level) : Mathf.Max(1, data.Level);
+        int star = data.PlayerEntry != null ? HeroStarConfig.ClampStar(data.PlayerEntry.Star) : HeroStarConfig.ClampStar(data.Star);
+        int quality = data.PlayerEntry != null ? HeroQualityConfig.ClampQuality(data.PlayerEntry.Quality) : HeroQualityConfig.ClampQuality(data.Quality);
+        int maxLevel = HeroQualityConfig.GetMaxLevel(quality);
+        string qualityName = HeroQualityConfig.GetQualityName(quality);
+
+        HeroStats baseStats = ResolveHeroStats(data);
+        HeroRuntimeStats runtime = null;
+        if (baseStats != null)
+        {
+            UserHeroData effectiveEntry = data.PlayerEntry ?? new UserHeroData(data.HeroId, level, star, 0, quality);
+            runtime = HeroStatService.CreateRuntimeStats(baseStats, effectiveEntry);
+        }
+
+        long combatPower = data.CombatPower;
+        if (PlayerDataManager.Instance != null && data.PlayerEntry != null)
+        {
+            combatPower = PlayerDataManager.Instance.GetHeroCombatPower(data.HeroId);
+        }
+        else if (runtime != null)
+        {
+            combatPower = (long)(runtime.MaxHp * 0.2f + runtime.Atk * 5f + runtime.Def * 3f + runtime.Speed * 15f);
+        }
+
+        var sb = new System.Text.StringBuilder(512);
+
+        // 1. Tổng quan chiến binh
+        sb.AppendLine("<color=#FFD76A><b>THÔNG TIN CHIẾN BINH</b></color>");
+        if (remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Title))
+        {
+            sb.AppendLine($"<b>Danh hiệu:</b> {remoteProfile.Title.Trim()}");
+        }
+        sb.AppendLine($"<b>Chức nghiệp:</b> {data.Role}   |   <b>Độ hiếm:</b> {data.Rarity}");
+        sb.AppendLine($"<b>Cấp độ:</b> Lv.{level}/{maxLevel}   |   <b>Phẩm chất:</b> {qualityName}   |   <b>Sao:</b> {star}/5");
+        sb.AppendLine($"<b>Lực chiến:</b> <color=#FFD76A>{combatPower:N0}</color>");
+        sb.AppendLine();
+
+        // 2. Hồ sơ nhân vật từ Firestore HeroConfigs/{heroId}/Profile/info (không hiển thị CV)
+        sb.AppendLine("<color=#FFD76A><b>HỒ SƠ NHÂN VẬT</b></color>");
+        string birthday = FormatProfileField(remoteProfile != null ? remoteProfile.Birthday : null);
+        string height = FormatProfileField(remoteProfile != null ? remoteProfile.GetFormattedHeight() : null);
+        string weight = FormatProfileField(remoteProfile != null ? remoteProfile.GetFormattedWeight() : null);
+        string releaseVer = FormatProfileField(remoteProfile != null ? remoteProfile.ReleaseVersion : null);
+        string status = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Status) ? remoteProfile.Status.Trim() : "";
+
+        sb.AppendLine($"<b>Ngày sinh:</b> {birthday}");
+        sb.AppendLine($"<b>Chiều cao:</b> {height}   |   <b>Cân nặng:</b> {weight}");
+        if (!string.IsNullOrEmpty(status))
+        {
+            sb.AppendLine($"<b>Phiên bản:</b> {releaseVer}   |   <b>Trạng thái:</b> {status}");
+        }
+        else
+        {
+            sb.AppendLine($"<b>Phiên bản:</b> {releaseVer}");
+        }
+
+        if (remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Quote))
+        {
+            sb.AppendLine($"<b>Châm ngôn:</b> <i>\"{remoteProfile.Quote.Trim()}\"</i>");
+        }
+
+        string lore = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Lore)
+            ? remoteProfile.Lore.Trim()
+            : "Chưa cập nhật tiểu sử nhân vật.";
+        sb.AppendLine($"<b>Tiểu sử:</b> {lore}");
+
+        // 3. Chỉ số chiến đấu chi tiết
+        if (runtime != null && baseStats != null)
+        {
+            sb.AppendLine();
+            sb.AppendLine("<color=#FFD76A><b>CHỈ SỐ CHIẾN ĐẤU</b></color>");
+            sb.AppendLine($"<b>Sinh lực (HP):</b> {Mathf.RoundToInt(runtime.MaxHp):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseHp:N0}, +{baseStats.HpGrowthPerLevel:0.#}/cấp)</color>");
+            sb.AppendLine($"<b>Tấn công (ATK):</b> {Mathf.RoundToInt(runtime.Atk):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseAtk:N0}, +{baseStats.AtkGrowthPerLevel:0.#}/cấp)</color>");
+            sb.AppendLine($"<b>Phòng thủ (DEF):</b> {Mathf.RoundToInt(runtime.Def):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseDef:N0}, +{baseStats.DefGrowthPerLevel:0.#}/cấp)</color>");
+            sb.AppendLine($"<b>Tốc độ (SPD):</b> {runtime.Speed:0.#}   |   <b>Nộ tối đa:</b> {runtime.MaxRage:0.#}");
+            sb.AppendLine($"<b>Bạo kích:</b> {runtime.CritRate:0.#}%   |   <b>ST Bạo kích:</b> {runtime.CritDamage:0.#}%");
+            sb.AppendLine($"<b>Né đòn:</b> {runtime.DodgeRate:0.#}%   |   <b>Đỡ đòn:</b> {runtime.ParryRate:0.#}%");
+        }
+
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string FormatProfileField(string raw)
+    {
+        return string.IsNullOrWhiteSpace(raw) ? "Chưa cập nhật" : raw.Trim();
+    }
+
+    private HeroStats ResolveHeroStats(HeroDisplayData data)
+    {
+        if (data == null) return null;
+        if (data.ConfigStats != null) return data.ConfigStats;
+
+        string heroId = data.HeroId;
+        if (string.IsNullOrEmpty(heroId)) return null;
+
+        if (PlayerDataManager.Instance != null)
+        {
+            var resolved = PlayerDataManager.Instance.ResolveHeroStats(heroId);
+            if (resolved != null) return resolved;
+        }
+
+        if (SystemConfigManager.HasInstance)
+        {
+            var cached = SystemConfigManager.Instance.GetHeroStats(heroId);
+            if (cached != null) return cached;
+        }
+
+        string cleanName = heroId.Replace("hero_", "").Trim();
+        if (string.IsNullOrEmpty(cleanName)) return null;
+        return Resources.Load<HeroStats>($"Hero/{cleanName}") ?? Resources.Load<HeroStats>($"Hero/{heroId}");
+    }
+
+    private void UpdateInformationContentSize()
+    {
+        if (infoBodyText == null) return;
+
+        RectTransform textRt = infoBodyText.rectTransform;
+        textRt.anchorMin = new Vector2(0f, 1f);
+        textRt.anchorMax = new Vector2(1f, 1f);
+        textRt.pivot = new Vector2(0.5f, 1f);
+        textRt.offsetMin = new Vector2(24f, textRt.offsetMin.y);
+        textRt.offsetMax = new Vector2(-24f, textRt.offsetMax.y);
+        textRt.anchoredPosition = new Vector2(0f, -12f);
+
+        infoBodyText.textWrappingMode = TextWrappingModes.Normal;
+        infoBodyText.overflowMode = TextOverflowModes.Overflow;
+        infoBodyText.richText = true;
+        infoBodyText.alignment = TextAlignmentOptions.TopLeft;
+
+        Canvas.ForceUpdateCanvases();
+
+        float availWidth = infoContentContainer != null ? infoContentContainer.rect.width - 48f : 0f;
+        if (availWidth <= 10f && infoScrollRect != null && infoScrollRect.viewport != null)
+        {
+            availWidth = infoScrollRect.viewport.rect.width - 48f;
+        }
+        if (availWidth <= 10f) availWidth = 1043.8f;
+
+        Vector2 pref = infoBodyText.GetPreferredValues(infoBodyText.text, availWidth, 0f);
+        float neededTextHeight = Mathf.Max(200f, pref.y + 8f);
+        textRt.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, neededTextHeight);
+
+        if (infoContentContainer != null)
+        {
+            float viewportHeight = (infoScrollRect != null && infoScrollRect.viewport != null && infoScrollRect.viewport.rect.height > 10f)
+                ? infoScrollRect.viewport.rect.height
+                : 829.25f;
+            float targetContentHeight = Mathf.Max(viewportHeight, neededTextHeight + 36f);
+            infoContentContainer.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, targetContentHeight);
+        }
+    }
+
+    private void ApplyPromoteMaterialSlotUI(
+        Image iconImage,
+        TextMeshProUGUI countText,
+        Button confirmBtn,
+        TextMeshProUGUI confirmBtnText,
+        Sprite materialIcon,
+        int owned,
+        int required,
+        bool isMaxed,
+        string missingButtonLabel)
+    {
+        if (iconImage != null && materialIcon != null)
+        {
+            iconImage.sprite = materialIcon;
+            iconImage.preserveAspect = true;
+            iconImage.enabled = true;
+        }
+
+        if (isMaxed)
+        {
+            if (countText != null) countText.text = $"{owned} (MAX)";
+            if (confirmBtn != null) confirmBtn.interactable = false;
+            if (confirmBtnText != null) confirmBtnText.text = "ĐÃ TỐI ĐA";
+            return;
+        }
+
+        bool hasEnough = owned >= required;
+        string colorHex = hasEnough ? "#4EFC85" : "#FF5A5A";
+        if (countText != null) countText.text = $"<color={colorHex}>{owned}/{required}</color>";
+        if (confirmBtn != null) confirmBtn.interactable = !isUpgrading && hasEnough;
+        if (confirmBtnText != null) confirmBtnText.text = hasEnough ? "XÁC NHẬN" : missingButtonLabel;
+    }
+
+    private void HandleConfirmQualityPromote()
+    {
+        if (isUpgrading || currentHeroData == null) return;
+
+        int quality = currentHeroData.PlayerEntry != null
+            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
+            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
+
+        if (quality >= HeroQualityConfig.MAX_QUALITY)
+        {
+            RefreshQualityDisplay();
+            return;
+        }
+
+        int required = HeroQualityConfig.GetCoreCostToNext(quality);
+        int owned = InventoryService.Instance.GetItemCount(HeroQualityConfig.QUALITY_CORE_ITEM_ID);
+        if (owned < required)
+        {
+            Debug.LogWarning($"[HeroLevelUpView] Không đủ Lõi thăng hoa ({owned}/{required}).");
+            RefreshQualityDisplay();
+            return;
+        }
+
+        isUpgrading = true;
+        if (qualityConfirmButton != null) qualityConfirmButton.interactable = false;
+
+        InventoryService.Instance.PromoteHeroQuality(currentHeroData.HeroId, (success, result, message) =>
+        {
+            isUpgrading = false;
+
+            if (success && result != null)
+            {
+                currentHeroData.Quality = result.NewQuality;
+                if (currentHeroData.PlayerEntry != null)
+                {
+                    currentHeroData.PlayerEntry.Quality = result.NewQuality;
+                }
+
+                ApplyQualityFrameColor(result.NewQuality);
+                if (currentRosterView != null)
+                {
+                    currentRosterView.DisplayHeroDetail(currentHeroData);
+                }
+
+                ShowQualityPromoteSuccessPopup(result);
+            }
+            else
+            {
+                Debug.LogError($"[HeroLevelUpView] Tăng phẩm thất bại: {message}");
+            }
+
+            RefreshAllUpgradeDisplays();
+        });
+    }
+
+    private void HandleConfirmStarPromote()
+    {
+        if (isUpgrading || currentHeroData == null) return;
+
+        int star = currentHeroData.PlayerEntry != null
+            ? HeroStarConfig.ClampStar(currentHeroData.PlayerEntry.Star)
+            : HeroStarConfig.ClampStar(currentHeroData.Star);
+
+        if (star >= HeroStarConfig.MAX_STAR)
+        {
+            RefreshStarDisplay();
+            return;
+        }
+
+        var baseConfig = PlayerDataManager.Instance != null
+            ? PlayerDataManager.Instance.ResolveHeroStats(currentHeroData.HeroId)
+            : null;
+        var shardConfig = HeroStarConfig.FindShardConfigForHero(currentHeroData.HeroId);
+        string shardItemId = HeroStarConfig.ResolveShardItemId(currentHeroData.HeroId, shardConfig);
+        int required = HeroStarConfig.GetShardCostToNext(star, baseConfig, shardConfig);
+        int owned = !string.IsNullOrEmpty(shardItemId)
+            ? InventoryService.Instance.GetItemCount(shardItemId)
+            : 0;
+        if (owned < required)
+        {
+            Debug.LogWarning($"[HeroLevelUpView] Không đủ Mảnh Tướng ({owned}/{required}).");
+            RefreshStarDisplay();
+            return;
+        }
+
+        isUpgrading = true;
+        if (starConfirmButton != null) starConfirmButton.interactable = false;
+
+        InventoryService.Instance.PromoteHeroStar(currentHeroData.HeroId, (success, result, message) =>
+        {
+            isUpgrading = false;
+
+            if (success && result != null)
+            {
+                currentHeroData.Star = result.NewStar;
+                if (currentHeroData.PlayerEntry != null)
+                {
+                    currentHeroData.PlayerEntry.Star = result.NewStar;
+                }
+
+                if (currentRosterView != null)
+                {
+                    currentRosterView.DisplayHeroDetail(currentHeroData);
+                }
+
+                ShowStarPromoteSuccessPopup(result);
+            }
+            else
+            {
+                Debug.LogError($"[HeroLevelUpView] Tăng sao thất bại: {message}");
+            }
+
+            RefreshAllUpgradeDisplays();
+        });
+    }
+
+    private void ShowQualityPromoteSuccessPopup(HeroQualityPromoteResult result)
+    {
+        if (result == null) return;
+        OpenSuccessPopup(result.HeroId, avatar => levelUpSuccessView.ShowQualityPromote(result, avatar));
+    }
+
+    private void ShowStarPromoteSuccessPopup(HeroStarPromoteResult result)
+    {
+        if (result == null) return;
+        OpenSuccessPopup(result.HeroId, avatar => levelUpSuccessView.ShowStarPromote(result, avatar));
+    }
+
+    private void ApplyQualityFrameColor(int quality)
+    {
+        if (panelFrameImage == null) return;
+        float alpha = hasCachedPanelFrameAlpha ? panelFrameBaseAlpha : 0.98039216f;
+        panelFrameImage.color = HeroQualityConfig.GetQualityColorWithAlpha(quality, alpha);
     }
 
     private void UpdateExpSlotDisplay(TextMeshProUGUI countText, int owned, int selected)
@@ -760,19 +1707,23 @@ public class HeroLevelUpView : MonoBehaviour
         if (result == null) return;
         if (showSuccessPopupOnlyOnLevelUp && !result.DidLevelUp) return;
 
-        EnsureSuccessPanelReady(hideOnInit: false);
-        if (levelUpSuccessPopup == null)
+        if (!OpenSuccessPopup(result.HeroId, avatar => levelUpSuccessView.Show(result, avatar)))
         {
             Debug.LogWarning("[HeroLevelUpView] Không tìm thấy PanelLevelUpSuccess trong PanelLevelUpHero.");
-            return;
         }
+    }
 
-        Sprite heroAvatar = ResolveResultHeroAvatar(result.HeroId);
+    private bool OpenSuccessPopup(string heroId, Action<Sprite> showViewAction)
+    {
+        EnsureSuccessPanelReady(hideOnInit: false);
+        if (levelUpSuccessPopup == null) return false;
+
+        Sprite heroAvatar = ResolveResultHeroAvatar(heroId);
         Transform punchTarget;
 
-        if (levelUpSuccessView != null)
+        if (levelUpSuccessView != null && showViewAction != null)
         {
-            levelUpSuccessView.Show(result, heroAvatar);
+            showViewAction(heroAvatar);
             punchTarget = levelUpSuccessView.CardContainer;
         }
         else
@@ -788,6 +1739,7 @@ public class HeroLevelUpView : MonoBehaviour
             StopCoroutine(popupPunchCoroutine);
         }
         popupPunchCoroutine = StartCoroutine(PunchScale(punchTarget, 1.05f, 0.25f));
+        return true;
     }
 
     public void CloseLevelUpSuccessPopup()
@@ -887,6 +1839,47 @@ public class HeroLevelUpView : MonoBehaviour
         if (panelRoot == null) panelRoot = gameObject;
         FindSuccessPanelReference();
 
+        // 0. Tìm Khung nền chính (PanelLevelUpHero/Image) và 2 sub-panel Level / quality
+        if (panelFrameImage == null)
+        {
+            var frameTrans = transform.Find("Image");
+            if (frameTrans != null) panelFrameImage = frameTrans.GetComponent<Image>();
+        }
+        if (panelFrameImage != null && !hasCachedPanelFrameAlpha)
+        {
+            panelFrameBaseAlpha = panelFrameImage.color.a > 0.01f ? panelFrameImage.color.a : 0.98039216f;
+            hasCachedPanelFrameAlpha = true;
+        }
+
+        Transform frameScope = panelFrameImage != null ? panelFrameImage.transform : transform;
+        if (levelSubPanel == null)
+        {
+            var lvl = frameScope.Find("Level") ?? FindDeepChild(frameScope, "Level");
+            if (lvl != null) levelSubPanel = lvl.gameObject;
+        }
+        if (qualitySubPanel == null)
+        {
+            var ql = frameScope.Find("quality") ?? FindDeepChild(frameScope, "quality");
+            if (ql != null) qualitySubPanel = ql.gameObject;
+        }
+        if (starSubPanel == null)
+        {
+            var st = frameScope.Find("Star") ?? FindDeepChild(frameScope, "Star");
+            if (st != null) starSubPanel = st.gameObject;
+        }
+        if (skillSubPanel == null)
+        {
+            var sk = frameScope.Find("Skill") ?? FindDeepChild(frameScope, "Skill");
+            if (sk != null) skillSubPanel = sk.gameObject;
+        }
+        if (infoSubPanel == null)
+        {
+            var inf = frameScope.Find("Information") ?? FindDeepChild(frameScope, "Information");
+            if (inf != null) infoSubPanel = inf.gameObject;
+        }
+
+        Transform levelScope = levelSubPanel != null ? levelSubPanel.transform : frameScope;
+
         // 1. Tìm nút Back
         if (backButton == null)
         {
@@ -899,15 +1892,15 @@ public class HeroLevelUpView : MonoBehaviour
             }
         }
 
-        // 2. Tìm HeroName Text
+        // 2. Tìm HeroName Text (Tab Cấp độ)
         if (heroNameText == null)
         {
-            var t = FindDeepChild(transform, "HeroName");
+            var t = FindDeepChild(levelScope, "HeroName");
             if (t != null) heroNameText = t.GetComponent<TextMeshProUGUI>() ?? t.GetComponentInChildren<TextMeshProUGUI>(true);
         }
 
-        // 3. Tìm Role Text & Role Icon Image
-        var roleTransform = FindDeepChild(transform, "Role");
+        // 3. Tìm Role Text & Role Icon Image (Tab Cấp độ)
+        var roleTransform = FindDeepChild(levelScope, "Role");
         if (roleTransform != null)
         {
             if (roleText == null)
@@ -943,14 +1936,14 @@ public class HeroLevelUpView : MonoBehaviour
         // 4. Tìm Level Text
         if (levelText == null)
         {
-            var t = FindDeepChild(transform, "Level");
+            var t = FindDeepChild(levelScope, "Level");
             if (t != null) levelText = t.GetComponent<TextMeshProUGUI>() ?? t.GetComponentInChildren<TextMeshProUGUI>(true);
         }
 
-        // 5. Tìm Quality Image
+        // 5. Tìm Quality Image (biểu tượng R/SR/SSR/UR)
         if (qualityImage == null)
         {
-            var q = FindDeepChild(transform, "Quality");
+            var q = FindDeepChild(levelScope, "Quality");
             if (q != null) qualityImage = q.GetComponent<Image>();
         }
 
@@ -1005,10 +1998,10 @@ public class HeroLevelUpView : MonoBehaviour
         AutoFindExpSlot("Exp2", ref exp2Button, ref exp2CountText);
         AutoFindExpSlot("Exp3", ref exp3Button, ref exp3CountText);
 
-        // 11. Tìm nút Xác nhận nâng cấp (Cofirm trong scene hoặc Confirm)
+        // 11. Tìm nút Xác nhận nâng cấp (Cofirm trong scene hoặc Confirm thuộc Level)
         if (confirmButton == null)
         {
-            var cb = FindDeepChild(transform, "Cofirm") ?? FindDeepChild(transform, "Confirm") ?? FindDeepChild(transform, "ButtonConfirm");
+            var cb = FindDeepChild(levelScope, "Cofirm") ?? FindDeepChild(levelScope, "Confirm") ?? FindDeepChild(levelScope, "ButtonConfirm");
             if (cb != null)
             {
                 confirmButton = cb.GetComponent<Button>();
@@ -1019,11 +2012,279 @@ public class HeroLevelUpView : MonoBehaviour
             }
         }
 
+        // 12. Tìm các thành phần trong Sub-panel Phẩm chất (quality) & Cấp sao (Star)
+        AutoFindPromoteSubPanelReferences(
+            qualitySubPanel,
+            ref qualityHeroNameText,
+            ref qualityRoleText,
+            ref qualityRoleIconImage,
+            ref qualityRarityBadgeImage,
+            ref qualityMaterialIconImage,
+            ref qualityMaterialCountText,
+            ref qualityConfirmButton,
+            ref qualityConfirmButtonText);
+
+        AutoFindPromoteSubPanelReferences(
+            starSubPanel,
+            ref starHeroNameText,
+            ref starRoleText,
+            ref starRoleIconImage,
+            ref starRarityBadgeImage,
+            ref starMaterialIconImage,
+            ref starMaterialCountText,
+            ref starConfirmButton,
+            ref starConfirmButtonText);
+
+        // 13. Tìm các thành phần trong Sub-panel Kỹ năng (Skill) & Thông tin (Information)
+        AutoFindSkillSubPanelReferences();
+        AutoFindInformationSubPanelReferences();
+
         // Dọn dẹp nút test runtime nếu còn sót lại từ trước
         var oldCheatBtn = FindDeepChild(transform, "BtnAddExpTest");
         if (oldCheatBtn != null)
         {
             Destroy(oldCheatBtn.gameObject);
+        }
+    }
+
+    private void AutoFindPromoteSubPanelReferences(
+        GameObject subPanel,
+        ref TextMeshProUGUI heroNameTxt,
+        ref TextMeshProUGUI roleTxt,
+        ref Image roleImg,
+        ref Image rarityImg,
+        ref Image materialIconImg,
+        ref TextMeshProUGUI materialCountTxt,
+        ref Button confirmBtn,
+        ref TextMeshProUGUI confirmBtnTxt)
+    {
+        if (subPanel == null) return;
+        Transform scope = subPanel.transform;
+
+        if (heroNameTxt == null)
+        {
+            var t = scope.Find("HeroName") ?? FindDeepChild(scope, "HeroName");
+            if (t != null) heroNameTxt = t.GetComponent<TextMeshProUGUI>();
+        }
+
+        var roleTrans = scope.Find("Role") ?? FindDeepChild(scope, "Role");
+        if (roleTrans != null)
+        {
+            if (roleTxt == null)
+            {
+                var rt = roleTrans.Find("HeroName (1)") ?? roleTrans.Find("HeroName") ?? roleTrans.Find("Text (TMP)");
+                if (rt != null) roleTxt = rt.GetComponent<TextMeshProUGUI>();
+            }
+            if (roleImg == null)
+            {
+                var ri = roleTrans.Find("Image") ?? roleTrans.Find("Icon");
+                if (ri != null) roleImg = ri.GetComponent<Image>();
+            }
+        }
+
+        if (rarityImg == null)
+        {
+            var qb = scope.Find("Quality") ?? FindDeepChild(scope, "Quality");
+            if (qb != null) rarityImg = qb.GetComponent<Image>();
+        }
+
+        if (confirmBtn == null)
+        {
+            var cb = scope.Find("Cofirm") ?? scope.Find("Confirm") ?? FindDeepChild(scope, "Cofirm") ?? FindDeepChild(scope, "Confirm");
+            if (cb != null)
+            {
+                confirmBtn = cb.GetComponent<Button>();
+                if (confirmBtnTxt == null)
+                {
+                    confirmBtnTxt = cb.GetComponentInChildren<TextMeshProUGUI>(true);
+                }
+            }
+        }
+
+        var slotTrans = scope.Find("Image");
+        if (slotTrans != null)
+        {
+            if (materialIconImg == null)
+            {
+                var iconTrans = slotTrans.Find("Image");
+                if (iconTrans != null) materialIconImg = iconTrans.GetComponent<Image>();
+            }
+            if (materialCountTxt == null)
+            {
+                materialCountTxt = slotTrans.GetComponentInChildren<TextMeshProUGUI>(true);
+            }
+        }
+    }
+
+    private void AutoFindScrollSubPanelCommon(
+        GameObject subPanel,
+        ref TextMeshProUGUI heroNameTxt,
+        ref TextMeshProUGUI roleTxt,
+        ref Image roleImg,
+        ref Image rarityImg,
+        ref ScrollRect scrollRectRef,
+        ref RectTransform contentRt)
+    {
+        if (subPanel == null) return;
+        Transform scope = subPanel.transform;
+
+        if (heroNameTxt == null)
+        {
+            var t = scope.Find("HeroName") ?? FindDeepChild(scope, "HeroName");
+            if (t != null) heroNameTxt = t.GetComponent<TextMeshProUGUI>();
+        }
+
+        var roleTrans = scope.Find("Role") ?? FindDeepChild(scope, "Role");
+        if (roleTrans != null)
+        {
+            if (roleTxt == null)
+            {
+                var rt = roleTrans.Find("HeroName (1)") ?? roleTrans.Find("HeroName") ?? roleTrans.Find("Text (TMP)");
+                if (rt != null) roleTxt = rt.GetComponent<TextMeshProUGUI>();
+            }
+            if (roleImg == null)
+            {
+                var ri = roleTrans.Find("Image") ?? roleTrans.Find("Icon");
+                if (ri != null) roleImg = ri.GetComponent<Image>();
+            }
+        }
+
+        if (rarityImg == null)
+        {
+            var qb = scope.Find("Quality") ?? FindDeepChild(scope, "Quality");
+            if (qb != null) rarityImg = qb.GetComponent<Image>();
+        }
+
+        if (scrollRectRef == null)
+        {
+            var srTrans = scope.Find("Scroll View") ?? FindDeepChild(scope, "Scroll View");
+            if (srTrans != null) scrollRectRef = srTrans.GetComponent<ScrollRect>();
+            if (scrollRectRef == null) scrollRectRef = scope.GetComponentInChildren<ScrollRect>(true);
+        }
+
+        if (contentRt == null)
+        {
+            var contentTrans = scope.Find("Scroll View/Viewport/Content");
+            if (contentTrans != null)
+            {
+                contentRt = contentTrans as RectTransform;
+            }
+            else if (scrollRectRef != null && scrollRectRef.content != null)
+            {
+                contentRt = scrollRectRef.content;
+            }
+        }
+    }
+
+    private void AutoFindSkillSubPanelReferences()
+    {
+        if (skillSubPanel == null) return;
+        AutoFindScrollSubPanelCommon(
+            skillSubPanel,
+            ref skillHeroNameText,
+            ref skillRoleText,
+            ref skillRoleIconImage,
+            ref skillRarityBadgeImage,
+            ref skillScrollRect,
+            ref skillContentContainer);
+
+        if (skillContentContainer != null)
+        {
+            bool needsRebuild = skillSlots == null || skillSlots.Count != skillContentContainer.childCount;
+            if (!needsRebuild && skillSlots != null)
+            {
+                for (int i = 0; i < skillSlots.Count; i++)
+                {
+                    if (skillSlots[i] == null || skillSlots[i].root == null || skillSlots[i].skillNameText == null)
+                    {
+                        needsRebuild = true;
+                        break;
+                    }
+                }
+            }
+
+            if (needsRebuild)
+            {
+                if (skillSlots == null) skillSlots = new List<HeroSkillSlotUI>();
+                else skillSlots.Clear();
+
+                for (int i = 0; i < skillContentContainer.childCount; i++)
+                {
+                    Transform itemTrans = skillContentContainer.GetChild(i);
+                    if (itemTrans == null) continue;
+
+                    var slot = new HeroSkillSlotUI
+                    {
+                        root = itemTrans.gameObject
+                    };
+
+                    // Tìm Icon Kỹ năng (SkillDetail/Image/Image)
+                    Transform imgContainer = itemTrans.Find("Image");
+                    if (imgContainer != null)
+                    {
+                        Transform innerImg = imgContainer.Find("Image") ?? imgContainer.Find("Icon");
+                        if (innerImg != null)
+                        {
+                            slot.iconImage = innerImg.GetComponent<Image>();
+                        }
+                        if (slot.iconImage == null)
+                        {
+                            var childImgs = imgContainer.GetComponentsInChildren<Image>(true);
+                            for (int c = 0; c < childImgs.Length; c++)
+                            {
+                                if (childImgs[c].transform != imgContainer)
+                                {
+                                    slot.iconImage = childImgs[c];
+                                    break;
+                                }
+                            }
+                        }
+                    }
+
+                    // Tìm Border
+                    Transform borderTrans = itemTrans.Find("Border");
+                    if (borderTrans != null)
+                    {
+                        slot.borderImage = borderTrans.GetComponent<Image>();
+                    }
+
+                    // Tìm 3 nhãn TMP:
+                    // - "Text (TMP)"     : Tên kỹ năng
+                    // - "Text (TMP) (2)" : Phân loại kỹ năng (Đánh thường / Chiến kỹ / Tuyệt kỹ / Nội tại)
+                    // - "Text (TMP) (1)" : Mô tả chi tiết kỹ năng
+                    Transform nameTrans = itemTrans.Find("Text (TMP)") ?? itemTrans.Find("SkillName");
+                    if (nameTrans != null) slot.skillNameText = nameTrans.GetComponent<TextMeshProUGUI>();
+
+                    Transform typeTrans = itemTrans.Find("Text (TMP) (2)") ?? itemTrans.Find("SkillType");
+                    if (typeTrans != null) slot.skillTypeText = typeTrans.GetComponent<TextMeshProUGUI>();
+
+                    Transform descTrans = itemTrans.Find("Text (TMP) (1)") ?? itemTrans.Find("Description");
+                    if (descTrans != null) slot.descriptionText = descTrans.GetComponent<TextMeshProUGUI>();
+
+                    skillSlots.Add(slot);
+                }
+            }
+        }
+    }
+
+    private void AutoFindInformationSubPanelReferences()
+    {
+        if (infoSubPanel == null) return;
+        AutoFindScrollSubPanelCommon(
+            infoSubPanel,
+            ref infoHeroNameText,
+            ref infoRoleText,
+            ref infoRoleIconImage,
+            ref infoRarityBadgeImage,
+            ref infoScrollRect,
+            ref infoContentContainer);
+
+        if (infoBodyText == null && infoContentContainer != null)
+        {
+            Transform txtTrans = infoContentContainer.Find("Text (TMP)") ?? infoContentContainer.Find("InfoText");
+            infoBodyText = txtTrans != null
+                ? txtTrans.GetComponent<TextMeshProUGUI>()
+                : infoContentContainer.GetComponentInChildren<TextMeshProUGUI>(true);
         }
     }
 
@@ -1107,48 +2368,55 @@ public class HeroLevelUpView : MonoBehaviour
         // Xóa lựa chọn thẻ cũ khi đổi Tướng
         pendingSelectedItems.Clear();
 
-        if (heroNameText != null) heroNameText.text = data.HeroName;
-        if (roleText != null) roleText.text = data.Role;
         if (levelText != null) levelText.text = data.FormattedLevel;
 
-        // Cập nhật biểu tượng vai trò (Role Icon)
-        if (roleIconImage != null)
-        {
-            Sprite rSprite = data.RoleSprite != null ? data.RoleSprite : (rosterView != null ? rosterView.GetRoleSprite(data.RoleType) : null);
-            if (rSprite != null)
-            {
-                roleIconImage.sprite = rSprite;
-                roleIconImage.preserveAspect = true;
-                roleIconImage.enabled = true;
-            }
-            else
-            {
-                roleIconImage.enabled = false;
-            }
-        }
+        Sprite rSprite = data.RoleSprite != null ? data.RoleSprite : (rosterView != null ? rosterView.GetRoleSprite(data.RoleType) : null);
+        Sprite qSprite = data.RaritySprite != null ? data.RaritySprite : (rosterView != null ? rosterView.GetRaritySprite(data.Rarity) : null);
 
-        // Cập nhật biểu tượng phẩm chất (Quality Image)
-        if (qualityImage != null)
-        {
-            Sprite qSprite = data.RaritySprite != null ? data.RaritySprite : (rosterView != null ? rosterView.GetRaritySprite(data.Rarity) : null);
-            if (qSprite != null)
-            {
-                qualityImage.sprite = qSprite;
-                qualityImage.preserveAspect = true;
-                qualityImage.enabled = true;
-            }
-            else
-            {
-                qualityImage.enabled = false;
-            }
-        }
+        ApplySubPanelHeroHeader(data.HeroName, data.Role, rSprite, qSprite, heroNameText, roleText, roleIconImage, qualityImage);
+        ApplySubPanelHeroHeader(data.HeroName, data.Role, rSprite, qSprite, qualityHeroNameText, qualityRoleText, qualityRoleIconImage, qualityRarityBadgeImage);
+        ApplySubPanelHeroHeader(data.HeroName, data.Role, rSprite, qSprite, starHeroNameText, starRoleText, starRoleIconImage, starRarityBadgeImage);
+        ApplySubPanelHeroHeader(data.HeroName, data.Role, rSprite, qSprite, skillHeroNameText, skillRoleText, skillRoleIconImage, skillRarityBadgeImage);
+        ApplySubPanelHeroHeader(data.HeroName, data.Role, rSprite, qSprite, infoHeroNameText, infoRoleText, infoRoleIconImage, infoRarityBadgeImage);
 
         currentHeroData = data;
         currentRosterView = rosterView;
-        RefreshExpDisplay();
+        ApplyQualityFrameColor(data.Quality);
+        RefreshAllUpgradeDisplays();
         BindButtons();
 
-        Debug.Log($"[HeroLevelUpView] Đang hiển thị chi tiết Tướng: {data.HeroName} | {data.FormattedLevel} | {data.Role} | Phẩm chất: {data.Rarity}");
+        Debug.Log($"[HeroLevelUpView] Đang hiển thị chi tiết Tướng: {data.HeroName} | {data.FormattedLevel} | Sao: {data.Star} | Phẩm: {data.QualityName} | {data.Role} | Độ hiếm: {data.Rarity}");
+    }
+
+    private static void ApplySubPanelHeroHeader(
+        string heroName,
+        string roleName,
+        Sprite roleSprite,
+        Sprite raritySprite,
+        TextMeshProUGUI nameText,
+        TextMeshProUGUI roleTxt,
+        Image roleImg,
+        Image rarityImg)
+    {
+        if (nameText != null) nameText.text = heroName;
+        if (roleTxt != null) roleTxt.text = roleName;
+        SetImageSprite(roleImg, roleSprite);
+        SetImageSprite(rarityImg, raritySprite);
+    }
+
+    private static void SetImageSprite(Image img, Sprite sprite)
+    {
+        if (img == null) return;
+        if (sprite != null)
+        {
+            img.sprite = sprite;
+            img.preserveAspect = true;
+            img.enabled = true;
+        }
+        else
+        {
+            img.enabled = false;
+        }
     }
 
     /// <summary>
@@ -1253,8 +2521,14 @@ public class HeroLevelUpView : MonoBehaviour
             gameObject.SetActive(visible);
         }
 
-        if (!visible)
+        if (visible)
         {
+            activeTab = UpgradeTab.Level;
+            ApplyActiveTabState();
+        }
+        else
+        {
+            isUpgrading = false;
             pendingSelectedItems.Clear();
             StopLevelPulseImmediate();
             CloseLevelUpSuccessPopup();

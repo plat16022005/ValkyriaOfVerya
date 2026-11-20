@@ -107,6 +107,49 @@ public static class ItemConfigSyncEditor
         );
     }
 
+    [MenuItem("Tools/Valkyria/Item/🗂️ Cập Nhật & Phân Loại ItemDatabase Theo Type", false, 2)]
+    public static void RebuildAndOrganizeLocalDatabases()
+    {
+        var soList = CollectAllItemConfigs();
+        if (soList.Count == 0)
+        {
+            EditorUtility.DisplayDialog("Thông báo", $"Không tìm thấy ScriptableObject ItemConfigSO nào trong {ITEMS_PATH}!", "OK");
+            return;
+        }
+
+        UpdateRuntimeItemDatabase(soList);
+        EditorUtility.DisplayDialog(
+            "Thành Công",
+            $"Đã cập nhật và tự phân loại {soList.Count} vật phẩm theo Type vào:\n" +
+            $"• {RESOURCES_DIR}/ItemDatabase.asset\n" +
+            "• Assets/DataObject/ItemsDatabase.asset",
+            "OK"
+        );
+    }
+
+    private static List<ItemConfigSO> CollectAllItemConfigs()
+    {
+        string[] guids = AssetDatabase.FindAssets("t:ItemConfigSO", new[] { ITEMS_PATH });
+        if (guids == null || guids.Length == 0)
+        {
+            guids = AssetDatabase.FindAssets("t:ItemConfigSO", new[] { "Assets/DataObject" });
+        }
+
+        var list = new List<ItemConfigSO>();
+        if (guids == null) return list;
+
+        foreach (string guid in guids)
+        {
+            string path = AssetDatabase.GUIDToAssetPath(guid);
+            ItemConfigSO itemSO = AssetDatabase.LoadAssetAtPath<ItemConfigSO>(path);
+            if (itemSO != null && !string.IsNullOrEmpty(itemSO.ItemId))
+            {
+                list.Add(itemSO);
+            }
+        }
+        return list;
+    }
+
     /// <summary>
     /// Cập nhật các Item tự tạo này vào ItemDatabaseSO để Runtime client có thể nạp ngay.
     /// </summary>
@@ -121,10 +164,17 @@ public static class ItemConfigSyncEditor
             AssetDatabase.CreateFolder("Assets/Resources", "Configs");
         }
 
-        string dbPath = $"{RESOURCES_DIR}/ItemDatabase.asset";
+        SyncDatabaseAsset($"{RESOURCES_DIR}/ItemDatabase.asset", createIfMissing: true, items);
+        SyncDatabaseAsset("Assets/DataObject/ItemsDatabase.asset", createIfMissing: false, items);
+        AssetDatabase.SaveAssets();
+    }
+
+    private static void SyncDatabaseAsset(string dbPath, bool createIfMissing, List<ItemConfigSO> items)
+    {
         ItemDatabaseSO database = AssetDatabase.LoadAssetAtPath<ItemDatabaseSO>(dbPath);
         if (database == null)
         {
+            if (!createIfMissing) return;
             database = ScriptableObject.CreateInstance<ItemDatabaseSO>();
             AssetDatabase.CreateAsset(database, dbPath);
         }
@@ -134,9 +184,8 @@ public static class ItemConfigSyncEditor
             database.RegisterItem(item);
         }
 
-        database.InitializeLookup();
+        database.OrganizeByType();
         EditorUtility.SetDirty(database);
-        AssetDatabase.SaveAssets();
     }
 }
 #endif

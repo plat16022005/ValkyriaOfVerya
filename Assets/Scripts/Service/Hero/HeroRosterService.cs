@@ -117,6 +117,7 @@ public class HeroRosterService
             HeroName = heroName,
             Level = Mathf.Max(1, entry.Level),
             Star = Mathf.Max(1, entry.Star),
+            Quality = HeroQualityConfig.ClampQuality(entry.Quality),
             CombatPower = cp,
             Rarity = rarity,
             RoleType = roleType,

@@ -62,6 +62,7 @@ public class GachaSceneController : MonoBehaviour
             gachaView.OnCloseClicked += HandleCloseClicked;
             gachaView.OnSingleRollClicked += HandleSingleRollClicked;
             gachaView.OnMultiRollClicked += HandleMultiRollClicked;
+            gachaView.OnRewardPanelConfirmed += HandleRewardPanelConfirmed;
         }
 
         if (SystemConfigManager.Instance != null)
@@ -93,6 +94,7 @@ public class GachaSceneController : MonoBehaviour
             gachaView.OnCloseClicked -= HandleCloseClicked;
             gachaView.OnSingleRollClicked -= HandleSingleRollClicked;
             gachaView.OnMultiRollClicked -= HandleMultiRollClicked;
+            gachaView.OnRewardPanelConfirmed -= HandleRewardPanelConfirmed;
         }
 
         if (SystemConfigManager.Instance != null)
@@ -267,10 +269,17 @@ public class GachaSceneController : MonoBehaviour
 
     private void HandleCloseClicked()
     {
+        gachaView?.HideRollRewards();
         string targetLobby = !string.IsNullOrEmpty(hostLobbySceneName)
             ? hostLobbySceneName
             : AdditiveSceneNavigator.DEFAULT_HOST_SCENE;
         AdditiveSceneNavigator.Instance.CloseSubScene(gameObject.scene.name, targetLobby);
+    }
+
+    private void HandleRewardPanelConfirmed()
+    {
+        RefreshCurrenciesOnly();
+        RefreshRollButtons();
     }
 
     private void HandleSingleRollClicked() => HandleRollRequested(false);
@@ -291,6 +300,7 @@ public class GachaSceneController : MonoBehaviour
         }
 
         GachaBannerConfig targetBanner = selectedBanner;
+        gachaView?.HideRollRewards();
         gachaView?.SetRollingState(true);
         OnRollStarted?.Invoke();
 
@@ -305,6 +315,7 @@ public class GachaSceneController : MonoBehaviour
                 RefreshCurrenciesOnly();
                 RefreshBannersAndPool();
                 LogRollOutcome(outcome);
+                ShowRollOutcomeRewards(outcome);
                 OnRollSucceeded?.Invoke(outcome);
             },
             err =>
@@ -317,6 +328,25 @@ public class GachaSceneController : MonoBehaviour
                 OnRollFailed?.Invoke(err);
             }
         );
+    }
+
+    private void ShowRollOutcomeRewards(GachaRollOutcome outcome)
+    {
+        if (gachaView == null || outcome == null || outcome.Results == null || outcome.Results.Count == 0)
+        {
+            return;
+        }
+
+        for (int i = 0; i < outcome.Results.Count; i++)
+        {
+            GachaPullResultItem item = outcome.Results[i];
+            if (item != null && item.HeroDisplay == null && !string.IsNullOrEmpty(item.HeroId))
+            {
+                item.HeroDisplay = GachaBannerService.Instance.ResolveHeroDisplayData(item.HeroId, item.Rarity);
+            }
+        }
+
+        gachaView.ShowRollRewards(outcome);
     }
 
     private static void LogRollOutcome(GachaRollOutcome outcome)

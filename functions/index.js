@@ -24,6 +24,7 @@ const user = require("./modules/user/userController");
 const system = require("./modules/system/systemController");
 const server = require("./modules/server/serverController");
 const item = require("./modules/item/itemController");
+const hero = require("./modules/hero/heroController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -67,4 +68,8 @@ exports.useHeroExpBatch = item.useHeroExpBatch;
 exports.equipHeroItem = item.equipHeroItem;
 exports.unequipHeroItem = item.unequipHeroItem;
 exports.addInventoryItems = item.addInventoryItems;
+
+// [Tính năng Nâng Cấp & Phẩm Chất Tướng: Hero Progression]
+exports.promoteHeroQuality = hero.promoteHeroQuality;
+exports.promoteHeroStar = hero.promoteHeroStar;
 

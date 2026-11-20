@@ -12,6 +12,7 @@ public class HeroDisplayData
     public string HeroName { get; set; } = "Valkyrie";
     public int Level { get; set; } = 1;
     public int Star { get; set; } = 1;
+    public int Quality { get; set; } = 0;
     public long CombatPower { get; set; } = 1000;
     public HeroRarity Rarity { get; set; } = HeroRarity.SSR;
     public HeroRole RoleType { get; set; } = HeroRole.Warrior;
@@ -24,8 +25,17 @@ public class HeroDisplayData
     public UserHeroData PlayerEntry { get => HeroData; set => HeroData = value; }
     public HeroStats ConfigStats { get; set; }
 
-    /// <summary>Chuỗi hiển thị Cấp độ (VD: "LV: 1")</summary>
-    public string FormattedLevel => $"LV: {Level}";
+    /// <summary>Giới hạn cấp độ tối đa theo phẩm chất hiện tại.</summary>
+    public int MaxLevel => HeroQualityConfig.GetMaxLevel(Quality);
+
+    /// <summary>Màu sắc đại diện cho bậc phẩm chất hiện tại.</summary>
+    public Color QualityColor => HeroQualityConfig.GetQualityColor(Quality);
+
+    /// <summary>Tên bậc phẩm chất hiện tại (Thường, Lục, Lam, Tím, Vàng, Đỏ).</summary>
+    public string QualityName => HeroQualityConfig.GetQualityName(Quality);
+
+    /// <summary>Chuỗi hiển thị Cấp độ (VD: "LV: 1/20")</summary>
+    public string FormattedLevel => $"LV: {Level}/{MaxLevel}";
 
     /// <summary>Chuỗi hiển thị Lực chiến (VD: "Lực chiến: 1,200")</summary>
     public string FormattedCombatPower => $"Lực chiến: {PlayerWalletDocument.FormatCurrency(CombatPower)}";

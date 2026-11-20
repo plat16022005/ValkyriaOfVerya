@@ -456,15 +456,23 @@ public class InventoryService
                     var hero = playerMgr.Heroes.GetHero(targetHeroId);
                     if (hero != null)
                     {
+                        int maxLevel = HeroQualityConfig.GetMaxLevel(hero.Quality);
+                        if (hero.Level >= maxLevel)
+                        {
+                            hero.Exp = 0;
+                            break;
+                        }
+
                         hero.Exp += totalEffectValue;
-                        // Tính toán lên cấp nếu đủ Exp (thống nhất Level * 1000 với Server)
+                        // Tính toán lên cấp nếu đủ Exp (thống nhất Level * 1000 với Server, chặn theo trần Phẩm chất)
                         int requiredExp = hero.Level * 1000;
-                        while (hero.Exp >= requiredExp && hero.Level < 100)
+                        while (hero.Exp >= requiredExp && hero.Level < maxLevel)
                         {
                             hero.Exp -= requiredExp;
                             hero.Level++;
                             requiredExp = hero.Level * 1000;
                         }
+                        if (hero.Level >= maxLevel) hero.Exp = 0;
                     }
                 }
                 break;
@@ -483,10 +491,18 @@ public class InventoryService
 
         if (string.IsNullOrEmpty(heroId)) return;
         var hero = PlayerDataManager.Instance != null && PlayerDataManager.Instance.Heroes != null ? PlayerDataManager.Instance.Heroes.GetHero(heroId) : null;
+        int maxLevel = HeroQualityConfig.GetMaxLevel(hero != null ? hero.Quality : 0);
         if (hero != null)
         {
             targetLevel = hero.Level;
             targetExp = hero.Exp;
+        }
+
+        if (targetLevel >= maxLevel)
+        {
+            targetExp = 0;
+            maxExp = Mathf.Max(500, targetLevel * 1000);
+            return;
         }
 
         if (itemsToUse == null || itemsToUse.Count == 0)
@@ -507,11 +523,16 @@ public class InventoryService
         int curLevel = targetLevel;
         int req = curLevel * 1000;
 
-        while (curExp >= req && curLevel < 100)
+        while (curExp >= req && curLevel < maxLevel)
         {
             curExp -= req;
             curLevel++;
             req = curLevel * 1000;
+        }
+
+        if (curLevel >= maxLevel)
+        {
+            curExp = 0;
         }
 
         targetLevel = curLevel;
@@ -552,6 +573,15 @@ public class InventoryService
 
         int oldLevel = hero.Level;
         int oldExp = hero.Exp;
+        int maxLevel = HeroQualityConfig.GetMaxLevel(hero.Quality);
+        if (oldLevel >= maxLevel)
+        {
+            string hint = hero.Quality < HeroQualityConfig.MAX_QUALITY
+                ? $"Tướng đã đạt giới hạn Lv.{maxLevel}. Hãy tăng phẩm chất để mở khóa thêm cấp!"
+                : "Tướng đã đạt cấp tối đa.";
+            onComplete?.Invoke(false, null, hint);
+            return;
+        }
         long oldCp = playerMgr.GetHeroCombatPower(heroId);
 
         string serverId = GetCurrentServerId();
@@ -617,12 +647,13 @@ public class InventoryService
                     }
                     curExp = oldExp + totalExpGained;
                     req = curLevel * 1000;
-                    while (curExp >= req && curLevel < 100)
+                    while (curExp >= req && curLevel < maxLevel)
                     {
                         curExp -= req;
                         curLevel++;
                         req = curLevel * 1000;
                     }
+                    if (curLevel >= maxLevel) curExp = 0;
                 }
 
                 hero.Level = curLevel;
@@ -634,7 +665,8 @@ public class InventoryService
                 // Tính toán chỉ số HP, ATK, DEF cũ và mới từ HeroStatService để hiển thị UI
                 var baseConfig = playerMgr.ResolveHeroStats(heroId);
                 int star = hero != null ? hero.Star : 1;
-                var oldUserData = new UserHeroData(heroId, oldLevel, star);
+                int quality = hero != null ? hero.Quality : 0;
+                var oldUserData = new UserHeroData(heroId, oldLevel, star, 0, quality);
                 var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
                 var newRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, hero) : null;
 
@@ -667,6 +699,278 @@ public class InventoryService
             {
                 onComplete?.Invoke(false, null, $"Lỗi từ máy chủ: {err}");
             });
+    }
+
+    /// <summary>
+    /// Tăng phẩm chất Tướng bằng vật phẩm Lõi thăng hoa (item_06) thông qua Cloud Function 'promoteHeroQuality'.
+    /// Mở giới hạn cấp độ tối đa và cộng thêm chỉ số nền cho Tướng.
+    /// </summary>
+    public void PromoteHeroQuality(string heroId, Action<bool, HeroQualityPromoteResult, string> onComplete)
+    {
+        if (!TryValidatePromoteHero(heroId, out var playerMgr, out var hero, out string errMsg))
+        {
+            onComplete?.Invoke(false, null, errMsg);
+            return;
+        }
+
+        int oldQuality = HeroQualityConfig.ClampQuality(hero.Quality);
+        if (oldQuality >= HeroQualityConfig.MAX_QUALITY)
+        {
+            onComplete?.Invoke(false, null, "Tướng đã đạt phẩm chất tối đa.");
+            return;
+        }
+
+        int requiredCores = HeroQualityConfig.GetCoreCostToNext(oldQuality);
+        string coreItemId = HeroQualityConfig.QUALITY_CORE_ITEM_ID;
+        int ownedCores = GetItemCount(coreItemId);
+        if (ownedCores < requiredCores)
+        {
+            onComplete?.Invoke(false, null, $"Không đủ Lõi thăng hoa (Hiện có: {ownedCores}, cần: {requiredCores}).");
+            return;
+        }
+
+        var baseConfig = playerMgr.ResolveHeroStats(heroId);
+        var oldUserData = new UserHeroData(heroId, hero.Level, hero.Star, hero.Exp, oldQuality);
+        var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
+        long oldCp = playerMgr.GetHeroCombatPower(heroId);
+
+        string jsonPayload = JsonUtility.ToJson(new HeroPromoteRequestPayload
+        {
+            serverId = GetCurrentServerId(),
+            heroId = heroId
+        });
+
+        FirebaseFunctionsCaller.CallFunction("promoteHeroQuality", jsonPayload,
+            onSuccess: (resp) =>
+            {
+                int newQuality = Math.Min(HeroQualityConfig.MAX_QUALITY, oldQuality + 1);
+                int coresUsed = requiredCores;
+                int remainingCores = Mathf.Max(0, ownedCores - requiredCores);
+
+                var data = TryExtractCloudResultData(resp, "promoteHeroQuality");
+                if (data != null)
+                {
+                    if (data.TryGetValue("newQuality", out var nq)) newQuality = HeroQualityConfig.ClampQuality(Convert.ToInt32(nq));
+                    if (data.TryGetValue("coresUsed", out var cu)) coresUsed = Convert.ToInt32(cu);
+                }
+
+                remainingCores = SyncRemainingItemFromServer(playerMgr, coreItemId, data, "remainingCoreQty", coresUsed, remainingCores);
+
+                hero.Quality = newQuality;
+                long newCp = playerMgr.GetHeroCombatPower(heroId);
+                playerMgr.CalculateActiveTeamCombatPower();
+
+                var newRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, hero) : null;
+
+                var result = new HeroQualityPromoteResult
+                {
+                    IsSuccess = true,
+                    Message = $"Thăng phẩm thành công lên bậc {HeroQualityConfig.GetQualityName(newQuality)}!",
+                    HeroId = heroId,
+                    HeroName = baseConfig != null && !string.IsNullOrEmpty(baseConfig.HeroName) ? baseConfig.HeroName : heroId,
+                    OldQuality = oldQuality,
+                    NewQuality = newQuality,
+                    OldMaxLevel = HeroQualityConfig.GetMaxLevel(oldQuality),
+                    NewMaxLevel = HeroQualityConfig.GetMaxLevel(newQuality),
+                    CoresUsed = coresUsed,
+                    RemainingCores = remainingCores,
+                    OldHp = oldRuntime != null ? oldRuntime.MaxHp : 0f,
+                    NewHp = newRuntime != null ? newRuntime.MaxHp : 0f,
+                    OldAtk = oldRuntime != null ? oldRuntime.Atk : 0f,
+                    NewAtk = newRuntime != null ? newRuntime.Atk : 0f,
+                    OldDef = oldRuntime != null ? oldRuntime.Def : 0f,
+                    NewDef = newRuntime != null ? newRuntime.Def : 0f,
+                    OldSpeed = oldRuntime != null ? oldRuntime.Speed : 0f,
+                    NewSpeed = newRuntime != null ? newRuntime.Speed : 0f,
+                    OldCritRate = oldRuntime != null ? oldRuntime.CritRate : 0f,
+                    NewCritRate = newRuntime != null ? newRuntime.CritRate : 0f,
+                    OldCritDamage = oldRuntime != null ? oldRuntime.CritDamage : 0f,
+                    NewCritDamage = newRuntime != null ? newRuntime.CritDamage : 0f,
+                    OldCombatPower = oldCp,
+                    NewCombatPower = newCp
+                };
+
+                playerMgr.ApplyHeroes(playerMgr.Heroes);
+                OnInventoryChanged?.Invoke();
+                onComplete?.Invoke(true, result, result.Message);
+            },
+            onFailure: (err) =>
+            {
+                onComplete?.Invoke(false, null, $"Lỗi từ máy chủ: {err}");
+            });
+    }
+
+    /// <summary>
+    /// Tăng Sao Tướng bằng Mảnh Tướng tương ứng thông qua Cloud Function 'promoteHeroStar'.
+    /// Mở rộng hệ số Growth theo cấp (Hp/Atk/DefGrowthPerLevel) và cộng thêm Speed, CritRate, CritDamage.
+    /// </summary>
+    public void PromoteHeroStar(string heroId, Action<bool, HeroStarPromoteResult, string> onComplete)
+    {
+        if (!TryValidatePromoteHero(heroId, out var playerMgr, out var hero, out string errMsg))
+        {
+            onComplete?.Invoke(false, null, errMsg);
+            return;
+        }
+
+        int oldStar = HeroStarConfig.ClampStar(hero.Star);
+        if (oldStar >= HeroStarConfig.MAX_STAR)
+        {
+            onComplete?.Invoke(false, null, $"Tướng đã đạt cấp sao tối đa ({HeroStarConfig.MAX_STAR}★).");
+            return;
+        }
+
+        var baseConfig = playerMgr.ResolveHeroStats(heroId);
+        var shardConfig = HeroStarConfig.FindShardConfigForHero(heroId);
+        string shardItemId = HeroStarConfig.ResolveShardItemId(heroId, shardConfig);
+        if (string.IsNullOrEmpty(shardItemId))
+        {
+            onComplete?.Invoke(false, null, "Không xác định được vật phẩm Mảnh Tướng tương ứng.");
+            return;
+        }
+
+        int requiredShards = HeroStarConfig.GetShardCostToNext(oldStar, baseConfig, shardConfig);
+        int ownedShards = GetItemCount(shardItemId);
+        if (ownedShards < requiredShards)
+        {
+            string shardName = shardConfig != null && !string.IsNullOrEmpty(shardConfig.ItemName) ? shardConfig.ItemName : "Mảnh tướng";
+            onComplete?.Invoke(false, null, $"Không đủ {shardName} (Hiện có: {ownedShards}, cần: {requiredShards}).");
+            return;
+        }
+
+        var oldUserData = new UserHeroData(heroId, hero.Level, oldStar, hero.Exp, hero.Quality);
+        var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
+        long oldCp = playerMgr.GetHeroCombatPower(heroId);
+
+        string jsonPayload = JsonUtility.ToJson(new HeroPromoteRequestPayload
+        {
+            serverId = GetCurrentServerId(),
+            heroId = heroId
+        });
+
+        FirebaseFunctionsCaller.CallFunction("promoteHeroStar", jsonPayload,
+            onSuccess: (resp) =>
+            {
+                int newStar = Math.Min(HeroStarConfig.MAX_STAR, oldStar + 1);
+                int shardsUsed = requiredShards;
+                int remainingShards = Mathf.Max(0, ownedShards - requiredShards);
+                string resolvedShardId = shardItemId;
+
+                var data = TryExtractCloudResultData(resp, "promoteHeroStar");
+                if (data != null)
+                {
+                    if (data.TryGetValue("newStar", out var ns)) newStar = HeroStarConfig.ClampStar(Convert.ToInt32(ns));
+                    if (data.TryGetValue("shardsUsed", out var su)) shardsUsed = Convert.ToInt32(su);
+                    if (data.TryGetValue("shardItemId", out var si) && si != null && !string.IsNullOrEmpty(si.ToString()))
+                    {
+                        resolvedShardId = si.ToString();
+                    }
+                }
+
+                remainingShards = SyncRemainingItemFromServer(playerMgr, resolvedShardId, data, "remainingShardQty", shardsUsed, remainingShards);
+
+                hero.Star = newStar;
+                long newCp = playerMgr.GetHeroCombatPower(heroId);
+                playerMgr.CalculateActiveTeamCombatPower();
+
+                var newRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, hero) : null;
+
+                var result = new HeroStarPromoteResult
+                {
+                    IsSuccess = true,
+                    Message = $"Tăng sao thành công lên {newStar}★!",
+                    HeroId = heroId,
+                    HeroName = baseConfig != null && !string.IsNullOrEmpty(baseConfig.HeroName) ? baseConfig.HeroName : heroId,
+                    OldStar = oldStar,
+                    NewStar = newStar,
+                    ShardItemId = resolvedShardId,
+                    ShardsUsed = shardsUsed,
+                    RemainingShards = remainingShards,
+                    OldHp = oldRuntime != null ? oldRuntime.MaxHp : 0f,
+                    NewHp = newRuntime != null ? newRuntime.MaxHp : 0f,
+                    OldAtk = oldRuntime != null ? oldRuntime.Atk : 0f,
+                    NewAtk = newRuntime != null ? newRuntime.Atk : 0f,
+                    OldDef = oldRuntime != null ? oldRuntime.Def : 0f,
+                    NewDef = newRuntime != null ? newRuntime.Def : 0f,
+                    OldSpeed = oldRuntime != null ? oldRuntime.Speed : 0f,
+                    NewSpeed = newRuntime != null ? newRuntime.Speed : 0f,
+                    OldCritRate = oldRuntime != null ? oldRuntime.CritRate : 0f,
+                    NewCritRate = newRuntime != null ? newRuntime.CritRate : 0f,
+                    OldCritDamage = oldRuntime != null ? oldRuntime.CritDamage : 0f,
+                    NewCritDamage = newRuntime != null ? newRuntime.CritDamage : 0f,
+                    OldCombatPower = oldCp,
+                    NewCombatPower = newCp
+                };
+
+                playerMgr.ApplyHeroes(playerMgr.Heroes);
+                OnInventoryChanged?.Invoke();
+                onComplete?.Invoke(true, result, result.Message);
+            },
+            onFailure: (err) =>
+            {
+                onComplete?.Invoke(false, null, $"Lỗi từ máy chủ: {err}");
+            });
+    }
+
+    private static bool TryValidatePromoteHero(string heroId, out PlayerDataManager playerMgr, out UserHeroData hero, out string errorMsg)
+    {
+        playerMgr = PlayerDataManager.Instance;
+        hero = null;
+        if (string.IsNullOrEmpty(heroId))
+        {
+            errorMsg = "Mã tướng không hợp lệ.";
+            return false;
+        }
+
+        hero = playerMgr != null && playerMgr.Heroes != null ? playerMgr.Heroes.GetHero(heroId) : null;
+        if (hero == null)
+        {
+            errorMsg = "Không tìm thấy dữ liệu Tướng.";
+            return false;
+        }
+
+        errorMsg = null;
+        return true;
+    }
+
+    private static Dictionary<string, object> TryExtractCloudResultData(string resp, string fnName)
+    {
+        try
+        {
+            var root = Valkyria.Utils.MiniJson.Deserialize(resp) as Dictionary<string, object>;
+            if (root != null && root.TryGetValue("result", out var resObj) && resObj is Dictionary<string, object> res &&
+                res.TryGetValue("data", out var dataObj) && dataObj is Dictionary<string, object> data)
+            {
+                return data;
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"[InventoryService] Lỗi đọc phản hồi {fnName}: {ex.Message}");
+        }
+        return null;
+    }
+
+    private int SyncRemainingItemFromServer(
+        PlayerDataManager playerMgr,
+        string itemId,
+        Dictionary<string, object> data,
+        string remainingKey,
+        int fallbackUsedQty,
+        int defaultRemaining)
+    {
+        if (data != null && data.TryGetValue(remainingKey, out var rq) && rq != null)
+        {
+            int serverRemaining = Mathf.Max(0, Convert.ToInt32(rq));
+            if (playerMgr != null && playerMgr.Inventory != null && playerMgr.Inventory.Items != null)
+            {
+                if (serverRemaining > 0) playerMgr.Inventory.Items[itemId] = serverRemaining;
+                else playerMgr.Inventory.Items.Remove(itemId);
+                return serverRemaining;
+            }
+        }
+
+        ApplyLocalItemDeduction(itemId, fallbackUsedQty);
+        return defaultRemaining;
     }
 
     private int GetExpValueForItem(string itemId)
@@ -704,5 +1008,12 @@ public class InventoryService
         public string serverId;
         public string heroId;
         public string equipmentItemId;
+    }
+
+    [Serializable]
+    private class HeroPromoteRequestPayload
+    {
+        public string serverId;
+        public string heroId;
     }
 }

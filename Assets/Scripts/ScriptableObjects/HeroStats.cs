@@ -96,6 +96,17 @@ public class HeroStats : ScriptableObject
     public HeroSkillConfig HeroSkillConfig => HeroSkill;
 
     /// <summary>
+    /// Gán hoặc cập nhật instance HeroSkillConfig runtime (đã đồng bộ từ Firestore) cho HeroStats này.
+    /// </summary>
+    public void SetSkillConfig(HeroSkillConfig skillConfig)
+    {
+        if (skillConfig != null)
+        {
+            this.HeroSkill = skillConfig;
+        }
+    }
+
+    /// <summary>
     /// Sao chép (Clone) instance HeroStats này thành một ScriptableObject runtime độc lập.
     /// Giúp việc áp dụng chỉ số từ Firebase không làm ghi đè trực tiếp lên Asset file trong Editor.
     /// </summary>

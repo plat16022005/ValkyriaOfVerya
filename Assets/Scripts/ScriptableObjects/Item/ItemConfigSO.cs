@@ -147,5 +147,94 @@ public class ItemConfigSO : ScriptableObject
 
         return parts.Count > 0 ? string.Join(" | ", parts) : "Không có chỉ số";
     }
+
+    /// <summary>
+    /// Sao chép (Clone) instance ItemConfigSO này thành một ScriptableObject runtime độc lập.
+    /// Giữ nguyên Sprite Icon cục bộ nhưng không làm ghi đè trực tiếp lên Asset file trong Editor khi áp dụng dữ liệu từ Firestore.
+    /// </summary>
+    public ItemConfigSO Clone()
+    {
+        var clone = CreateInstance<ItemConfigSO>();
+        clone.name = this.name;
+        clone.itemId = this.itemId;
+        clone.itemName = this.itemName;
+        clone.description = this.description;
+        clone.type = this.type;
+        clone.rarity = this.rarity;
+        clone.icon = this.icon;
+        clone.maxStack = this.maxStack;
+        clone.dropLocationHint = this.dropLocationHint;
+        clone.consumableType = this.consumableType;
+        clone.effectValue = this.effectValue;
+        clone.slot = this.slot;
+        clone.bonusHp = this.bonusHp;
+        clone.bonusAtk = this.bonusAtk;
+        clone.bonusDef = this.bonusDef;
+        clone.bonusSpeed = this.bonusSpeed;
+        clone.bonusCritRate = this.bonusCritRate;
+        clone.bonusCritDamage = this.bonusCritDamage;
+        clone.targetHeroId = this.targetHeroId;
+        clone.requiredShardsToSummon = this.requiredShardsToSummon;
+        return clone;
+    }
+
+    /// <summary>
+    /// Ghi đè/cập nhật các thông số vật phẩm từ dữ liệu Cloud Firestore (<see cref="ItemConfigData"/>).
+    /// </summary>
+    public void ApplyRemoteConfig(ItemConfigData remote)
+    {
+        if (remote == null) return;
+
+        if (!string.IsNullOrEmpty(remote.ItemId)) this.itemId = remote.ItemId;
+        if (!string.IsNullOrEmpty(remote.ItemName)) this.itemName = remote.ItemName;
+        if (remote.Description != null) this.description = remote.Description;
+
+        if (Enum.IsDefined(typeof(ItemType), remote.Type))
+        {
+            this.type = (ItemType)remote.Type;
+        }
+        if (Enum.IsDefined(typeof(ItemRarity), remote.Rarity))
+        {
+            this.rarity = (ItemRarity)remote.Rarity;
+        }
+
+        if (remote.MaxStack > 0) this.maxStack = remote.MaxStack;
+        if (remote.DropLocationHint != null) this.dropLocationHint = remote.DropLocationHint;
+
+        if (Enum.IsDefined(typeof(ConsumableEffectType), remote.ConsumableType))
+        {
+            this.consumableType = (ConsumableEffectType)remote.ConsumableType;
+        }
+        this.effectValue = remote.EffectValue;
+
+        if (Enum.IsDefined(typeof(EquipSlot), remote.Slot))
+        {
+            this.slot = (EquipSlot)remote.Slot;
+        }
+        this.bonusHp = remote.BonusHp;
+        this.bonusAtk = remote.BonusAtk;
+        this.bonusDef = remote.BonusDef;
+        this.bonusSpeed = remote.BonusSpeed;
+        this.bonusCritRate = remote.BonusCritRate;
+        this.bonusCritDamage = remote.BonusCritDamage;
+
+        if (!string.IsNullOrEmpty(remote.TargetHeroId)) this.targetHeroId = remote.TargetHeroId;
+        if (remote.RequiredShardsToSummon > 0) this.requiredShardsToSummon = remote.RequiredShardsToSummon;
+    }
+
+    /// <summary>
+    /// Khởi tạo mới một ItemConfigSO runtime từ dữ liệu Firestore (khi chưa có file ScriptableObject cục bộ).
+    /// </summary>
+    public static ItemConfigSO CreateFromRemote(ItemConfigData remote, Sprite fallbackIcon = null)
+    {
+        var instance = CreateInstance<ItemConfigSO>();
+        if (remote != null)
+        {
+            instance.name = !string.IsNullOrEmpty(remote.ItemName) ? remote.ItemName : remote.ItemId;
+            instance.ApplyRemoteConfig(remote);
+        }
+        instance.icon = fallbackIcon;
+        return instance;
+    }
 }
 

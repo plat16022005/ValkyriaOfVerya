@@ -537,6 +537,7 @@ exports.getInitialUserData = onCall(async (request) => {
           HeroId: "hero_hitomi",
           Level: 1,
           Star: 1,
+          Quality: 0,
           Exp: 0,
           SkillLvs: [1, 1, 1],
           EquippedItemIds: [],
@@ -556,6 +557,7 @@ exports.getInitialUserData = onCall(async (request) => {
         item_03: 5, // Chip cải tiến cao cấp (+20,000 XP)
         item_04: 10, // Lỗi cộng hưởng sơ cấp (Triệu hồi sơ cấp)
         item_05: 5, // Lỗi cộng hưởng cao cấp (Triệu hồi giới hạn)
+        item_06: 10, // Lõi thăng hoa (Tăng phẩm chất tướng)
       };
 
       const defaultProgress = {

@@ -18,13 +18,20 @@ public static class HeroStatService
 
         int level = userData != null ? Mathf.Max(1, userData.Level) : 1;
         int levelOffset = level - 1;
+        int quality = userData != null ? HeroQualityConfig.ClampQuality(userData.Quality) : 0;
+        float qualityMultiplier = HeroQualityConfig.GetStatMultiplier(quality);
+        int star = userData != null ? HeroStarConfig.ClampStar(userData.Star) : HeroStarConfig.MIN_STAR;
+        var starTier = HeroStarConfig.GetTier(star);
+        float growthMultiplier = starTier.GrowthMultiplier;
 
-        float finalMaxHp = baseConfig.BaseHp + (levelOffset * baseConfig.HpGrowthPerLevel);
-        float finalAtk   = baseConfig.BaseAtk + (levelOffset * baseConfig.AtkGrowthPerLevel);
-        float finalDef   = baseConfig.BaseDef + (levelOffset * baseConfig.DefGrowthPerLevel);
-        float finalSpeed = baseConfig.BaseSpeed;
-        float finalCritRate = baseConfig.BaseCritRate;
-        float finalCritDamage = baseConfig.BaseCritDamage;
+        // Tăng Sao nâng hệ số tăng trưởng theo cấp (GrowthMultiplier) + chỉ số đặc biệt (Speed, Crit);
+        // Tăng Phẩm nhân % trực tiếp lên bộ chỉ số nền theo cấp (HP, ATK, DEF).
+        float finalMaxHp = (baseConfig.BaseHp + (levelOffset * baseConfig.HpGrowthPerLevel * growthMultiplier)) * qualityMultiplier;
+        float finalAtk   = (baseConfig.BaseAtk + (levelOffset * baseConfig.AtkGrowthPerLevel * growthMultiplier)) * qualityMultiplier;
+        float finalDef   = (baseConfig.BaseDef + (levelOffset * baseConfig.DefGrowthPerLevel * growthMultiplier)) * qualityMultiplier;
+        float finalSpeed = baseConfig.BaseSpeed + starTier.BonusSpeed;
+        float finalCritRate = baseConfig.BaseCritRate + starTier.BonusCritRate;
+        float finalCritDamage = baseConfig.BaseCritDamage + starTier.BonusCritDamage;
         float maxRage = baseConfig.MaxRage;
         float dodgeRate = baseConfig.BaseDodgeRate;
         float parryRate = baseConfig.BaseParryRate;

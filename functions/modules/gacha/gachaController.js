@@ -4,6 +4,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {assertValidServerId} = require("../shared/serverGuard");
+const {getDuplicateShardAmount} = require("../shared/heroStar");
 
 const TIER_ORDER = ["UR", "SSR", "SR", "R"];
 const HIGH_TIERS = ["UR", "SSR"];
@@ -510,6 +511,7 @@ exports.rollHeroGacha = onCall(async (request) => {
 
     // Tra trước danh sách Mảnh tướng (Type === 3) trên Master nếu có
     const shardItemByHeroKey = {};
+    const shardConfigByHeroKey = {};
     try {
       const shardItemsSnap = await defaultDb
           .collection("ItemConfigs")
@@ -517,10 +519,12 @@ exports.rollHeroGacha = onCall(async (request) => {
           .get();
       shardItemsSnap.forEach((doc) => {
         const itemData = doc.data() || {};
-        const targetKey = normalizeHeroKey(itemData.TargetHeroId);
         const itemId = String(itemData.ItemId || doc.id || "").trim();
+        const targetKey = normalizeHeroKey(itemData.TargetHeroId) ||
+          normalizeHeroKey(itemId.replace(/^shard_/, ""));
         if (targetKey && itemId) {
           shardItemByHeroKey[targetKey] = itemId;
+          shardConfigByHeroKey[targetKey] = itemData;
         }
       });
     } catch (shardQueryErr) {
@@ -654,13 +658,19 @@ exports.rollHeroGacha = onCall(async (request) => {
             HeroId: heroDocKey,
             Level: 1,
             Star: 1,
+            Quality: 0,
             Exp: 0,
             SkillLvs: [1, 1, 1],
             EquippedItemIds: [],
           };
         } else {
           const dupRule = getIgnoreCase(dupConfig, rolledTier) || {};
-          convertedShardAmount = Math.max(0, Math.floor(Number(getIgnoreCase(dupRule, "ShardAmount")) || 0));
+          const shardCfg = shardConfigByHeroKey[canonicalKey] || null;
+          // Nhận 50% số lượng mảnh cần thiết để ghép nhân vật đó (RequiredShardsToSummon)
+          convertedShardAmount = getDuplicateShardAmount(
+              {Rarity: rolledTier},
+              shardCfg,
+          );
           convertedBonusItemId = String(getIgnoreCase(dupRule, "BonusItemId") || "").trim();
           convertedBonusQty = Math.max(0, Math.floor(Number(getIgnoreCase(dupRule, "BonusQty")) || 0));
 

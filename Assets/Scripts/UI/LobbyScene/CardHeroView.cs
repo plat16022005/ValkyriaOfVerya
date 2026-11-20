@@ -8,9 +8,14 @@ using UnityEngine.UI;
 public class CardHeroView : MonoBehaviour
 {
     [Header("── Tham Chiếu UI ───────────────────────────────")]
+    [SerializeField] private Image rectBackgroundImage;
     [SerializeField] private Image avatarImage;
     [SerializeField] private Image qualityImage;
     [SerializeField] private Image borderImage;
+    [SerializeField] private Image[] starImages;
+
+    private static readonly Color UnlockedStarColor = new Color(1f, 0.8240813f, 0f, 1f);
+    private static readonly Color LockedStarColor = new Color(0.35f, 0.35f, 0.35f, 0.7f);
 
     [Header("── Hiệu Ứng Scale & Click ───────────────────────")]
     [SerializeField] private CardHeroScaleHandler scaleHandler;
@@ -30,6 +35,12 @@ public class CardHeroView : MonoBehaviour
     /// </summary>
     public void AutoFindReferences()
     {
+        if (rectBackgroundImage == null)
+        {
+            var rectTrans = transform.Find("Rect");
+            if (rectTrans != null) rectBackgroundImage = rectTrans.GetComponent<Image>();
+        }
+
         if (avatarImage == null)
         {
             var t = transform.Find("Rect/HeroAvatar") ?? transform.Find("HeroAvatar");
@@ -59,6 +70,23 @@ public class CardHeroView : MonoBehaviour
             if (t != null) borderImage = t.GetComponent<Image>();
         }
 
+        if (starImages == null || starImages.Length == 0)
+        {
+            var panelTrans = transform.Find("Border/Panel");
+            if (panelTrans != null)
+            {
+                int count = Mathf.Min(panelTrans.childCount, HeroStarConfig.MAX_STAR);
+                var list = new System.Collections.Generic.List<Image>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    var img = panelTrans.GetChild(i).GetComponent<Image>()
+                           ?? panelTrans.GetChild(i).GetComponentInChildren<Image>(true);
+                    if (img != null) list.Add(img);
+                }
+                starImages = list.ToArray();
+            }
+        }
+
         if (scaleHandler == null)
         {
             scaleHandler = GetComponentInChildren<CardHeroScaleHandler>(true);
@@ -75,13 +103,20 @@ public class CardHeroView : MonoBehaviour
     /// </summary>
     public void Bind(HeroDisplayData data, Action<HeroDisplayData> onSelect)
     {
-        if (avatarImage == null || clickButton == null || scaleHandler == null)
+        if (rectBackgroundImage == null || avatarImage == null || clickButton == null ||
+            scaleHandler == null || starImages == null || starImages.Length == 0)
         {
             AutoFindReferences();
         }
 
         Data = data;
         onSelectCallback = onSelect;
+
+        if (rectBackgroundImage != null && data != null)
+        {
+            float baseAlpha = rectBackgroundImage.color.a > 0.01f ? rectBackgroundImage.color.a : 1f;
+            rectBackgroundImage.color = HeroQualityConfig.GetQualityColorWithAlpha(data.Quality, baseAlpha);
+        }
 
         if (avatarImage != null && data != null && data.Avatar != null)
         {
@@ -95,6 +130,8 @@ public class CardHeroView : MonoBehaviour
             qualityImage.preserveAspect = true;
             qualityImage.enabled = true;
         }
+
+        UpdateStarDisplay(data != null ? HeroStarConfig.ClampStar(data.Star) : HeroStarConfig.MIN_STAR);
 
         // Đăng ký sự kiện click
         if (clickButton != null)
@@ -153,6 +190,19 @@ public class CardHeroView : MonoBehaviour
         finally
         {
             suppressSelectionCallback = false;
+        }
+    }
+
+    private void UpdateStarDisplay(int starCount)
+    {
+        if (starImages == null || starImages.Length == 0) return;
+
+        int clamped = HeroStarConfig.ClampStar(starCount);
+        for (int i = 0; i < starImages.Length; i++)
+        {
+            if (starImages[i] == null) continue;
+            starImages[i].gameObject.SetActive(i < HeroStarConfig.MAX_STAR);
+            starImages[i].color = i < clamped ? UnlockedStarColor : LockedStarColor;
         }
     }
 

@@ -46,6 +46,63 @@ public class HeroSkillConfig : ScriptableObject
         config.passiveSkill = passive;
         return config;
     }
+
+    /// <summary>
+    /// Sao chép (Clone) instance HeroSkillConfig này thành một ScriptableObject runtime độc lập.
+    /// Giữ nguyên toàn bộ Sprite Icon, Prefab VFX và AnimationCurve cục bộ nhưng không làm ghi đè
+    /// lên file Asset trong Editor khi áp dụng thông số kỹ năng từ Cloud Firestore.
+    /// </summary>
+    public HeroSkillConfig Clone()
+    {
+        var clone = CreateInstance<HeroSkillConfig>();
+        clone.name = this.name;
+        clone.heroId = this.heroId;
+        clone.normalAttack = this.normalAttack != null ? this.normalAttack.Clone() : new SkillConfigEntry();
+        clone.activeSkill = this.activeSkill != null ? this.activeSkill.Clone() : new SkillConfigEntry();
+        clone.ultimateSkill = this.ultimateSkill != null ? this.ultimateSkill.Clone() : new SkillConfigEntry();
+        clone.passiveSkill = this.passiveSkill != null ? this.passiveSkill.Clone() : new PassiveConfigEntry();
+        return clone;
+    }
+
+    /// <summary>
+    /// Ghi đè/cập nhật các thông tin và thông số kỹ năng từ dữ liệu Cloud Firestore (<see cref="HeroSkillConfigData"/>),
+    /// đồng thời bảo toàn các tài nguyên Unity cục bộ (Sprite icon, Area VFX Prefab, Dash Phases).
+    /// </summary>
+    public void ApplyRemoteConfig(HeroSkillConfigData remote)
+    {
+        if (remote == null) return;
+
+        if (!string.IsNullOrEmpty(remote.HeroId))
+        {
+            this.heroId = remote.HeroId;
+        }
+
+        if (this.normalAttack == null) this.normalAttack = new SkillConfigEntry();
+        this.normalAttack.ApplyRemoteEntry(remote.NormalAttack);
+
+        if (this.activeSkill == null) this.activeSkill = new SkillConfigEntry();
+        this.activeSkill.ApplyRemoteEntry(remote.ActiveSkill);
+
+        if (this.ultimateSkill == null) this.ultimateSkill = new SkillConfigEntry();
+        this.ultimateSkill.ApplyRemoteEntry(remote.UltimateSkill);
+
+        if (this.passiveSkill == null) this.passiveSkill = new PassiveConfigEntry();
+        this.passiveSkill.ApplyRemoteEntry(remote.PassiveSkill);
+    }
+
+    /// <summary>
+    /// Tạo mới một HeroSkillConfig runtime từ dữ liệu Cloud Firestore (khi chưa có file ScriptableObject cục bộ).
+    /// </summary>
+    public static HeroSkillConfig CreateFromRemote(HeroSkillConfigData remote)
+    {
+        var instance = CreateInstance<HeroSkillConfig>();
+        if (remote != null)
+        {
+            instance.name = !string.IsNullOrEmpty(remote.HeroId) ? $"{remote.HeroId}_SkillRuntime" : "HeroSkillRuntime";
+            instance.ApplyRemoteConfig(remote);
+        }
+        return instance;
+    }
 }
 
 /// <summary>
@@ -103,6 +160,34 @@ public class SkillHitEntry
         spawnPerTile = perTile;
         bonusCritRate = crit;
     }
+
+    public SkillHitEntry Clone()
+    {
+        return new SkillHitEntry
+        {
+            hitName = this.hitName,
+            targetScope = this.targetScope,
+            damageMultiplier = this.damageMultiplier,
+            bonusCritRate = this.bonusCritRate,
+            areaVfxPrefab = this.areaVfxPrefab,
+            spawnPerTile = this.spawnPerTile,
+            vfxHeightOffset = this.vfxHeightOffset,
+            vfxRotationOffset = this.vfxRotationOffset,
+            vfxAutoDestroyDuration = this.vfxAutoDestroyDuration
+        };
+    }
+
+    public void ApplyRemoteHit(SkillHitEntryData remote)
+    {
+        if (remote == null) return;
+        if (!string.IsNullOrEmpty(remote.HitName)) this.hitName = remote.HitName;
+        if (Enum.IsDefined(typeof(TargetScope), remote.TargetScope))
+        {
+            this.targetScope = (TargetScope)remote.TargetScope;
+        }
+        this.damageMultiplier = remote.DamageMultiplier;
+        this.bonusCritRate = remote.BonusCritRate;
+    }
 }
 
 /// <summary>
@@ -118,6 +203,9 @@ public class SkillConfigEntry
 
     [Tooltip("Tên hiển thị của kỹ năng trên giao diện UI")]
     public string skillName = "Tên Kỹ Năng";
+
+    [Tooltip("Phân loại kỹ năng hiển thị trên UI (VD: Đòn Đánh Thường, Chiến Kỹ, Tuyệt Kỹ)")]
+    public string skillType = "";
 
     [Tooltip("Mô tả chi tiết hiệu ứng và sát thương của kỹ năng")]
     [TextArea(2, 4)]
@@ -231,6 +319,97 @@ public class SkillConfigEntry
 
     /// <summary>Kỹ năng này có yêu cầu Nộ để xả không?</summary>
     public bool RequiresRage => rageCost > 0f;
+
+    public SkillConfigEntry Clone()
+    {
+        var clone = new SkillConfigEntry
+        {
+            skillId = this.skillId,
+            skillName = this.skillName,
+            skillType = this.skillType,
+            description = this.description,
+            icon = this.icon,
+            animationTrigger = this.animationTrigger,
+            movementType = this.movementType,
+            moveUpDistanceOffset = this.moveUpDistanceOffset,
+            allowFreeTargeting = this.allowFreeTargeting,
+            healMultiplier = this.healMultiplier,
+            bonusCritDamage = this.bonusCritDamage,
+            enableInActionDash = this.enableInActionDash,
+            dashPhases = this.dashPhases != null ? new List<SkillDashPhase>(this.dashPhases) : new List<SkillDashPhase>(),
+            defaultAreaVfxPrefab = this.defaultAreaVfxPrefab,
+            defaultSpawnPerTile = this.defaultSpawnPerTile,
+            defaultVfxHeightOffset = this.defaultVfxHeightOffset,
+            defaultVfxRotationOffset = this.defaultVfxRotationOffset,
+            skillPointDelta = this.skillPointDelta,
+            rageGain = this.rageGain,
+            rageCost = this.rageCost,
+            rageGivenToTarget = this.rageGivenToTarget,
+            hits = new List<SkillHitEntry>()
+        };
+
+        if (this.hits != null)
+        {
+            for (int i = 0; i < this.hits.Count; i++)
+            {
+                if (this.hits[i] != null)
+                {
+                    clone.hits.Add(this.hits[i].Clone());
+                }
+            }
+        }
+
+        return clone;
+    }
+
+    public void ApplyRemoteEntry(SkillEntryData remote)
+    {
+        if (remote == null) return;
+
+        if (!string.IsNullOrEmpty(remote.SkillId)) this.skillId = remote.SkillId;
+        if (!string.IsNullOrEmpty(remote.SkillName)) this.skillName = remote.SkillName;
+        if (!string.IsNullOrEmpty(remote.SkillType)) this.skillType = remote.SkillType;
+        if (!string.IsNullOrEmpty(remote.Description)) this.description = remote.Description;
+
+        // Chỉ ghi đè thông số chiến đấu nếu trên Firestore có cấu hình chi tiết (Hits.Count > 0)
+        // Nếu document là "HeroConfigs/{heroId}/Profile/info" chỉ chứa { name, type, desc }, giữ nguyên thông số chiến đấu từ ScriptableObject!
+        if (remote.Hits != null && remote.Hits.Count > 0)
+        {
+            if (!string.IsNullOrEmpty(remote.AnimationTrigger)) this.animationTrigger = remote.AnimationTrigger;
+
+            if (Enum.IsDefined(typeof(SkillMovementType), remote.MovementType))
+            {
+                this.movementType = (SkillMovementType)remote.MovementType;
+            }
+
+            this.moveUpDistanceOffset = remote.MoveUpDistanceOffset;
+            this.allowFreeTargeting = remote.AllowFreeTargeting;
+            this.healMultiplier = remote.HealMultiplier;
+            this.bonusCritDamage = remote.BonusCritDamage;
+            this.skillPointDelta = remote.SkillPointDelta;
+            this.rageGain = remote.RageGain;
+            this.rageCost = remote.RageCost;
+            this.rageGivenToTarget = remote.RageGivenToTarget;
+
+            if (this.hits == null) this.hits = new List<SkillHitEntry>();
+
+            var mergedHits = new List<SkillHitEntry>(remote.Hits.Count);
+            for (int i = 0; i < remote.Hits.Count; i++)
+            {
+                var remoteHit = remote.Hits[i];
+                if (remoteHit == null) continue;
+
+                SkillHitEntry hitEntry = (i < this.hits.Count && this.hits[i] != null)
+                    ? this.hits[i].Clone()
+                    : new SkillHitEntry();
+
+                hitEntry.ApplyRemoteHit(remoteHit);
+                mergedHits.Add(hitEntry);
+            }
+
+            this.hits = mergedHits;
+        }
+    }
 }
 
 [Serializable]
@@ -238,9 +417,31 @@ public class PassiveConfigEntry
 {
     public string passiveId = "passive_default";
     public string passiveName = "Tên Nội Tại";
+    public string skillType = "Nội Tại";
     [TextArea(2, 4)]
     public string description = "Mô tả nội tại...";
     public Sprite icon;
+
+    public PassiveConfigEntry Clone()
+    {
+        return new PassiveConfigEntry
+        {
+            passiveId = this.passiveId,
+            passiveName = this.passiveName,
+            skillType = this.skillType,
+            description = this.description,
+            icon = this.icon
+        };
+    }
+
+    public void ApplyRemoteEntry(PassiveEntryData remote)
+    {
+        if (remote == null) return;
+        if (!string.IsNullOrEmpty(remote.PassiveId)) this.passiveId = remote.PassiveId;
+        if (!string.IsNullOrEmpty(remote.PassiveName)) this.passiveName = remote.PassiveName;
+        if (!string.IsNullOrEmpty(remote.SkillType)) this.skillType = remote.SkillType;
+        if (!string.IsNullOrEmpty(remote.Description)) this.description = remote.Description;
+    }
 }
 
 /// <summary>

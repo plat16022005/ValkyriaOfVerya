@@ -3,6 +3,11 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {FieldValue} = require("firebase-admin/firestore");
 const {resolveShard} = require("../shared/serverGuard");
+const {
+  MAX_QUALITY,
+  clampQuality,
+  getMaxLevelForQuality,
+} = require("../shared/heroQuality");
 
 // ── Hằng số cấu hình logic game (nguồn sự thật nằm ở Server) ─────────────────
 const ITEM_TYPE_CONSUMABLE = 0;
@@ -44,22 +49,49 @@ function expRequiredForLevel(level) {
 }
 
 /**
- * Cộng EXP và xử lý lên cấp.
+ * Cộng EXP và xử lý lên cấp theo trần cấp độ của phẩm chất hiện tại.
  * @param {number} level Cấp hiện tại
  * @param {number} exp EXP hiện tại
  * @param {number} gained EXP nhận thêm
+ * @param {number} maxLevel Giới hạn cấp tối đa theo phẩm chất
  * @return {{level: number, exp: number, required: number}} Kết quả
  */
-function applyExp(level, exp, gained) {
-  let curLevel = level;
-  let curExp = exp + gained;
+function applyExp(level, exp, gained, maxLevel) {
+  const cap = Math.max(
+      1,
+      Math.min(MAX_HERO_LEVEL, Number(maxLevel) || MAX_HERO_LEVEL),
+  );
+  let curLevel = Math.min(level, cap);
+  let curExp = curLevel >= cap ? 0 : exp + gained;
   let required = expRequiredForLevel(curLevel);
-  while (curExp >= required && curLevel < MAX_HERO_LEVEL) {
+  while (curExp >= required && curLevel < cap) {
     curExp -= required;
     curLevel++;
     required = expRequiredForLevel(curLevel);
   }
+  if (curLevel >= cap) {
+    curExp = 0;
+  }
   return {level: curLevel, exp: curExp, required};
+}
+
+/**
+ * Kiểm tra xem Tướng có còn dư địa lên cấp theo Phẩm chất hiện tại hay không.
+ * @param {object} hero Dữ liệu Tướng trong UserData/Heroes
+ * @return {number} Giới hạn cấp độ hiện tại của Tướng
+ */
+function assertHeroCanLevelUp(hero) {
+  const oldLevel = Number(hero.Level) || 1;
+  const quality = clampQuality(hero.Quality);
+  const maxLevel = Math.min(MAX_HERO_LEVEL, getMaxLevelForQuality(quality));
+  if (oldLevel >= maxLevel) {
+    const hint = quality < MAX_QUALITY ?
+      `Tướng đã đạt giới hạn Lv.${maxLevel}. ` +
+      "Hãy tăng phẩm chất để mở khóa thêm cấp!" :
+      "Tướng đã đạt cấp tối đa.";
+    throw new HttpsError("failed-precondition", hint);
+  }
+  return maxLevel;
 }
 
 /**
@@ -226,11 +258,8 @@ exports.useItem = onCall(async (request) => {
               "not-found", `Người chơi không sở hữu tướng ${targetHeroId}.`);
         }
         const oldLevel = Number(hero.Level) || 1;
-        if (oldLevel >= MAX_HERO_LEVEL) {
-          throw new HttpsError(
-              "failed-precondition", "Tướng đã đạt cấp tối đa.");
-        }
-        const res = applyExp(oldLevel, Number(hero.Exp) || 0, total);
+        const maxLevel = assertHeroCanLevelUp(hero);
+        const res = applyExp(oldLevel, Number(hero.Exp) || 0, total, maxLevel);
         transaction.update(heroesRef, {
           [`${targetHeroId}.Level`]: res.level,
           [`${targetHeroId}.Exp`]: res.exp,
@@ -443,9 +472,7 @@ exports.useHeroExpBatch = onCall(async (request) => {
 
       const oldLevel = Number(hero.Level) || 1;
       const oldExp = Number(hero.Exp) || 0;
-      if (oldLevel >= MAX_HERO_LEVEL) {
-        throw new HttpsError("failed-precondition", "Tướng đã đạt cấp tối đa.");
-      }
+      const maxLevel = assertHeroCanLevelUp(hero);
 
       let totalExpGained = 0;
       const invUpdates = {};
@@ -462,7 +489,7 @@ exports.useHeroExpBatch = onCall(async (request) => {
         invUpdates[id] = remain > 0 ? remain : FieldValue.delete();
       }
 
-      const res = applyExp(oldLevel, oldExp, totalExpGained);
+      const res = applyExp(oldLevel, oldExp, totalExpGained, maxLevel);
 
       transaction.update(invRef, invUpdates);
       transaction.update(heroesRef, {

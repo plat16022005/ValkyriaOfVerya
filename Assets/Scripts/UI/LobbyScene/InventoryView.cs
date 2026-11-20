@@ -49,12 +49,42 @@ public class InventoryView : MonoBehaviour
     [Tooltip("Container chứa các nút Tab phân loại trong NVarbar")]
     [SerializeField] private RectTransform tabsContainer;
 
+    [Tooltip("Container gốc chứa các panel theo loại (Material, Ticket, Shard...)")]
+    [SerializeField] private Transform panelsContainer;
+
     [Header("── Nút Điều Hướng (Navigation) ───────────────────────")]
     [Tooltip("Nút đóng / thoát PanelInventory")]
     [SerializeField] private Button closeButton;
 
+    private class TypePanelBinding
+    {
+        public ItemType Type;
+        public GameObject Root;
+        public ScrollRect ScrollRect;
+        public RectTransform Content;
+        public GameObject LocalTemplate;
+    }
+
+    private class TabButtonBinding
+    {
+        public Button Button;
+        public Image Image;
+        public TextMeshProUGUI Label;
+        public Color BaseImageColor;
+        public Color BaseTextColor;
+        public bool IsAllTab;
+        public ItemType FilterType;
+    }
+
     private ItemDisplayData selectedItem;
     private readonly List<InventoryItemSlotView> spawnedSlots = new List<InventoryItemSlotView>();
+    private readonly Dictionary<ItemType, TypePanelBinding> typePanels = new Dictionary<ItemType, TypePanelBinding>();
+    private readonly List<TabButtonBinding> tabBindings = new List<TabButtonBinding>();
+    private readonly Dictionary<Button, (Color imgColor, Color txtColor)> cachedTabBaseColors = new Dictionary<Button, (Color, Color)>();
+
+    private bool hasLastTabState = false;
+    private bool lastFilterByType = false;
+    private ItemType lastTargetItemType = ItemType.Material;
 
     private void Awake()
     {
@@ -252,6 +282,99 @@ public class InventoryView : MonoBehaviour
                 }
             }
         }
+
+        // 6. Tự động ánh xạ các panel con theo Type dưới Inventory (Material, Ticket, Shard...)
+        DiscoverTypePanels();
+    }
+
+    private void DiscoverTypePanels()
+    {
+        typePanels.Clear();
+
+        if (panelsContainer == null)
+        {
+            panelsContainer = transform.Find("Inventory");
+        }
+
+        if (panelsContainer == null) return;
+
+        for (int i = 0; i < panelsContainer.childCount; i++)
+        {
+            Transform child = panelsContainer.GetChild(i);
+            if (!TryParseItemType(child.name, out ItemType panelType)) continue;
+            if (typePanels.ContainsKey(panelType)) continue;
+
+            var scroll = child.GetComponentInChildren<ScrollRect>(true);
+            RectTransform content = scroll != null ? scroll.content : null;
+            if (content == null) continue;
+
+            GameObject localTemplate = null;
+            var templateTrans = content.Find("Item");
+            if (templateTrans != null)
+            {
+                localTemplate = templateTrans.gameObject;
+                if (Application.isPlaying)
+                {
+                    localTemplate.SetActive(false);
+                }
+            }
+
+            typePanels[panelType] = new TypePanelBinding
+            {
+                Type = panelType,
+                Root = child.gameObject,
+                ScrollRect = scroll,
+                Content = content,
+                LocalTemplate = localTemplate
+            };
+        }
+    }
+
+    private static bool TryParseItemType(string rawLabel, out ItemType type)
+    {
+        type = ItemType.Material;
+        if (string.IsNullOrEmpty(rawLabel)) return false;
+
+        if (rawLabel.IndexOf("Vật phẩm", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Tiêu hao", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Consumable", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            type = ItemType.Consumable;
+            return true;
+        }
+
+        if (rawLabel.IndexOf("Nguyên liệu", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Material", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            type = ItemType.Material;
+            return true;
+        }
+
+        if (rawLabel.IndexOf("Trang bị", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Equipment", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            type = ItemType.Equipment;
+            return true;
+        }
+
+        if (rawLabel.IndexOf("Mảnh", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Shard", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            type = ItemType.Shard;
+            return true;
+        }
+
+        if (rawLabel.IndexOf("Tiền tệ", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Tiền", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Currency", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Vé", StringComparison.OrdinalIgnoreCase) >= 0 ||
+            rawLabel.IndexOf("Ticket", StringComparison.OrdinalIgnoreCase) >= 0)
+        {
+            type = ItemType.Ticket;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -259,45 +382,84 @@ public class InventoryView : MonoBehaviour
     /// </summary>
     private void SetupTabs()
     {
+        tabBindings.Clear();
         if (tabsContainer == null) return;
 
         var tabButtons = tabsContainer.GetComponentsInChildren<Button>(true);
         foreach (var btn in tabButtons)
         {
             if (btn == null) continue;
+            var img = btn.GetComponent<Image>();
             var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
             string label = tmp != null ? tmp.text : btn.gameObject.name;
 
-            btn.onClick.RemoveAllListeners();
+            if (!cachedTabBaseColors.ContainsKey(btn))
+            {
+                Color baseImg = img != null ? img.color : Color.white;
+                Color baseTxt = tmp != null ? tmp.color : Color.white;
+                cachedTabBaseColors[btn] = (baseImg, baseTxt);
+            }
+            var baseColors = cachedTabBaseColors[btn];
 
-            if (label.IndexOf("Tất cả", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("All", StringComparison.OrdinalIgnoreCase))
+            bool isAll = label.IndexOf("Tất cả", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                         label.Equals("All", StringComparison.OrdinalIgnoreCase);
+
+            ItemType matchedType = ItemType.Material;
+            bool isTyped = !isAll && TryParseItemType(label, out matchedType);
+            if (!isAll && !isTyped)
             {
-                btn.onClick.AddListener(() => SetFilterAll());
+                isAll = true;
             }
-            else if (label.IndexOf("Vật phẩm", StringComparison.OrdinalIgnoreCase) >= 0 || label.IndexOf("Tiêu hao", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("Consumable", StringComparison.OrdinalIgnoreCase))
+
+            btn.onClick.RemoveAllListeners();
+            if (isAll)
             {
-                btn.onClick.AddListener(() => SetFilterType(ItemType.Consumable));
-            }
-            else if (label.IndexOf("Nguyên liệu", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("Material", StringComparison.OrdinalIgnoreCase))
-            {
-                btn.onClick.AddListener(() => SetFilterType(ItemType.Material));
-            }
-            else if (label.IndexOf("Trang bị", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("Equipment", StringComparison.OrdinalIgnoreCase))
-            {
-                btn.onClick.AddListener(() => SetFilterType(ItemType.Equipment));
-            }
-            else if (label.IndexOf("Mảnh", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("Shard", StringComparison.OrdinalIgnoreCase))
-            {
-                btn.onClick.AddListener(() => SetFilterType(ItemType.Shard));
-            }
-            else if (label.IndexOf("Vé", StringComparison.OrdinalIgnoreCase) >= 0 || label.Equals("Ticket", StringComparison.OrdinalIgnoreCase))
-            {
-                btn.onClick.AddListener(() => SetFilterType(ItemType.Ticket));
+                btn.onClick.AddListener(SetFilterAll);
             }
             else
             {
-                // Mặc định hiện tất cả
-                btn.onClick.AddListener(() => SetFilterAll());
+                ItemType captured = matchedType;
+                btn.onClick.AddListener(() => SetFilterType(captured));
+            }
+
+            tabBindings.Add(new TabButtonBinding
+            {
+                Button = btn,
+                Image = img,
+                Label = tmp,
+                BaseImageColor = baseColors.imgColor,
+                BaseTextColor = baseColors.txtColor,
+                IsAllTab = isAll,
+                FilterType = matchedType
+            });
+        }
+    }
+
+    private void UpdateTabVisuals()
+    {
+        for (int i = 0; i < tabBindings.Count; i++)
+        {
+            var tab = tabBindings[i];
+            if (tab == null) continue;
+
+            bool isActive = tab.IsAllTab
+                ? !filterByType
+                : (filterByType && tab.FilterType == targetItemType);
+
+            if (tab.Image != null)
+            {
+                Color c = tab.BaseImageColor;
+                tab.Image.color = isActive
+                    ? c
+                    : new Color(c.r * 0.65f, c.g * 0.65f, c.b * 0.65f, c.a * 0.85f);
+            }
+
+            if (tab.Label != null)
+            {
+                Color tc = tab.BaseTextColor;
+                tab.Label.color = isActive
+                    ? tc
+                    : new Color(tc.r, tc.g, tc.b, tc.a * 0.72f);
             }
         }
     }
@@ -327,11 +489,67 @@ public class InventoryView : MonoBehaviour
     public void RefreshInventory()
     {
         AutoFindReferences();
+        if (tabBindings.Count == 0 && tabsContainer != null)
+        {
+            SetupTabs();
+        }
+        UpdateTabVisuals();
 
-        if (contentContainer == null || itemPrefab == null)
+        bool tabChanged = !hasLastTabState ||
+                          lastFilterByType != filterByType ||
+                          lastTargetItemType != targetItemType;
+        hasLastTabState = true;
+        lastFilterByType = filterByType;
+        lastTargetItemType = targetItemType;
+
+        RectTransform activeContainer = contentContainer;
+        GameObject activeTemplate = itemPrefab;
+        ScrollRect activeScroll = null;
+
+        if (typePanels.Count > 0)
+        {
+            TypePanelBinding activePanel = null;
+            if (filterByType && typePanels.TryGetValue(targetItemType, out var matchedPanel))
+            {
+                activePanel = matchedPanel;
+            }
+            else
+            {
+                foreach (var kv in typePanels)
+                {
+                    if (kv.Value != null)
+                    {
+                        activePanel = kv.Value;
+                        break;
+                    }
+                }
+            }
+
+            foreach (var kv in typePanels)
+            {
+                if (kv.Value != null && kv.Value.Root != null)
+                {
+                    kv.Value.Root.SetActive(kv.Value == activePanel);
+                }
+            }
+
+            if (activePanel != null)
+            {
+                activeContainer = activePanel.Content;
+                activeTemplate = activePanel.LocalTemplate != null ? activePanel.LocalTemplate : itemPrefab;
+                activeScroll = activePanel.ScrollRect;
+            }
+        }
+
+        if (activeContainer == null || activeTemplate == null)
         {
             Debug.LogWarning("[InventoryView] contentContainer hoặc itemPrefab chưa sẵn sàng.");
             return;
+        }
+
+        if (tabChanged && activeScroll != null)
+        {
+            activeScroll.verticalNormalizedPosition = 1f;
         }
 
         // 1. Lấy danh sách vật phẩm từ InventoryService
@@ -347,8 +565,12 @@ public class InventoryView : MonoBehaviour
 
         Debug.Log($"[InventoryView] Nạp {items.Count} vật phẩm (Bộ lọc: {(filterByType ? targetItemType.ToString() : "Tất cả")})");
 
-        // 2. Ẩn template gốc nếu nằm trong contentContainer
-        if (itemPrefab.transform.IsChildOf(contentContainer))
+        // 2. Ẩn template gốc nếu nằm trong activeContainer
+        if (activeTemplate.transform.IsChildOf(activeContainer))
+        {
+            activeTemplate.SetActive(false);
+        }
+        if (itemPrefab != null && itemPrefab.transform.IsChildOf(activeContainer))
         {
             itemPrefab.SetActive(false);
         }
@@ -357,12 +579,19 @@ public class InventoryView : MonoBehaviour
         spawnedSlots.Clear();
         int activeIndex = 0;
 
-        for (int i = 0; i < contentContainer.childCount; i++)
+        for (int i = 0; i < activeContainer.childCount; i++)
         {
-            Transform child = contentContainer.GetChild(i);
-            if (child.gameObject == itemPrefab) continue;
+            Transform child = activeContainer.GetChild(i);
+            bool isTemplate = child.gameObject == activeTemplate ||
+                              child.gameObject == itemPrefab ||
+                              child.gameObject.name.Equals("Item", StringComparison.Ordinal);
+            if (isTemplate)
+            {
+                child.gameObject.SetActive(false);
+                continue;
+            }
 
-            var slot = child.GetComponent<InventoryItemSlotView>() 
+            var slot = child.GetComponent<InventoryItemSlotView>()
                     ?? child.gameObject.AddComponent<InventoryItemSlotView>();
 
             if (activeIndex < items.Count)
@@ -383,11 +612,11 @@ public class InventoryView : MonoBehaviour
         // Nếu còn thiếu thì sinh thêm
         while (activeIndex < items.Count)
         {
-            var newGo = Instantiate(itemPrefab, contentContainer);
+            var newGo = Instantiate(activeTemplate, activeContainer);
             newGo.name = $"ItemSlot_{activeIndex}";
             newGo.SetActive(true);
 
-            var slot = newGo.GetComponent<InventoryItemSlotView>() 
+            var slot = newGo.GetComponent<InventoryItemSlotView>()
                     ?? newGo.gameObject.AddComponent<InventoryItemSlotView>();
 
             var itemData = items[activeIndex];

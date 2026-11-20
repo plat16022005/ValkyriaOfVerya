@@ -1,11 +1,18 @@
 const admin = require("firebase-admin");
+const {getQualityStatMultiplier} = require("./heroQuality");
+const {
+  clampStar,
+  getStarTier,
+  getStarGrowthMultiplier,
+} = require("./heroStar");
 
 /**
  * Công thức Lực chiến (CP) — PHẢI khớp với client
  * (HeroStatService.CreateRuntimeStats + PlayerDataManager.CalculateHeroCombatPower):
  * CP = HP*0.2 + ATK*5 + DEF*3 + SPD*15 + CritRate*25
  *      + max(0, CritDmg-100)*15 + Star*500 + SumSkillLv*200
- * Chỉ số HP/ATK/DEF = Base + (Level-1) * Growth (đọc từ HeroConfigs trên Firestore).
+ * HP/ATK/DEF = (Base + (Level-1) * Growth * hệ số Sao) * hệ số Phẩm chất.
+ * Speed/CritRate/CritDamage cộng thẳng bonus từ bậc Sao.
  */
 const FALLBACK_HERO_CP = 1000;
 
@@ -45,15 +52,21 @@ function computeHeroCombatPower(hero, cfg) {
   };
 
   const level = Math.max(1, Math.floor(num(hero.Level, 1)));
-  const star = Math.max(1, Math.floor(num(hero.Star, 1)));
+  const star = clampStar(hero.Star);
+  const starTier = getStarTier(star);
+  const growthMult = getStarGrowthMultiplier(star);
+  const qualityMult = getQualityStatMultiplier(hero.Quality);
   const offset = level - 1;
 
-  const hp = num(cfg.BaseHp, 1000) + offset * num(cfg.HpGrowthPerLevel, 100);
-  const atk = num(cfg.BaseAtk, 100) + offset * num(cfg.AtkGrowthPerLevel, 10);
-  const def = num(cfg.BaseDef, 50) + offset * num(cfg.DefGrowthPerLevel, 5);
-  const spd = num(cfg.BaseSpeed, 100);
-  const critRate = num(cfg.BaseCritRate, 5);
-  const critDmg = num(cfg.BaseCritDamage, 150);
+  const hp = (num(cfg.BaseHp, 1000) +
+    offset * num(cfg.HpGrowthPerLevel, 100) * growthMult) * qualityMult;
+  const atk = (num(cfg.BaseAtk, 100) +
+    offset * num(cfg.AtkGrowthPerLevel, 10) * growthMult) * qualityMult;
+  const def = (num(cfg.BaseDef, 50) +
+    offset * num(cfg.DefGrowthPerLevel, 5) * growthMult) * qualityMult;
+  const spd = num(cfg.BaseSpeed, 100) + starTier.bonusSpeed;
+  const critRate = num(cfg.BaseCritRate, 5) + starTier.bonusCritRate;
+  const critDmg = num(cfg.BaseCritDamage, 150) + starTier.bonusCritDamage;
 
   let skillSum = 0;
   if (Array.isArray(hero.SkillLvs)) {

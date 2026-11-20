@@ -162,7 +162,7 @@ public class PlayerDataManager : MonoBehaviour
         if (Heroes?.Heroes != null)
         {
             foreach (var kv in Heroes.Heroes)
-                d.Heroes.Add(new DebugEntry { Key = kv.Key, Value = $"Lv.{kv.Value.Level} | {kv.Value.Star}★ | Exp {kv.Value.Exp}" });
+                d.Heroes.Add(new DebugEntry { Key = kv.Key, Value = $"Lv.{kv.Value.Level}/{HeroQualityConfig.GetMaxLevel(kv.Value.Quality)} | Phẩm {kv.Value.Quality} | {kv.Value.Star}★ | Exp {kv.Value.Exp}" });
         }
 
         d.ActiveTeam.Clear();
