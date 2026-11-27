@@ -51,6 +51,7 @@ async function resolveHeroMutationContext(request, unauthMsg) {
     refs: {
       heroesRef: userDataCol.doc("Heroes"),
       invRef: userDataCol.doc("Inventory"),
+      equipRef: userDataCol.doc("Equipments"),
       formationRef: userDataCol.doc("Formation"),
       profileRef: userDataCol.doc("Profile"),
     },
@@ -81,6 +82,7 @@ function extractActiveHeroIds(formationSnap) {
  * @param {object} updatedHero Dữ liệu hero mới sau cập nhật
  * @param {object} heroesData Dữ liệu gốc UserData/Heroes
  * @param {FirebaseFirestore.DocumentSnapshot} formationSnap Snapshot Formation
+ * @param {object} equipmentsData Nội dung UserData/Equipments
  * @return {Promise<number|null>} CP mới hoặc null nếu tướng không trong đội hình
  */
 async function recomputeActiveTeamCpIfNeeded(
@@ -88,6 +90,7 @@ async function recomputeActiveTeamCpIfNeeded(
     updatedHero,
     heroesData,
     formationSnap,
+    equipmentsData,
 ) {
   const activeHeroIds = extractActiveHeroIds(formationSnap);
   if (!activeHeroIds.includes(heroId)) return null;
@@ -96,7 +99,7 @@ async function recomputeActiveTeamCpIfNeeded(
     ...heroesData,
     [heroId]: updatedHero,
   };
-  return computeTeamCombatPower(activeHeroIds, updatedHeroes);
+  return computeTeamCombatPower(activeHeroIds, updatedHeroes, equipmentsData);
 }
 
 /**
@@ -163,6 +166,8 @@ exports.promoteHeroQuality = onCall(async (request) => {
       }
 
       const formationSnap = await transaction.get(refs.formationRef);
+      const equipSnap = await transaction.get(refs.equipRef);
+      const equipmentsData = equipSnap.exists ? (equipSnap.data() || {}) : {};
 
       const heroesData = heroesSnap.data() || {};
       const hero = heroesData[heroId];
@@ -199,6 +204,7 @@ exports.promoteHeroQuality = onCall(async (request) => {
           {...hero, Quality: newQuality},
           heroesData,
           formationSnap,
+          equipmentsData,
       );
 
       transaction.update(refs.heroesRef, {
@@ -291,6 +297,8 @@ exports.promoteHeroStar = onCall(async (request) => {
       }
 
       const formationSnap = await transaction.get(refs.formationRef);
+      const equipSnap = await transaction.get(refs.equipRef);
+      const equipmentsData = equipSnap.exists ? (equipSnap.data() || {}) : {};
 
       const heroesData = heroesSnap.data() || {};
       const hero = heroesData[heroId];
@@ -325,6 +333,7 @@ exports.promoteHeroStar = onCall(async (request) => {
           {...hero, Star: newStar},
           heroesData,
           formationSnap,
+          equipmentsData,
       );
 
       transaction.update(refs.heroesRef, {

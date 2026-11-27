@@ -132,7 +132,7 @@ public class PanelDameDetailUI : MonoBehaviour
 #endif
             if (heroDameDetailPrefab == null)
             {
-                heroDameDetailPrefab = Resources.Load<GameObject>("UI/HeroDameDetail");
+                heroDameDetailPrefab = CombatResourceCache.GetUiPrefab("UI/HeroDameDetail");
             }
         }
 

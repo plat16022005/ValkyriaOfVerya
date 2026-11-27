@@ -13,6 +13,7 @@ public class PlayerUserDataBundle
     public PlayerFormationDocument Formation { get; set; }
     public PlayerInventoryDocument Inventory { get; set; }
     public PlayerProgressDocument Progress { get; set; }
+    public PlayerEquipmentsDocument Equipments { get; set; }
     public PlayerGachaStateDocument GachaState { get; set; }
 }
 

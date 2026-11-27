@@ -1,0 +1,684 @@
+fileFormatVersion: 2
+guid: e1fbfa1644ce75144b74018c229e454f
+TextureImporter:
+  internalIDToNameTable: []
+  externalObjects: {}
+  serializedVersion: 13
+  mipmaps:
+    mipMapMode: 0
+    enableMipMap: 0
+    sRGBTexture: 1
+    linearTexture: 0
+    fadeOut: 0
+    borderMipMap: 0
+    mipMapsPreserveCoverage: 0
+    alphaTestReferenceValue: 0.5
+    mipMapFadeDistanceStart: 1
+    mipMapFadeDistanceEnd: 3
+  bumpmap:
+    convertToNormalMap: 0
+    externalNormalMap: 0
+    heightScale: 0.25
+    normalMapFilter: 0
+    flipGreenChannel: 0
+  isReadable: 0
+  streamingMipmaps: 0
+  streamingMipmapsPriority: 0
+  vTOnly: 0
+  ignoreMipmapLimit: 0
+  grayScaleToAlpha: 0
+  generateCubemap: 6
+  cubemapConvolution: 0
+  seamlessCubemap: 0
+  textureFormat: 1
+  maxTextureSize: 2048
+  textureSettings:
+    serializedVersion: 2
+    filterMode: 1
+    aniso: 1
+    mipBias: 0
+    wrapU: 1
+    wrapV: 1
+    wrapW: 0
+  nPOTScale: 0
+  lightmap: 0
+  compressionQuality: 50
+  spriteMode: 2
+  spriteExtrude: 1
+  spriteMeshType: 1
+  alignment: 0
+  spritePivot: {x: 0.5, y: 0.5}
+  spritePixelsToUnits: 100
+  spriteBorder: {x: 0, y: 0, z: 0, w: 0}
+  spriteGenerateFallbackPhysicsShape: 1
+  alphaUsage: 1
+  alphaIsTransparency: 1
+  spriteTessellationDetail: -1
+  textureType: 8
+  textureShape: 1
+  singleChannelComponent: 0
+  flipbookRows: 1
+  flipbookColumns: 1
+  maxTextureSizeSet: 0
+  compressionQualitySet: 0
+  textureFormatSet: 0
+  ignorePngGamma: 0
+  applyGammaDecoding: 0
+  swizzle: 50462976
+  cookieLightType: 0
+  platformSettings:
+  - serializedVersion: 4
+    buildTarget: DefaultTexturePlatform
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Standalone
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  - serializedVersion: 4
+    buildTarget: Android
+    maxTextureSize: 2048
+    resizeAlgorithm: 0
+    textureFormat: -1
+    textureCompression: 1
+    compressionQuality: 50
+    crunchedCompression: 0
+    allowsAlphaSplitting: 0
+    overridden: 0
+    ignorePlatformSupport: 0
+    androidETC2FallbackOverride: 0
+    forceMaximumCompressionQuality_BC6H_BC7: 0
+  spriteSheet:
+    serializedVersion: 2
+    sprites:
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_0"
+      rect:
+        serializedVersion: 2
+        x: 21
+        y: 789
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e59dbb31a87e2594dad9b54bdde2aa63
+      internalID: -931840800
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_1"
+      rect:
+        serializedVersion: 2
+        x: 251
+        y: 792
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 51472a512b9a5e24c910d6d2ecf68568
+      internalID: 513463889
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_2"
+      rect:
+        serializedVersion: 2
+        x: 498
+        y: 795
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 7ccef6d6a7aa01a4ba7180c70e2283e9
+      internalID: 902493038
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_3"
+      rect:
+        serializedVersion: 2
+        x: 741
+        y: 791
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: c6256a7b58fa6c04cb2e1686810994cf
+      internalID: -1699479715
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_4"
+      rect:
+        serializedVersion: 2
+        x: 966
+        y: 779
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e578a8cf85d6d044b8f9a0839b260027
+      internalID: -910872304
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_5"
+      rect:
+        serializedVersion: 2
+        x: 1201
+        y: 797
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: a95a629eea95ea643b768c01e450ee06
+      internalID: -408357571
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_6"
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 529
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 893c825a9aa75c44685bcd3ad2f5e069
+      internalID: 488710578
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_7"
+      rect:
+        serializedVersion: 2
+        x: 250
+        y: 525
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: b1e853b009bebaf44988fda5be133ae4
+      internalID: 639070272
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_8"
+      rect:
+        serializedVersion: 2
+        x: 492
+        y: 536
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 27deb46fceab49245943184b65237fbc
+      internalID: -1573601815
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_9"
+      rect:
+        serializedVersion: 2
+        x: 723
+        y: 544
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 40d3f9e3f6d1c7644b00ffcb6ad45ac8
+      internalID: 2063387017
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_10"
+      rect:
+        serializedVersion: 2
+        x: 964
+        y: 524
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 1e33c7739e69627419e7860aeb3fa40a
+      internalID: -17893537
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_11"
+      rect:
+        serializedVersion: 2
+        x: 1204
+        y: 522
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 43fc01c2f9ce9784896375f4d6e24f0a
+      internalID: 1483575382
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_12"
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 278
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: ca9ce8c6ae3c06c459967d4c9f493d44
+      internalID: -988281290
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_13"
+      rect:
+        serializedVersion: 2
+        x: 243
+        y: 281
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 44a7934cc1eef3b49b839828ec991e20
+      internalID: 1657867891
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_14"
+      rect:
+        serializedVersion: 2
+        x: 496
+        y: 273
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: f636822dfa7bdab469a1a4e100adf2ea
+      internalID: 2001918722
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_15"
+      rect:
+        serializedVersion: 2
+        x: 739
+        y: 268
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: b6f8402d943e97640a50589f9def5ce7
+      internalID: 1904717487
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_16"
+      rect:
+        serializedVersion: 2
+        x: 964
+        y: 273
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 0e592e1b300e6034eb5f1433c5eb29d0
+      internalID: 160245305
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_17"
+      rect:
+        serializedVersion: 2
+        x: 1198
+        y: 279
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 861d2391d52c7e640b945b72638ac4bb
+      internalID: -1563083749
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_18"
+      rect:
+        serializedVersion: 2
+        x: 0
+        y: 28
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: e84e619f3b6f42446bd3a3461a0049b6
+      internalID: -921359190
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_19"
+      rect:
+        serializedVersion: 2
+        x: 237
+        y: 21
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 20f3df3df18583a4d81c67f93ac3b773
+      internalID: 1029021055
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_20"
+      rect:
+        serializedVersion: 2
+        x: 493
+        y: 2
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: ae0937130fbe75249a91359e57133aa4
+      internalID: -1642912366
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_21"
+      rect:
+        serializedVersion: 2
+        x: 733
+        y: 11
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: d49a3b79643536f4b86665bd86374342
+      internalID: -791410400
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_22"
+      rect:
+        serializedVersion: 2
+        x: 955
+        y: 16
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: af90b4adab8e2004396f016e1a8ae176
+      internalID: -680095842
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_23"
+      rect:
+        serializedVersion: 2
+        x: 1189
+        y: 8
+        width: 241
+        height: 271
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: c32e7f6c8cda5584ea49e317496574cd
+      internalID: 296167942
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    outline: []
+    customData: 
+    physicsShape: []
+    bones: []
+    spriteID: e99442f13faa9f64aa09ea8a7020b22f
+    internalID: 0
+    vertices: []
+    indices: 
+    edges: []
+    weights: []
+    secondaryTextures: []
+    spriteCustomMetadata:
+      entries:
+      - key: SpriteEditor.SliceSettings
+        value: '{"sliceOnImport":false,"gridCellCount":{"x":6.0,"y":4.0},"gridSpriteSize":{"x":241.0,"y":271.0},"gridSpriteOffset":{"x":0.0,"y":0.0},"gridSpritePadding":{"x":0.0,"y":0.0},"pivot":{"x":0.5,"y":0.5},"pivotPixels":{"x":0.0,"y":0.0},"autoSlicingMethod":0,"spriteAlignment":0,"pivotUnitMode":0,"slicingType":2,"keepEmptyRects":false,"isAlternate":false}'
+    nameFileIdTable:
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_0": -931840800
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_1": 513463889
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_10": -17893537
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_11": 1483575382
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_12": -988281290
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_13": 1657867891
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_14": 2001918722
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_15": 1904717487
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_16": 160245305
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_17": -1563083749
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_18": -921359190
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_19": 1029021055
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_2": 902493038
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_20": -1642912366
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_21": -791410400
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_22": -680095842
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_23": 296167942
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_3": -1699479715
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_4": -910872304
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_5": -408357571
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_6": 488710578
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_7": 639070272
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_8": -1573601815
+      "B\u1ED9 trang b\u1ECB RPG anime b\u1ED1n h\u1EC7 s\u1EAFc m\xE0u-Photoroom_9": 2063387017
+  mipmapLimitGroupName: 
+  pSDRemoveMatte: 0
+  userData: 
+  assetBundleName: 
+  assetBundleVariant: 

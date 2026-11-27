@@ -54,13 +54,8 @@ public class HeroStatusEffectReactionView : MonoBehaviour
     {
         if (effect == null || string.IsNullOrEmpty(effect.VfxPath)) return;
 
-        // Chuẩn hóa đường dẫn nếu người dùng copy từ Unity Assets/Resources/... hoặc có đuôi .prefab
-        string path = effect.VfxPath.Replace("\\", "/");
-        int resIdx = path.IndexOf("Resources/", StringComparison.OrdinalIgnoreCase);
-        if (resIdx >= 0) path = path.Substring(resIdx + "Resources/".Length);
-        if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) path = path.Substring(0, path.Length - ".prefab".Length);
-
-        GameObject prefab = Resources.Load<GameObject>(path);
+        string path = CombatResourceCache.NormalizeResourcePath(effect.VfxPath);
+        GameObject prefab = CombatResourceCache.GetVfxPrefab(path);
         if (prefab == null)
         {
             Debug.LogWarning($"⚠️ [HeroStatusEffectReactionView] Không tìm thấy Prefab tại Resources: '{path}' trên {gameObject.name}!");

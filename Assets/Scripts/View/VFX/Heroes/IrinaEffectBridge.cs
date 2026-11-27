@@ -745,7 +745,7 @@ public class IrinaEffectBridge : MonoBehaviour
         cachedFlightDurationUltimate = CalculateFlightDurationFromClip(SkillType.Ultimate);
     }
 
-    private float GetOrCalculateFlightDuration(SkillType skillType)
+    public float GetOrCalculateFlightDuration(SkillType skillType)
     {
         switch (skillType)
         {

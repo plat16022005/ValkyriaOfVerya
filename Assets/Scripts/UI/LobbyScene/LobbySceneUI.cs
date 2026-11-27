@@ -1,11 +1,17 @@
 using System;
 using UnityEngine;
-using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// [UI Controller] Giao diện Sảnh chính (LobbyScene).
-/// Hiển thị thông tin hồ sơ và tài sản của người chơi sau khi luồng tải dữ liệu hoàn tất.
+/// [View] Giao diện Sảnh chính (LobbyScene) theo chuẩn MVC 5 lớp.
+/// <para>
+/// Trách nhiệm thuần View:
+/// - Giữ toàn bộ tham chiếu UI (`TextMeshProUGUI`, `Button`, `GameObject` các panel và chấm đỏ thông báo).
+/// - Cung cấp các hàm cập nhật hiển thị (`RenderProfile`, `RenderWallet`, `SetLetterNotificationVisible`) cho <see cref="LobbySceneController"/>.
+/// - Phát sự kiện (C# event) khi người dùng bấm các nút điều hướng trên sảnh.
+/// - Bảo toàn nguyên vẹn tên class và các `[SerializeField]` đang được serialize trên GameObject `View` trong `LobbyScene.unity`.
+/// </para>
 /// </summary>
 public class LobbySceneUI : MonoBehaviour
 {
@@ -27,78 +33,109 @@ public class LobbySceneUI : MonoBehaviour
     [SerializeField] private GameObject panelInventory;
 
     [Tooltip("Nút Túi Đồ ở thanh điều hướng dưới để mở Panel Túi Đồ")]
-    [SerializeField] private UnityEngine.UI.Button inventoryButton;
+    [SerializeField] private Button inventoryButton;
+
+    [Header("── Panel Trang Bị (PanelEquipment) ──────────")]
+    [Tooltip("Bảng quản lý Trang bị Tướng (PanelEquipment)")]
+    [SerializeField] private GameObject panelEquipment;
+
+    [Tooltip("Nút Trang Bị ở thanh điều hướng dưới để mở Panel Trang Bị")]
+    [SerializeField] private Button equipmentButton;
+
+    [Header("── Panel Hộp Thư (PanelLetter) ──────────────")]
+    [Tooltip("Bảng Hộp thư người chơi (PanelLetter)")]
+    [SerializeField] private GameObject panelLetter;
+
+    [Tooltip("Nút Hộp thư (Letter) ở sảnh chính để mở PanelLetter")]
+    [SerializeField] private Button letterButton;
+
+    [Tooltip("Chấm đỏ thông báo trên nút Letter (con 'State' của Letter) khi có thư chưa đọc hoặc quà chưa nhận")]
+    [SerializeField] private GameObject letterUnreadIndicator;
+
+    [Header("── Panel Nhập Giftcode (PanelGiftcode) ──────")]
+    [Tooltip("Bảng nhập mã quà tặng (PanelGiftcode)")]
+    [SerializeField] private GameObject panelGiftcode;
+
+    [Tooltip("Nút Quà tặng (Gift) ở sảnh chính để mở PanelGiftcode")]
+    [SerializeField] private Button giftcodeButton;
+
+    [Header("── Panel Chiến Dịch / Cốt Truyện (PanelSelectBattle) ──")]
+    [Tooltip("Bảng chọn Chương và Ải Chiến dịch / Cốt truyện (PanelSelectBattle)")]
+    [SerializeField] private GameObject panelSelectBattle;
 
     [Header("── Các Nút Điều Hướng Khác ──────────────────")]
     [Tooltip("Nút Valkyria ở thanh điều hướng dưới để mở Panel Tướng")]
-    [SerializeField] private UnityEngine.UI.Button valkyriaButton;
+    [SerializeField] private Button valkyriaButton;
 
     [Tooltip("Nút Summon (Gacha) ở sảnh chính để mở GachaScene bằng Additive")]
-    [SerializeField] private UnityEngine.UI.Button summonButton;
+    [SerializeField] private Button summonButton;
 
     [Tooltip("Nút Đội hình (SetupGrid) ở thanh điều hướng dưới để mở SetupGrid bằng Additive")]
-    [SerializeField] private UnityEngine.UI.Button setupGridButton;
+    [SerializeField] private Button setupGridButton;
+
+    public GameObject PanelHero => panelHero;
+    public GameObject PanelInventory => panelInventory;
+    public GameObject PanelEquipment => panelEquipment;
+    public GameObject PanelLetter => panelLetter;
+    public GameObject PanelGiftcode => panelGiftcode;
+    public GameObject PanelSelectBattle => panelSelectBattle;
+
+    // ── Events phát lên LobbySceneController ─────────────────────────────────
+    public event Action OnOpenHeroRequested;
+    public event Action OnCloseHeroRequested;
+    public event Action OnOpenInventoryRequested;
+    public event Action OnCloseInventoryRequested;
+    public event Action OnOpenEquipmentRequested;
+    public event Action OnCloseEquipmentRequested;
+    public event Action OnOpenLetterRequested;
+    public event Action OnCloseLetterRequested;
+    public event Action OnOpenGiftcodeRequested;
+    public event Action OnCloseGiftcodeRequested;
+    public event Action OnGoToGachaRequested;
+    public event Action OnGoToSetupGridRequested;
+    public event Action OnGoToBattleRequested;
+
+    private void Awake()
+    {
+        AutoFindReferences();
+        EnsureControllerAttached();
+    }
 
     private void Start()
     {
-        string serverId = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerId : "server-1";
-        string serverName = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerName : "Server 01";
-        Debug.Log($"[LobbySceneUI] Chào mừng vào Lobby! Server hiện tại: {serverId} ({serverName})");
+        AutoFindReferences();
+        BindNavigationButtons();
+        EnsureControllerAttached();
+    }
 
-        // 1. Tự động liên kết các thành phần UI hồ sơ, PanelHero và PanelInventory nếu chưa kéo trong Inspector
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
         AutoSetupProfileTexts();
-        AutoSetupHeroPanel();
-        AutoSetupInventoryPanel();
+    }
+#endif
 
-        // 2. Kiểm tra xem dữ liệu người chơi đã được nạp qua luồng LoadingScene chưa
-        if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
+    private void EnsureControllerAttached()
+    {
+        if (!Application.isPlaying) return;
+        if (GetComponent<LobbySceneController>() == null)
         {
-            UpdateUI();
-            // Đảm bảo các Scene phụ (SetupGrid, GachaScene) luôn được nạp sẵn và ẩn trong RAM
-            AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(gameObject.scene.name);
-        }
-        else
-        {
-            // Failsafe: Nếu mở trực tiếp LobbyScene từ Unity Editor mà chưa qua LoadingScene
-            Debug.Log("[LobbySceneUI] Dữ liệu chưa nạp sẵn. Đang khởi chạy luồng tải tự động...");
-            PlayerLoadingFlowService.Instance.StartLoadingFlow(
-                onProgress: (p, msg) => { },
-                onSuccess: () =>
-                {
-                    Debug.Log("[LobbySceneUI] Tải dữ liệu bổ sung thành công.");
-                    UpdateUI();
-                    AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(gameObject.scene.name);
-                },
-                onFailure: err =>
-                {
-                    Debug.LogWarning($"[LobbySceneUI] Không thể nạp dữ liệu: {err}");
-                    UpdateUI();
-                    AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(gameObject.scene.name);
-                }
-            );
-        }
-
-        // Lắng nghe biến động dữ liệu thời gian thực
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnWalletUpdated += HandleWalletUpdated;
-            PlayerDataManager.Instance.OnProfileUpdated += HandleProfileUpdated;
-            PlayerDataManager.Instance.OnFormationUpdated += HandleFormationUpdated;
-            PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
+            gameObject.AddComponent<LobbySceneController>();
         }
     }
 
-    private void OnEnable()
+    /// <summary>
+    /// Tự động dò tìm toàn bộ các Text, Button và Panel trong LobbyScene nếu chưa được kéo trong Inspector.
+    /// </summary>
+    public void AutoFindReferences()
     {
-        if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
-        {
-            UpdateUI();
-        }
+        AutoSetupProfileTexts();
+        AutoFindPanels();
+        AutoFindNavigationButtons();
     }
 
     private void AutoSetupProfileTexts()
     {
-        // Tự động tìm combatPowerText nếu chưa được gán Inspector (nằm trong panel Profile top-left)
         if (combatPowerText == null && playerNameText != null && playerNameText.transform.parent != null)
         {
             var tmps = playerNameText.transform.parent.GetComponentsInChildren<TextMeshProUGUI>(true);
@@ -113,66 +150,149 @@ public class LobbySceneUI : MonoBehaviour
         }
     }
 
-    private void AutoSetupHeroPanel()
+    private void AutoFindPanels()
     {
-        // Tìm PanelHero trong cùng Scene LobbyScene
-        if (panelHero == null)
+        if (panelHero != null &&
+            panelInventory != null &&
+            panelEquipment != null &&
+            panelLetter != null &&
+            panelGiftcode != null &&
+            panelSelectBattle != null)
         {
-            var roots = gameObject.scene.GetRootGameObjects();
-            for (int i = 0; i < roots.Length; i++)
+            return;
+        }
+
+        var roots = gameObject.scene.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++)
+        {
+            var allTransforms = roots[i].GetComponentsInChildren<Transform>(true);
+            foreach (var t in allTransforms)
             {
-                var allTransforms = roots[i].GetComponentsInChildren<Transform>(true);
-                foreach (var t in allTransforms)
+                if (t == null) continue;
+                string goName = t.gameObject.name;
+
+                if (panelHero == null && goName.Equals("PanelHero", StringComparison.OrdinalIgnoreCase))
                 {
-                    if (t != null && t.gameObject.name.Equals("PanelHero", StringComparison.OrdinalIgnoreCase))
+                    panelHero = t.gameObject;
+                }
+                else if (panelInventory == null && goName.Equals("PanelInventory", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelInventory = t.gameObject;
+                }
+                else if (panelEquipment == null && goName.Equals("PanelEquipment", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelEquipment = t.gameObject;
+                }
+                else if (panelLetter == null && goName.Equals("PanelLetter", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelLetter = t.gameObject;
+                }
+                else if (panelGiftcode == null && goName.Equals("PanelGiftcode", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelGiftcode = t.gameObject;
+                }
+                else if (panelSelectBattle == null && goName.Equals("PanelSelectBattle", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelSelectBattle = t.gameObject;
+                }
+            }
+        }
+    }
+
+    private void AutoFindNavigationButtons()
+    {
+        var buttons = GetComponentsInChildren<Button>(true);
+        foreach (var btn in buttons)
+        {
+            if (btn == null) continue;
+            string btnName = btn.gameObject.name;
+
+            if (valkyriaButton == null && btnName.Equals("Valkyria", StringComparison.OrdinalIgnoreCase))
+            {
+                valkyriaButton = btn;
+            }
+            else if (summonButton == null && btnName.Equals("SummonButton", StringComparison.OrdinalIgnoreCase))
+            {
+                summonButton = btn;
+            }
+            else if (setupGridButton == null && btnName.Equals("Valkyria (3)", StringComparison.OrdinalIgnoreCase))
+            {
+                setupGridButton = btn;
+            }
+            else if (letterButton == null && btnName.Equals("Letter", StringComparison.OrdinalIgnoreCase))
+            {
+                letterButton = btn;
+            }
+            else if (giftcodeButton == null && btnName.Equals("Gift", StringComparison.OrdinalIgnoreCase))
+            {
+                giftcodeButton = btn;
+            }
+            else if (inventoryButton == null)
+            {
+                if (btnName.Equals("Valkyria (2)", StringComparison.OrdinalIgnoreCase))
+                {
+                    inventoryButton = btn;
+                }
+                else
+                {
+                    var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+                    if (tmp != null && tmp.text.IndexOf("Túi", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
-                        panelHero = t.gameObject;
-                        break;
+                        inventoryButton = btn;
                     }
                 }
-                if (panelHero != null) break;
             }
-        }
-
-        // Đảm bảo PanelHero có controller điều phối
-        if (panelHero != null)
-        {
-            var controller = panelHero.GetComponent<HeroRosterController>() 
-                          ?? panelHero.GetComponentInChildren<HeroRosterController>(true);
-            if (controller == null)
+            else if (equipmentButton == null)
             {
-                panelHero.AddComponent<HeroRosterController>();
+                var tmp = btn.GetComponentInChildren<TextMeshProUGUI>(true);
+                if ((tmp != null && tmp.text.IndexOf("Trang bị", StringComparison.OrdinalIgnoreCase) >= 0) ||
+                    btnName.Equals("Valkyria (1)", StringComparison.OrdinalIgnoreCase))
+                {
+                    equipmentButton = btn;
+                }
             }
         }
 
-        // Tìm các nút điều hướng (Valkyria, SummonButton, Valkyria (3)) nếu chưa kéo trong Inspector
-        if (valkyriaButton == null || summonButton == null || setupGridButton == null)
+        if (letterButton != null && letterUnreadIndicator == null)
         {
-            var buttons = GetComponentsInChildren<UnityEngine.UI.Button>(true);
-            foreach (var btn in buttons)
+            Transform stateTrans = letterButton.transform.Find("State");
+            if (stateTrans != null)
             {
-                if (btn == null) continue;
-                string btnName = btn.gameObject.name;
-
-                if (valkyriaButton == null && btnName.Equals("Valkyria", StringComparison.OrdinalIgnoreCase))
-                {
-                    valkyriaButton = btn;
-                }
-                else if (summonButton == null && btnName.Equals("SummonButton", StringComparison.OrdinalIgnoreCase))
-                {
-                    summonButton = btn;
-                }
-                else if (setupGridButton == null && btnName.Equals("Valkyria (3)", StringComparison.OrdinalIgnoreCase))
-                {
-                    setupGridButton = btn;
-                }
+                letterUnreadIndicator = stateTrans.gameObject;
             }
         }
+    }
 
+    public void BindNavigationButtons()
+    {
         if (valkyriaButton != null)
         {
             valkyriaButton.onClick.RemoveListener(OpenHeroPanel);
             valkyriaButton.onClick.AddListener(OpenHeroPanel);
+        }
+
+        if (inventoryButton != null)
+        {
+            inventoryButton.onClick.RemoveListener(OpenInventoryPanel);
+            inventoryButton.onClick.AddListener(OpenInventoryPanel);
+        }
+
+        if (equipmentButton != null)
+        {
+            equipmentButton.onClick.RemoveListener(OpenEquipmentPanel);
+            equipmentButton.onClick.AddListener(OpenEquipmentPanel);
+        }
+
+        if (letterButton != null)
+        {
+            letterButton.onClick.RemoveListener(OpenLetterPanel);
+            letterButton.onClick.AddListener(OpenLetterPanel);
+        }
+
+        if (giftcodeButton != null)
+        {
+            giftcodeButton.onClick.RemoveListener(OpenGiftcodePanel);
+            giftcodeButton.onClick.AddListener(OpenGiftcodePanel);
         }
 
         if (summonButton != null)
@@ -194,68 +314,7 @@ public class LobbySceneUI : MonoBehaviour
         }
     }
 
-    private void AutoSetupInventoryPanel()
-    {
-        // 1. Tự động tìm PanelInventory trong cùng Scene nếu chưa gán
-        if (panelInventory == null)
-        {
-            var roots = gameObject.scene.GetRootGameObjects();
-            for (int i = 0; i < roots.Length; i++)
-            {
-                var allTransforms = roots[i].GetComponentsInChildren<Transform>(true);
-                foreach (var t in allTransforms)
-                {
-                    if (t != null && t.gameObject.name.Equals("PanelInventory", StringComparison.OrdinalIgnoreCase))
-                    {
-                        panelInventory = t.gameObject;
-                        break;
-                    }
-                }
-                if (panelInventory != null) break;
-            }
-        }
-
-        // 2. Đảm bảo PanelInventory có component InventoryView
-        if (panelInventory != null)
-        {
-            var invView = panelInventory.GetComponent<InventoryView>() 
-                       ?? panelInventory.GetComponentInChildren<InventoryView>(true);
-            if (invView == null)
-            {
-                panelInventory.AddComponent<InventoryView>();
-            }
-        }
-
-        // 3. Tự động tìm nút mở Túi Đồ (Valkyria (2) hoặc nút có chữ Túi đồ)
-        if (inventoryButton == null)
-        {
-            var buttons = GetComponentsInChildren<UnityEngine.UI.Button>(true);
-            foreach (var btn in buttons)
-            {
-                if (btn == null) continue;
-                string btnName = btn.gameObject.name;
-                if (btnName.Equals("Valkyria (2)", StringComparison.OrdinalIgnoreCase))
-                {
-                    inventoryButton = btn;
-                    break;
-                }
-                var tmp = btn.GetComponentInChildren<TMPro.TextMeshProUGUI>(true);
-                if (tmp != null && tmp.text.IndexOf("Túi", StringComparison.OrdinalIgnoreCase) >= 0)
-                {
-                    inventoryButton = btn;
-                    break;
-                }
-            }
-        }
-
-        if (inventoryButton != null)
-        {
-            inventoryButton.onClick.RemoveListener(OpenInventoryPanel);
-            inventoryButton.onClick.AddListener(OpenInventoryPanel);
-        }
-    }
-
-    private bool HasPersistentListener(UnityEngine.UI.Button button, string methodName)
+    private static bool HasPersistentListener(Button button, string methodName)
     {
         if (button == null) return false;
         int count = button.onClick.GetPersistentEventCount();
@@ -269,153 +328,72 @@ public class LobbySceneUI : MonoBehaviour
         return false;
     }
 
-    private void OnDestroy()
-    {
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnWalletUpdated -= HandleWalletUpdated;
-            PlayerDataManager.Instance.OnProfileUpdated -= HandleProfileUpdated;
-            PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
-            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
-        }
-    }
+    // ── Pure View Render Methods (Được gọi từ LobbySceneController) ──────────
 
-    private void UpdateUI()
+    public void RenderProfile(string inGameName, int level, string formattedCombatPower)
     {
         AutoSetupProfileTexts();
-
-        var mgr = PlayerDataManager.Instance;
-        if (mgr == null) return;
-
-        var profile = mgr.Profile;
-        var wallet = mgr.Wallet;
-
-        // Tính toán lực chiến tổng theo Cách 1: Đội hình ra trận (Active Team)
-        long teamCp = mgr.CalculateActiveTeamCombatPower();
-
-        if (playerNameText != null) playerNameText.text = profile.InGameName;
-        if (playerLevelText != null) playerLevelText.text = $"Lv.{profile.Level}";
-        if (combatPowerText != null) combatPowerText.text = PlayerWalletDocument.FormatCurrency(teamCp);
-        if (goldText != null) goldText.text = wallet.FormattedGold;
-        if (gemsText != null) gemsText.text = wallet.FormattedGems;
-        if (energyText != null) energyText.text = $"{wallet.Energy}/{wallet.MaxEnergy}";
-
-        Debug.Log($"[LobbySceneUI] Người chơi: {profile.InGameName} (Lv.{profile.Level}) | Lực chiến đội hình: {PlayerWalletDocument.FormatCurrency(teamCp)} | Vàng: {wallet.FormattedGold} | Gems: {wallet.FormattedGems} | Thể lực: {wallet.Energy}/{wallet.MaxEnergy}");
+        if (playerNameText != null) playerNameText.text = inGameName ?? "";
+        if (playerLevelText != null) playerLevelText.text = $"Lv.{level}";
+        if (combatPowerText != null) combatPowerText.text = formattedCombatPower ?? "0";
     }
 
-    private void HandleWalletUpdated(PlayerWalletDocument wallet)
+    public void RenderWallet(string formattedGold, string formattedGems, int energy, int maxEnergy)
     {
-        if (wallet == null) return;
-        if (goldText != null) goldText.text = wallet.FormattedGold;
-        if (gemsText != null) gemsText.text = wallet.FormattedGems;
-        if (energyText != null) energyText.text = $"{wallet.Energy}/{wallet.MaxEnergy}";
+        if (goldText != null) goldText.text = formattedGold ?? "0";
+        if (gemsText != null) gemsText.text = formattedGems ?? "0";
+        if (energyText != null) energyText.text = $"{energy}/{maxEnergy}";
     }
 
-    private void HandleProfileUpdated(PlayerProfileDocument profile)
+    public void SetLetterNotificationVisible(bool visible)
     {
-        if (profile == null) return;
-        if (playerNameText != null) playerNameText.text = profile.InGameName;
-        if (playerLevelText != null) playerLevelText.text = $"Lv.{profile.Level}";
-        if (combatPowerText != null) combatPowerText.text = profile.FormattedCombatPower;
-    }
-
-    private void HandleFormationUpdated(PlayerFormationDocument formation)
-    {
-        UpdateUI();
-    }
-
-    private void HandleHeroesUpdated(PlayerHeroesDocument heroes)
-    {
-        UpdateUI();
-    }
-
-    // ── Navigation Buttons ───────────────────────────────────────────────────
-
-    public void GoToBattleScene()
-    {
-        SceneManager.LoadScene("BattleScene");
-    }
-
-    /// <summary>
-    /// Mở màn hình Xếp Đội Hình (SetupGrid) theo chế độ Additive trên nền LobbyScene.
-    /// </summary>
-    public void GoToSetupGrid()
-    {
-        AdditiveSceneNavigator.Instance.OpenSubScene("SetupGrid", gameObject.scene.name);
-    }
-
-    /// <summary>
-    /// Mở màn hình Triệu Hồi (GachaScene) theo chế độ Additive trên nền LobbyScene.
-    /// </summary>
-    public void GoToGachaScene()
-    {
-        AdditiveSceneNavigator.Instance.OpenSubScene("GachaScene", gameObject.scene.name);
-    }
-
-    public void OpenHeroPanel()
-    {
-        if (panelInventory != null && panelInventory.activeSelf)
+        if (letterUnreadIndicator != null)
         {
-            panelInventory.SetActive(false);
-        }
-
-        if (panelHero != null)
-        {
-            bool wasActive = panelHero.activeSelf;
-            panelHero.SetActive(true);
-
-            // Nếu panel vừa được bật thì OnEnable của controller đã tự RefreshRoster, tránh gọi lặp
-            if (wasActive)
-            {
-                var controller = panelHero.GetComponent<HeroRosterController>() 
-                              ?? panelHero.GetComponentInChildren<HeroRosterController>(true);
-                if (controller != null)
-                {
-                    controller.RefreshRoster();
-                }
-            }
+            letterUnreadIndicator.SetActive(visible);
         }
     }
 
-    public void CloseHeroPanel()
+    public void HideOtherSubPanels(GameObject activePanel)
     {
-        if (panelHero != null)
-        {
-            panelHero.SetActive(false);
-            UpdateUI();
-        }
-    }
-
-    public void OpenInventoryPanel()
-    {
-        if (panelHero != null && panelHero.activeSelf)
+        if (panelHero != null && panelHero != activePanel && panelHero.activeSelf)
         {
             panelHero.SetActive(false);
         }
-
-        if (panelInventory != null)
-        {
-            bool wasActive = panelInventory.activeSelf;
-            panelInventory.SetActive(true);
-
-            if (wasActive)
-            {
-                var invView = panelInventory.GetComponent<InventoryView>() 
-                           ?? panelInventory.GetComponentInChildren<InventoryView>(true);
-                if (invView != null)
-                {
-                    invView.RefreshInventory();
-                }
-            }
-        }
-    }
-
-    public void CloseInventoryPanel()
-    {
-        if (panelInventory != null)
+        if (panelInventory != null && panelInventory != activePanel && panelInventory.activeSelf)
         {
             panelInventory.SetActive(false);
-            UpdateUI();
+        }
+        if (panelEquipment != null && panelEquipment != activePanel && panelEquipment.activeSelf)
+        {
+            panelEquipment.SetActive(false);
+        }
+        if (panelLetter != null && panelLetter != activePanel && panelLetter.activeSelf)
+        {
+            panelLetter.SetActive(false);
+        }
+        if (panelGiftcode != null && panelGiftcode != activePanel && panelGiftcode.activeSelf)
+        {
+            panelGiftcode.SetActive(false);
+        }
+        if (panelSelectBattle != null && panelSelectBattle != activePanel && panelSelectBattle.activeSelf)
+        {
+            panelSelectBattle.SetActive(false);
         }
     }
+
+    // ── UI Button Relay Callbacks (Bảo toàn Persistent OnClick trong Scene) ──
+
+    public void GoToBattleScene() => OnGoToBattleRequested?.Invoke();
+    public void GoToSetupGrid() => OnGoToSetupGridRequested?.Invoke();
+    public void GoToGachaScene() => OnGoToGachaRequested?.Invoke();
+    public void OpenHeroPanel() => OnOpenHeroRequested?.Invoke();
+    public void CloseHeroPanel() => OnCloseHeroRequested?.Invoke();
+    public void OpenInventoryPanel() => OnOpenInventoryRequested?.Invoke();
+    public void CloseInventoryPanel() => OnCloseInventoryRequested?.Invoke();
+    public void OpenEquipmentPanel() => OnOpenEquipmentRequested?.Invoke();
+    public void CloseEquipmentPanel() => OnCloseEquipmentRequested?.Invoke();
+    public void OpenLetterPanel() => OnOpenLetterRequested?.Invoke();
+    public void CloseLetterPanel() => OnCloseLetterRequested?.Invoke();
+    public void OpenGiftcodePanel() => OnOpenGiftcodeRequested?.Invoke();
+    public void CloseGiftcodePanel() => OnCloseGiftcodeRequested?.Invoke();
 }

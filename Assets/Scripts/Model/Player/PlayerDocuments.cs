@@ -410,7 +410,7 @@ public class PlayerFormationDocument
 
 #region 5. DOCUMENT: UserData/Inventory
 /// <summary>
-/// [Model / Document] Túi đồ chứa các vật phẩm xếp chồng (sách exp, vé gacha, mảnh trang bị...).
+/// [Model / Document] Túi đồ chứa các vật phẩm xếp chồng (sách exp, vé gacha, đá cường hóa...).
 /// Path Firestore: Users/{userId}/UserData/Inventory
 /// Mỗi trường (key) là mã ItemId, giá trị là số lượng sở hữu (int).
 /// </summary>
@@ -455,7 +455,7 @@ public class PlayerInventoryDocument
 
 #region 6. DOCUMENT: UserData/Progress
 /// <summary>
-/// [Model / Document] Tiến trình vượt ải phụ bản PVE và số sao đã tích lũy.
+/// [Model / Document] Tiến trình vượt ải phụ bản PVE, số sao đã tích lũy và danh sách rương mốc sao đã nhận.
 /// Path Firestore: Users/{userId}/UserData/Progress
 /// </summary>
 [Serializable]
@@ -463,14 +463,24 @@ public class PlayerInventoryDocument
 public class PlayerProgressDocument
 {
     [FirestoreProperty] public string MaxStage { get; set; } = "1-1";
-    public Dictionary<string, int> StarsWon { get; set; } = new Dictionary<string, int>();
+    public Dictionary<string, int> StarsWon { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> ClaimedChests { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     public PlayerProgressDocument() { }
 
     public int GetStarsForStage(string stageId)
     {
-        if (string.IsNullOrEmpty(stageId)) return 0;
-        return StarsWon.TryGetValue(stageId, out int stars) ? stars : 0;
+        if (string.IsNullOrWhiteSpace(stageId) || StarsWon == null) return 0;
+        string normalized = CampaignDatabaseSO.NormalizeStageId(stageId);
+        if (StarsWon.TryGetValue(normalized, out int stars)) return Mathf.Clamp(stars, 0, 3);
+        if (StarsWon.TryGetValue(stageId.Trim(), out int rawStars)) return Mathf.Clamp(rawStars, 0, 3);
+        return 0;
+    }
+
+    public bool IsChestClaimed(string chestId)
+    {
+        if (string.IsNullOrWhiteSpace(chestId) || ClaimedChests == null) return false;
+        return ClaimedChests.Contains(chestId.Trim());
     }
 
     public static PlayerProgressDocument FromDictionary(IDictionary<string, object> dict)
@@ -478,20 +488,58 @@ public class PlayerProgressDocument
         if (dict == null) return new PlayerProgressDocument();
 
         var doc = new PlayerProgressDocument();
-        if (dict.TryGetValue("MaxStage", out var ms) && ms != null)
+        if (dict.TryGetValue("MaxStage", out var ms) && ms != null && !string.IsNullOrWhiteSpace(ms.ToString()))
         {
-            doc.MaxStage = ms.ToString();
+            doc.MaxStage = CampaignDatabaseSO.NormalizeStageId(ms.ToString());
+        }
+        else if (dict.TryGetValue("maxStage", out var msLower) && msLower != null && !string.IsNullOrWhiteSpace(msLower.ToString()))
+        {
+            doc.MaxStage = CampaignDatabaseSO.NormalizeStageId(msLower.ToString());
         }
 
-        if (dict.TryGetValue("StarsWon", out var swObj) && swObj is IDictionary<string, object> swDict)
+        object swObj = null;
+        if (!dict.TryGetValue("StarsWon", out swObj))
+        {
+            dict.TryGetValue("starsWon", out swObj);
+        }
+
+        if (swObj is IDictionary<string, object> swDict)
         {
             foreach (var kvp in swDict)
             {
                 try
                 {
-                    doc.StarsWon[kvp.Key] = Convert.ToInt32(kvp.Value);
+                    string key = CampaignDatabaseSO.NormalizeStageId(kvp.Key);
+                    doc.StarsWon[key] = Mathf.Clamp(Convert.ToInt32(kvp.Value), 0, 3);
                 }
                 catch { }
+            }
+        }
+
+        object chestsObj = null;
+        if (!dict.TryGetValue("ClaimedChests", out chestsObj))
+        {
+            dict.TryGetValue("claimedChests", out chestsObj);
+        }
+
+        if (chestsObj is IEnumerable<object> chestList)
+        {
+            foreach (var item in chestList)
+            {
+                if (item != null && !string.IsNullOrWhiteSpace(item.ToString()))
+                {
+                    doc.ClaimedChests.Add(item.ToString().Trim());
+                }
+            }
+        }
+        else if (chestsObj is IDictionary<string, object> chestMap)
+        {
+            foreach (var kvp in chestMap)
+            {
+                if (kvp.Value is bool b && b && !string.IsNullOrWhiteSpace(kvp.Key))
+                {
+                    doc.ClaimedChests.Add(kvp.Key.Trim());
+                }
             }
         }
 
@@ -500,3 +548,53 @@ public class PlayerProgressDocument
 }
 #endregion
 
+#region 7. DOCUMENT: UserData/Equipments
+/// <summary>
+/// [Model / Document] Kho trang bị thực thể riêng của người chơi (gom vào 1 Document để chỉ tốn 1 lượt Read).
+/// Path Firestore: Users/{userId}/UserData/Equipments
+/// Mỗi trường (key) là EquipUid, giá trị là <see cref="UserEquipmentData"/>.
+/// </summary>
+[Serializable]
+public class PlayerEquipmentsDocument
+{
+    public Dictionary<string, UserEquipmentData> Items { get; set; } = new Dictionary<string, UserEquipmentData>();
+
+    public PlayerEquipmentsDocument() { }
+
+    public int Count => Items != null ? Items.Count : 0;
+
+    public UserEquipmentData GetByUid(string equipUid)
+    {
+        if (string.IsNullOrEmpty(equipUid) || Items == null) return null;
+        Items.TryGetValue(equipUid, out var e);
+        return e;
+    }
+
+    public void Upsert(UserEquipmentData equipment)
+    {
+        if (equipment == null || string.IsNullOrEmpty(equipment.EquipUid)) return;
+        if (Items == null) Items = new Dictionary<string, UserEquipmentData>();
+        Items[equipment.EquipUid] = equipment;
+    }
+
+    public bool Remove(string equipUid)
+    {
+        return !string.IsNullOrEmpty(equipUid) && Items != null && Items.Remove(equipUid);
+    }
+
+    public static PlayerEquipmentsDocument FromDictionary(IDictionary<string, object> dict)
+    {
+        var doc = new PlayerEquipmentsDocument();
+        if (dict == null) return doc;
+
+        foreach (var kvp in dict)
+        {
+            if (kvp.Value is IDictionary<string, object> sub)
+            {
+                doc.Items[kvp.Key] = UserEquipmentData.FromDictionary(kvp.Key, sub);
+            }
+        }
+        return doc;
+    }
+}
+#endregion

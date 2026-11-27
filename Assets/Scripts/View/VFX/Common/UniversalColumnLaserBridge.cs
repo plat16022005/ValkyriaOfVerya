@@ -605,7 +605,7 @@ public class UniversalColumnLaserBridge : MonoBehaviour
         HeroColumnLaserBeam prefab = settings.laserBeamPrefab;
         if (prefab == null)
         {
-            prefab = Resources.Load<HeroColumnLaserBeam>("VFX/PF_ColumnLaserBeam");
+            prefab = CombatResourceCache.GetVfxComponent<HeroColumnLaserBeam>("VFX/PF_ColumnLaserBeam");
         }
         if (prefab == null)
         {

@@ -33,6 +33,14 @@ public class LoadingSceneController : MonoBehaviour
 
     private void Start()
     {
+        // ── CHẾ ĐỘ 1: NẠP TRẬN ĐẤU (VFX, HERO, ANIMATION, RESOURCES VÀO RAM TRƯỚC KHI VÀO BATTLE SCENE) ──
+        if (BattleLoadingPreloadService.Instance.IsPendingBattleLoad)
+        {
+            StartCoroutine(ExecuteBattleLoadingFlowCoroutine());
+            return;
+        }
+
+        // ── CHẾ ĐỘ 2: ĐĂNG NHẬP VÀO SẢNH CHÍNH (LOGIN -> LOBBY SCENE) ──
         // 1. Controller gọi View đưa thông báo khởi đầu ra màn hình
         view.UpdateProgress(0.05f, "Đang tải...");
 
@@ -53,6 +61,32 @@ public class LoadingSceneController : MonoBehaviour
                 Debug.LogError($"[LoadingSceneController] {errorMsg}");
             }
         );
+    }
+
+    private IEnumerator ExecuteBattleLoadingFlowCoroutine()
+    {
+        view.UpdateProgress(0.05f, "Đang tải...");
+
+        yield return BattleLoadingPreloadService.Instance.ExecuteBattlePreloadRoutine(
+            loadingScene: gameObject.scene,
+            onProgress: (prog, msg) =>
+            {
+                view.UpdateProgress(prog, msg);
+            },
+            onComplete: () =>
+            {
+                view.ShowComplete("Hoàn tất! (100%)");
+            }
+        );
+
+        while (!view.IsAnimationComplete)
+        {
+            yield return null;
+        }
+
+        yield return new WaitForSeconds(0.25f);
+
+        yield return BattleLoadingPreloadService.Instance.FinalizeLoadingAndStartBattleRoutine(gameObject.scene);
     }
 
     private IEnumerator CompleteAndTransitionCoroutine()

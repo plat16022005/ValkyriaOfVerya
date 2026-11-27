@@ -194,6 +194,7 @@ public class CombatBattleController : MonoBehaviour
     private bool hasReceivedPlayerInput;
     private BattleSkillType selectedPlayerSkillType;
     private HeroCombatController selectedPlayerTarget;
+    private bool hasProcessedCampaignCompletion;
 
     private Coroutine autoBattleCoroutine;
 
@@ -241,7 +242,24 @@ public class CombatBattleController : MonoBehaviour
             dameDetailPanelUI = FindFirstObjectByType<PanelDameDetailUI>(FindObjectsInactive.Include);
         }
 
-        if (autoStartOnPlay)
+        OnBattleEnded -= HandleBattleEndedForCampaign;
+        OnBattleEnded += HandleBattleEndedForCampaign;
+
+        // Đảm bảo bộ nhớ đệm RAM luôn sẵn sàng (kể cả khi chạy trực tiếp BattleScene trong Editor)
+        CombatResourceCache.EnsurePreloadedImmediate();
+
+        // Nếu BattleScene đang được nạp bởi LoadingScene (và LoadingScene đang hiện diện trên màn hình),
+        // LoadingScene sẽ chủ động gọi SetupBattlefieldFromSavedFormation(), làm nóng toàn bộ VFX/Animation vào RAM,
+        // rồi mới gọi StartBattle() ngay trước khi gỡ màn hình Loading.
+        if (BattleLoadingPreloadService.Instance.IsBattlePreloadInProgress &&
+            UnityEngine.SceneManagement.SceneManager.GetSceneByName(BattleLoadingPreloadService.LOADING_SCENE_NAME).isLoaded)
+        {
+            return;
+        }
+
+        BattleLoadingPreloadService.Instance.ResetPreloadState();
+
+        if (autoStartOnPlay || CampaignBattleContext.HasActiveCampaignStage)
         {
             SetupBattlefieldFromSavedFormation();
             StartBattle();
@@ -958,8 +976,60 @@ public class CombatBattleController : MonoBehaviour
         BattleGrid = null;
         BattleManager = null;
         AllySkillPoints = null;
+        hasProcessedCampaignCompletion = false;
 
         Debug.Log("🧹 [CombatBattleController] Đã dọn dẹp toàn bộ chiến trường!");
+    }
+
+    private void HandleBattleEndedForCampaign(BattleState finalState)
+    {
+        if (hasProcessedCampaignCompletion) return;
+        if (finalState != BattleState.Victory && finalState != BattleState.Defeat) return;
+
+        hasProcessedCampaignCompletion = true;
+        StartCoroutine(CompleteCampaignAndReturnToLobbyRoutine(finalState));
+    }
+
+    private IEnumerator CompleteCampaignAndReturnToLobbyRoutine(BattleState finalState)
+    {
+        bool isVictory = (finalState == BattleState.Victory);
+        int totalRounds = BattleManager != null && BattleManager.TurnQueue != null
+            ? Mathf.Max(1, BattleManager.TurnQueue.CurrentRoundNumber)
+            : 1;
+
+        int fallenAllies = 0;
+        if (Allies != null)
+        {
+            for (int i = 0; i < Allies.Count; i++)
+            {
+                if (Allies[i] != null && Allies[i].IsDead)
+                {
+                    fallenAllies++;
+                }
+            }
+        }
+
+        bool serverCallbackDone = false;
+        CampaignService.Instance.HandleBattleCompleted(
+            isVictory,
+            totalRounds,
+            fallenAllies,
+            onCompleted: _ =>
+            {
+                serverCallbackDone = true;
+            });
+
+        // Chờ ngắn để người chơi nhìn rõ đòn kết liễu và đồng bộ kết quả với Server
+        yield return new WaitForSeconds(1.2f);
+
+        float timeout = 4.0f;
+        while (!serverCallbackDone && timeout > 0f)
+        {
+            timeout -= Time.deltaTime;
+            yield return null;
+        }
+
+        UnityEngine.SceneManagement.SceneManager.LoadScene("LobbyScene");
     }
 
     // ── BƯỚC 5b: NHẬN LỆNH KỸ NĂNG TỪ NGƯỜI CHƠI (PLAYER SKILL INPUT) ─────

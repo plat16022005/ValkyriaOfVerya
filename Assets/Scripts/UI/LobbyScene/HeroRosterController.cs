@@ -45,10 +45,13 @@ public class HeroRosterController : MonoBehaviour
         {
             PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
             PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnEquipmentsUpdated -= HandleEquipmentsUpdated;
+            PlayerDataManager.Instance.OnEquipmentsUpdated += HandleEquipmentsUpdated;
         }
 
-        // Khi bật PanelHero lên từ sảnh Lobby, mặc định hiển thị PaneHeroHUD và ẩn PanelLevelUpHero
+        // Khi bật PanelHero lên từ sảnh Lobby, mặc định hiển thị PaneHeroHUD và ẩn PanelLevelUpHero / StatsInfo
         CloseLevelUpHeroInternal(refreshRoster: true);
+        rosterView?.SetStatsInfoVisible(false);
         RefreshRoster();
     }
 
@@ -57,10 +60,18 @@ public class HeroRosterController : MonoBehaviour
         if (PlayerDataManager.Instance != null)
         {
             PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnEquipmentsUpdated -= HandleEquipmentsUpdated;
         }
+        rosterView?.SetStatsInfoVisible(false);
     }
 
     private void HandleHeroesUpdated(PlayerHeroesDocument _)
+    {
+        if (rosterView == null) return;
+        RefreshRosterPreservingSelection();
+    }
+
+    private void HandleEquipmentsUpdated(PlayerEquipmentsDocument _)
     {
         if (rosterView == null) return;
         RefreshRosterPreservingSelection();
@@ -114,6 +125,11 @@ public class HeroRosterController : MonoBehaviour
                 }
             }
         }
+
+        if (levelUpView != null && levelUpView.GetComponent<HeroLevelUpController>() == null)
+        {
+            levelUpView.gameObject.AddComponent<HeroLevelUpController>();
+        }
     }
 
     private void BindListeners()
@@ -129,6 +145,9 @@ public class HeroRosterController : MonoBehaviour
 
             rosterView.OnOpenLevelUpRequested -= OpenLevelUpHero;
             rosterView.OnOpenLevelUpRequested += OpenLevelUpHero;
+
+            rosterView.OnStatsInfoToggleRequested -= ToggleStatsInfo;
+            rosterView.OnStatsInfoToggleRequested += ToggleStatsInfo;
         }
 
         if (levelUpView != null)
@@ -193,6 +212,7 @@ public class HeroRosterController : MonoBehaviour
         if (rosterView != null)
         {
             rosterView.DisplayHeroDetail(hero);
+            rosterView.DisplayStatsInfoDetail(EquipmentUiHelper.BuildHeroPowerDetailText(hero, fontScale: 0.85f));
         }
 
         // Đánh dấu chọn trên các Card trong ScrollView của PaneHeroHUD
@@ -209,6 +229,17 @@ public class HeroRosterController : MonoBehaviour
         }
     }
 
+    private void ToggleStatsInfo()
+    {
+        if (rosterView == null) return;
+        bool nextVisible = !rosterView.IsStatsInfoVisible;
+        if (nextVisible && selectedHero != null)
+        {
+            rosterView.DisplayStatsInfoDetail(EquipmentUiHelper.BuildHeroPowerDetailText(selectedHero, fontScale: 0.85f));
+        }
+        rosterView.SetStatsInfoVisible(nextVisible);
+    }
+
     /// <summary>
     /// Mở PanelLevelUpHero, ẩn PaneHeroHUD, và nạp danh sách CharacterSelect.
     /// </summary>
@@ -223,6 +254,7 @@ public class HeroRosterController : MonoBehaviour
         // 1. Ẩn PaneHeroHUD
         if (rosterView != null)
         {
+            rosterView.SetStatsInfoVisible(false);
             rosterView.SetPaneHeroHudVisible(false);
             rosterView.UpdateImageHero(selectedHero);
         }

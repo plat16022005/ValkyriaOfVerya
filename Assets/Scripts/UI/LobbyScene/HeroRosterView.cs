@@ -36,11 +36,14 @@ public class HeroRosterView : MonoBehaviour
     [SerializeField] private Image heroDetailFrameImage;
 
     [Header("── Bảng Chỉ Số (StatsInfo) ─────────────────────")]
-    [SerializeField] private TextMeshProUGUI hpStatText;
-    [SerializeField] private TextMeshProUGUI defStatText;
-    [SerializeField] private TextMeshProUGUI atkStatText;
-    [SerializeField] private TextMeshProUGUI critRateStatText;
-    [SerializeField] private TextMeshProUGUI critDamageStatText;
+    [Tooltip("Nút bấm mở/đóng bảng chi tiết chỉ số (Detail trong PaneHeroHUD)")]
+    [SerializeField] private Button statsDetailToggleButton;
+    [Tooltip("Icon mũi tên trên nút Detail (Detail/Image) để xoay 180 độ khi mở/đóng")]
+    [SerializeField] private RectTransform statsDetailArrowIcon;
+    [Tooltip("GameObject bảng StatsInfo (PaneHeroHUD/StatsInfo)")]
+    [SerializeField] private GameObject statsInfoPanelRoot;
+    [Tooltip("Text tổng hợp chi tiết sức mạnh bên trong StatsInfo (StatsInfo/Text (TMP))")]
+    [SerializeField] private TextMeshProUGUI statsInfoDetailText;
 
     [Header("── Ảnh Biểu Tượng Chức Nghiệp (Role / Class Sprites) ───")]
     [Tooltip("Icon Đấu Sĩ (Warrior - Song kiếm)")]
@@ -120,13 +123,18 @@ public class HeroRosterView : MonoBehaviour
     private readonly List<CardHeroView> spawnedCards = new List<CardHeroView>();
     private float detailFrameBaseAlpha = 1f;
     private bool hasCachedDetailFrameAlpha = false;
+    private Quaternion statsArrowClosedRotation = Quaternion.identity;
+    private bool hasCachedStatsArrowRotation = false;
+    private bool hasInitializedStatsInfoState = false;
 
     public Button OffPanelButton => offPanelButton;
     public GameObject PanelRoot => panelRoot != null ? panelRoot : gameObject;
     public HeroLevelUpView LevelUpView => levelUpView;
     public GameObject PaneHeroHudRoot => paneHeroHudRoot;
+    public bool IsStatsInfoVisible => statsInfoPanelRoot != null && statsInfoPanelRoot.activeSelf;
 
     public event Action OnOpenLevelUpRequested;
+    public event Action OnStatsInfoToggleRequested;
 
     private void Awake()
     {
@@ -212,6 +220,10 @@ public class HeroRosterView : MonoBehaviour
             if (roleIconImage != null && !roleIconImage.transform.IsChildOf(hudScope)) roleIconImage = null;
             if (qualityImage != null && !qualityImage.transform.IsChildOf(hudScope)) qualityImage = null;
             if (heroDetailFrameImage != null && !heroDetailFrameImage.transform.IsChildOf(hudScope)) heroDetailFrameImage = null;
+            if (statsDetailToggleButton != null && !statsDetailToggleButton.transform.IsChildOf(hudScope)) statsDetailToggleButton = null;
+            if (statsDetailArrowIcon != null && !statsDetailArrowIcon.transform.IsChildOf(hudScope)) statsDetailArrowIcon = null;
+            if (statsInfoPanelRoot != null && !statsInfoPanelRoot.transform.IsChildOf(hudScope)) statsInfoPanelRoot = null;
+            if (statsInfoDetailText != null && !statsInfoDetailText.transform.IsChildOf(hudScope)) statsInfoDetailText = null;
         }
 
         // Tìm các Text hiển thị thông tin trong phạm vi PaneHeroHUD
@@ -220,15 +232,54 @@ public class HeroRosterView : MonoBehaviour
         FindTextComponent(ref combatStrengthText, "CombatStrength", hudScope);
         FindTextComponent(ref levelText, "Level", hudScope);
 
-        // Tìm bảng chỉ số StatsInfo (HP, DEF, ATK, CRR, CRD)
+        // Tìm nút Detail & bảng chỉ số StatsInfo
+        var detailToggleTrans = FindDeepChild(hudScope, "Detail");
+        if (detailToggleTrans != null)
+        {
+            if (statsDetailToggleButton == null)
+            {
+                statsDetailToggleButton = detailToggleTrans.GetComponent<Button>();
+            }
+            if (statsDetailArrowIcon == null)
+            {
+                var arrowTrans = detailToggleTrans.Find("Image");
+                if (arrowTrans != null)
+                {
+                    statsDetailArrowIcon = arrowTrans.GetComponent<RectTransform>();
+                }
+            }
+        }
+        if (statsDetailArrowIcon != null && !hasCachedStatsArrowRotation)
+        {
+            statsArrowClosedRotation = statsDetailArrowIcon.localRotation;
+            hasCachedStatsArrowRotation = true;
+        }
+
         var statsInfoTrans = FindDeepChild(hudScope, "StatsInfo");
         if (statsInfoTrans != null)
         {
-            FindTextComponent(ref hpStatText, "HP", statsInfoTrans);
-            FindTextComponent(ref defStatText, "DEF", statsInfoTrans);
-            FindTextComponent(ref atkStatText, "ATK", statsInfoTrans);
-            FindTextComponent(ref critRateStatText, "CRR", statsInfoTrans);
-            FindTextComponent(ref critDamageStatText, "CRD", statsInfoTrans);
+            if (statsInfoPanelRoot == null)
+            {
+                statsInfoPanelRoot = statsInfoTrans.gameObject;
+            }
+            if (statsInfoDetailText == null)
+            {
+                var txtTrans = statsInfoTrans.Find("Text (TMP)") ?? statsInfoTrans.Find("DetailText");
+                statsInfoDetailText = txtTrans != null
+                    ? txtTrans.GetComponent<TextMeshProUGUI>()
+                    : statsInfoTrans.GetComponentInChildren<TextMeshProUGUI>(true);
+            }
+            if (statsInfoDetailText != null)
+            {
+                statsInfoDetailText.richText = true;
+                statsInfoDetailText.raycastTarget = false;
+            }
+        }
+
+        if (!hasInitializedStatsInfoState && statsDetailToggleButton != null && statsInfoPanelRoot != null)
+        {
+            hasInitializedStatsInfoState = true;
+            ApplyStatsInfoPanelState(false);
         }
 
         // Tìm Icon của Role (Role/Image) trong phạm vi PaneHeroHUD
@@ -309,7 +360,8 @@ public class HeroRosterView : MonoBehaviour
             var buttons = searchScope.GetComponentsInChildren<Button>(true);
             foreach (var btn in buttons)
             {
-                if (btn != offPanelButton && (btn.transform.Find("HeroName") != null || btn.transform.Find("CombatStrength") != null))
+                if (btn != offPanelButton && btn != statsDetailToggleButton &&
+                    (btn.transform.Find("HeroName") != null || btn.transform.Find("CombatStrength") != null))
                 {
                     heroDetailButton = btn;
                     break;
@@ -347,6 +399,12 @@ public class HeroRosterView : MonoBehaviour
             heroDetailButton.onClick.RemoveListener(HandleOpenLevelUpClicked);
             heroDetailButton.onClick.AddListener(HandleOpenLevelUpClicked);
         }
+
+        if (statsDetailToggleButton != null)
+        {
+            statsDetailToggleButton.onClick.RemoveListener(HandleStatsInfoToggleClicked);
+            statsDetailToggleButton.onClick.AddListener(HandleStatsInfoToggleClicked);
+        }
     }
 
     private void HandleOpenLevelUpClicked()
@@ -354,9 +412,44 @@ public class HeroRosterView : MonoBehaviour
         OnOpenLevelUpRequested?.Invoke();
     }
 
+    private void HandleStatsInfoToggleClicked()
+    {
+        OnStatsInfoToggleRequested?.Invoke();
+    }
+
     public void TriggerOpenLevelUp()
     {
         OnOpenLevelUpRequested?.Invoke();
+    }
+
+    public void SetStatsInfoVisible(bool visible)
+    {
+        AutoFindReferences();
+        ApplyStatsInfoPanelState(visible);
+    }
+
+    public void DisplayStatsInfoDetail(string detailText)
+    {
+        AutoFindReferences();
+        if (statsInfoDetailText != null)
+        {
+            statsInfoDetailText.text = detailText ?? "";
+        }
+    }
+
+    private void ApplyStatsInfoPanelState(bool visible)
+    {
+        if (statsInfoPanelRoot != null)
+        {
+            statsInfoPanelRoot.SetActive(visible);
+        }
+        if (statsDetailArrowIcon != null)
+        {
+            Quaternion closedRot = hasCachedStatsArrowRotation ? statsArrowClosedRotation : Quaternion.identity;
+            statsDetailArrowIcon.localRotation = visible
+                ? closedRot * Quaternion.Euler(0f, 0f, 180f)
+                : closedRot;
+        }
     }
 
     /// <summary>
@@ -502,15 +595,12 @@ public class HeroRosterView : MonoBehaviour
 
     private void UpdateStatsInfoDisplay(HeroDisplayData data)
     {
-        if (data == null || data.ConfigStats == null) return;
-        var runtime = HeroStatService.CreateRuntimeStats(data.ConfigStats, data.PlayerEntry);
-        if (runtime == null) return;
+        if (data == null) return;
 
-        if (hpStatText != null) hpStatText.text = $"HP: {Mathf.RoundToInt(runtime.MaxHp):N0}";
-        if (defStatText != null) defStatText.text = $"DEF: {Mathf.RoundToInt(runtime.Def):N0}";
-        if (atkStatText != null) atkStatText.text = $"ATK: {Mathf.RoundToInt(runtime.Atk):N0}";
-        if (critRateStatText != null) critRateStatText.text = $"CRIT RATE: {runtime.CritRate:0.#}%";
-        if (critDamageStatText != null) critDamageStatText.text = $"CRIT DAME: {runtime.CritDamage:0.#}%";
+        if (statsInfoDetailText != null)
+        {
+            statsInfoDetailText.text = EquipmentUiHelper.BuildHeroPowerDetailText(data, fontScale: 0.85f);
+        }
     }
 
     /// <summary>

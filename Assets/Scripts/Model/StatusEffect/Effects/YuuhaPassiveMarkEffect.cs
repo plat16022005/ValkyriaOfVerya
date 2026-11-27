@@ -147,15 +147,7 @@ public class YuuhaPassiveMarkEffect : BaseStatusEffect
     {
         if (string.IsNullOrEmpty(_burstVfxPath)) return;
 
-        string path = _burstVfxPath.Replace("\\", "/");
-        int resIdx = path.IndexOf("Resources/", StringComparison.OrdinalIgnoreCase);
-        if (resIdx >= 0) path = path.Substring(resIdx + "Resources/".Length);
-        if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
-        {
-            path = path.Substring(0, path.Length - ".prefab".Length);
-        }
-
-        GameObject prefab = Resources.Load<GameObject>(path);
+        GameObject prefab = CombatResourceCache.GetVfxPrefab(_burstVfxPath);
         if (prefab != null)
         {
             var sockets = target.GetComponent<CharacterSockets>();
@@ -175,7 +167,7 @@ public class YuuhaPassiveMarkEffect : BaseStatusEffect
         if (Target == null) return;
 
         string path = "VFX/Yuuha_FlowerMark_Overhead";
-        GameObject prefab = Resources.Load<GameObject>(path);
+        GameObject prefab = CombatResourceCache.GetVfxPrefab(path);
         GameObject markObj;
 
         if (prefab != null)

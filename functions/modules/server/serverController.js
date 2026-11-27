@@ -26,9 +26,13 @@ service cloud.firestore {
     }
 
     function isAdminOrManager() {
-      return isAuthenticated() && (
-        request.auth.token.role in ['admin', 'manager', 'Admin', 'Manager']
-      );
+      return isAuthenticated()
+        && 'role' in request.auth.token
+        && request.auth.token.role in ['admin', 'manager', 'Admin', 'Manager'];
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
     match /Users/{userId} {
@@ -36,14 +40,20 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    match /{path=**}/UserData/{docId} {
+      allow read: if isAdminOrManager();
+    }
+
     match /Users/{userId}/UserData/Profile {
       allow read: if isAuthenticated();
-      allow write: if false;
+      allow update: if isAdminOrManager();
+      allow create, delete: if false;
     }
 
     match /Users/{userId}/UserData/{docId} {
       allow read: if isOwner(userId) || isAdminOrManager();
-      allow write: if false;
+      allow update: if isAdminOrManager() && docId in ['Inventory', 'Equipments', 'Heroes', 'Profile'];
+      allow create, delete: if false;
     }
 
     match /Users/{userId}/GachaHistory/{logId} {
@@ -71,20 +81,154 @@ service cloud.firestore {
       }
     }
 
-    match /Mailbox/{mailId} {
-      allow read: if isAuthenticated() && (
-        resource.data.Type == 'global' ||
-        resource.data.ReceiverId == request.auth.uid ||
-        resource.data.UserId == request.auth.uid ||
-        isAdminOrManager()
-      );
-      allow write: if false;
+    function isValidSystemMailRewardItem(item) {
+      return item is map
+        && item.keys().hasAll(['ItemId', 'Quantity'])
+        && item.keys().hasOnly(['ItemId', 'ItemName', 'Quantity', 'Rarity'])
+        && item.ItemId is string && item.ItemId.size() >= 1 && item.ItemId.size() <= 80
+        && item.Quantity is int && item.Quantity >= 1 && item.Quantity <= 999999
+        && (!('ItemName' in item) || (item.ItemName is string && item.ItemName.size() <= 120))
+        && (!('Rarity' in item) || (item.Rarity is int && item.Rarity >= 0 && item.Rarity <= 4));
     }
+
+    function isValidSystemMailRewards(rewards) {
+      return rewards is map
+        && rewards.keys().hasAll(['Gold', 'Gems', 'Energy', 'Items'])
+        && rewards.keys().hasOnly(['Gold', 'Gems', 'Energy', 'Items'])
+        && rewards.Gold is int && rewards.Gold >= 0 && rewards.Gold <= 1000000000
+        && rewards.Gems is int && rewards.Gems >= 0 && rewards.Gems <= 10000000
+        && rewards.Energy is int && rewards.Energy >= 0 && rewards.Energy <= 100000
+        && rewards.Items is list && rewards.Items.size() <= 30
+        && (rewards.Items.size() == 0
+            || (isValidSystemMailRewardItem(rewards.Items[0])
+                && isValidSystemMailRewardItem(rewards.Items[rewards.Items.size() - 1])));
+    }
+
+    function hasValidSystemMailCommonFields(data, mailId, dbId) {
+      return mailId.size() >= 6 && mailId.size() <= 64
+        && mailId.matches('^[A-Za-z0-9_-]{6,64}$')
+        && data.MailId is string && data.MailId == mailId
+        && data.ServerId is string && data.ServerId.size() >= 1 && data.ServerId.size() <= 64 && data.ServerId == dbId
+        && data.Category is string && data.Category in ['NOTICE', 'COMPENSATION', 'REWARD', 'SUPPORT', 'EVENT']
+        && data.Title is string && data.Title.size() >= 1 && data.Title.size() <= 150
+        && data.Content is string && data.Content.size() >= 1 && data.Content.size() <= 4000
+        && data.SenderName is string && data.SenderName.size() >= 1 && data.SenderName.size() <= 80
+        && data.TargetServers is list && data.TargetServers.size() == 1
+        && data.TargetServers[0] is string && data.TargetServers[0] == dbId
+        && data.ReceiverName is string && data.ReceiverName.size() <= 120
+        && data.ReceiverPlayerCode is string && data.ReceiverPlayerCode.size() <= 32
+        && data.HasRewards is bool
+        && isValidSystemMailRewards(data.Rewards)
+        && data.HasRewards == (data.Rewards.Gold > 0 || data.Rewards.Gems > 0 || data.Rewards.Energy > 0 || data.Rewards.Items.size() > 0)
+        && data.ReferenceTicketId is string && data.ReferenceTicketId.size() <= 64
+        && data.Status is string && data.Status in ['SENT', 'REVOKED']
+        && data.ExpiresAt is string && data.ExpiresAt.size() <= 64
+        && data.CreatedAt is string && data.CreatedAt.size() >= 1 && data.CreatedAt.size() <= 64
+        && data.UpdatedAt is string && data.UpdatedAt.size() >= 1 && data.UpdatedAt.size() <= 64
+        && data.CreatedBy is string && data.CreatedBy.size() >= 1 && data.CreatedBy.size() <= 200
+        && data.UpdatedBy is string && data.UpdatedBy.size() >= 1 && data.UpdatedBy.size() <= 200;
+    }
+
+    function isValidGlobalMail(data, mailId, dbId) {
+      return data.keys().hasAll([
+          'MailId', 'ServerId', 'Type', 'Category', 'Title', 'Content', 'SenderName',
+          'TargetServers', 'ReceiverId', 'UserId', 'ReceiverName', 'ReceiverPlayerCode',
+          'HasRewards', 'Rewards', 'ReferenceTicketId', 'Status', 'ExpiresAt',
+          'CreatedAt', 'UpdatedAt', 'CreatedBy', 'UpdatedBy'
+        ])
+        && data.keys().hasOnly([
+          'MailId', 'ServerId', 'Type', 'Category', 'Title', 'Content', 'SenderName',
+          'TargetServers', 'ReceiverId', 'UserId', 'ReceiverName', 'ReceiverPlayerCode',
+          'HasRewards', 'Rewards', 'ReferenceTicketId', 'Status', 'ExpiresAt',
+          'CreatedAt', 'UpdatedAt', 'CreatedBy', 'UpdatedBy'
+        ])
+        && hasValidSystemMailCommonFields(data, mailId, dbId)
+        && data.Type is string && data.Type == 'global'
+        && data.ReceiverId is string && data.ReceiverId == ''
+        && data.UserId is string && data.UserId == '';
+    }
+
+    function isValidPersonalMail(data, mailId, userId, dbId) {
+      return data.keys().hasAll([
+          'MailId', 'ServerId', 'Type', 'Category', 'Title', 'Content', 'SenderName',
+          'TargetServers', 'ReceiverId', 'UserId', 'ReceiverName', 'ReceiverPlayerCode',
+          'HasRewards', 'Rewards', 'ReferenceTicketId', 'Status',
+          'IsRead', 'IsClaimed', 'ClaimedAt', 'ExpiresAt',
+          'CreatedAt', 'UpdatedAt', 'CreatedBy', 'UpdatedBy'
+        ])
+        && data.keys().hasOnly([
+          'MailId', 'ServerId', 'Type', 'Category', 'Title', 'Content', 'SenderName',
+          'TargetServers', 'ReceiverId', 'UserId', 'ReceiverName', 'ReceiverPlayerCode',
+          'HasRewards', 'Rewards', 'ReferenceTicketId', 'Status',
+          'IsRead', 'IsClaimed', 'ClaimedAt', 'ExpiresAt',
+          'CreatedAt', 'UpdatedAt', 'CreatedBy', 'UpdatedBy'
+        ])
+        && hasValidSystemMailCommonFields(data, mailId, dbId)
+        && data.Type is string && data.Type == 'personal'
+        && data.ReceiverId is string && data.ReceiverId.size() >= 1 && data.ReceiverId.size() <= 128 && data.ReceiverId == userId
+        && data.UserId is string && data.UserId == userId
+        && data.IsRead is bool
+        && data.IsClaimed is bool
+        && data.ClaimedAt is string && data.ClaimedAt.size() <= 64;
+    }
+
+    match /{path=**}/Mailbox/{mailId} {
+      allow read: if isAdminOrManager();
+    }
+
+    match /Mailbox/{mailId} {
+      allow read: if isAdminOrManager()
+        || (
+          isAuthenticated()
+          && resource.data.Status == 'SENT'
+          && resource.data.Type == 'global'
+        );
+      allow create: if isAdminOrManager()
+        && isValidGlobalMail(request.resource.data, mailId, database)
+        && request.resource.data.Status == 'SENT';
+      allow update: if isAdminOrManager()
+        && isValidGlobalMail(request.resource.data, mailId, database)
+        && areImmutableFieldsUnchanged([
+          'MailId', 'ServerId', 'Type', 'TargetServers',
+          'ReceiverId', 'UserId', 'CreatedAt', 'CreatedBy'
+        ]);
+      allow delete: if isAdminOrManager();
+    }
+
+    match /Users/{userId}/Mailbox/{mailId} {
+      allow read: if isAdminOrManager()
+        || (
+          isOwner(userId)
+          && resource.data.Status == 'SENT'
+        );
+      allow create: if (
+          isAdminOrManager()
+          || (
+            isOwner(userId)
+            && request.resource.data.Category == 'EVENT'
+            && request.resource.data.ReferenceTicketId.size() >= 1
+          )
+        )
+        && isValidPersonalMail(request.resource.data, mailId, userId, database)
+        && request.resource.data.Status == 'SENT'
+        && request.resource.data.IsRead == false
+        && request.resource.data.IsClaimed == false
+        && request.resource.data.ClaimedAt == '';
+      allow update: if isAdminOrManager()
+        && isValidPersonalMail(request.resource.data, mailId, userId, database)
+        && areImmutableFieldsUnchanged([
+          'MailId', 'ServerId', 'Type', 'TargetServers',
+          'ReceiverId', 'UserId', 'IsRead', 'IsClaimed', 'ClaimedAt',
+          'CreatedAt', 'CreatedBy'
+        ]);
+      allow delete: if isAdminOrManager();
+    }
+
     match /ServerConfig/Config {
       allow read: if isAuthenticated();
       allow write: if isAdminOrManager();
     }
-      
+
     match /{document=**} {
       allow write: if false;
     }
@@ -94,10 +238,18 @@ service cloud.firestore {
 `;
 
 /**
- * Đọc nội dung file firestore.server.rules từ thư mục dự án
+ * Đọc nội dung file firestore.server.rules từ request hoặc từ thư mục dự án
+ * @param {string=} customRulesContent Nội dung rules truyền từ Backend quản trị
  * @return {string} Nội dung ruleset
  */
-function getServerRulesContent() {
+function getServerRulesContent(customRulesContent) {
+  if (
+    typeof customRulesContent === "string" &&
+    customRulesContent.includes("service cloud.firestore")
+  ) {
+    return customRulesContent;
+  }
+
   const possiblePaths = [
     path.resolve(__dirname, "../../../firestore.server.rules"),
     path.resolve(__dirname, "../../firestore.server.rules"),
@@ -333,7 +485,7 @@ exports.createNewServer = onCall({
   // ── Bước 2: Kích hoạt & Release Security Rules cho database mới ──
   let rulesDeployed = false;
   let rulesError = null;
-  const rulesContent = getServerRulesContent();
+  const rulesContent = getServerRulesContent(data.rulesContent);
 
   try {
     logger.info(`[createNewServer] Đang nạp Rules cho database ${serverId}...`);
@@ -412,7 +564,9 @@ exports.applyRulesToServer = onCall(async (request) => {
   }
 
   const projectId = getProjectId();
-  const rulesContent = getServerRulesContent();
+  const rulesContent = getServerRulesContent(
+      request.data && request.data.rulesContent,
+  );
 
   await deployRulesForDatabase(projectId, serverId, rulesContent);
 

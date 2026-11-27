@@ -111,11 +111,8 @@ public class HeroHealReactionView : MonoBehaviour
 
         if (cachedDefaultPrefab == null)
         {
-            cachedDefaultPrefab = Resources.Load<GameObject>("VFX/VFX_Heal_Aura");
-            if (cachedDefaultPrefab == null)
-            {
-                cachedDefaultPrefab = Resources.Load<GameObject>("VFX_Heal_Aura");
-            }
+            cachedDefaultPrefab = CombatResourceCache.GetVfxPrefab("VFX/VFX_Heal_Aura")
+                               ?? CombatResourceCache.GetVfxPrefab("VFX_Heal_Aura");
         }
 
         healVfxPrefab = cachedDefaultPrefab;

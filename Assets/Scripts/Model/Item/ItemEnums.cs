@@ -48,11 +48,43 @@ public enum ItemRarity
 public enum EquipSlot
 {
     None = 0,
-    Weapon = 1,    // Vũ khí (Tăng ATK, Crit Rate)
-    Helmet = 2,    // Mũ / Nón (Tăng HP, Def)
-    Armor = 3,     // Giáp (Tăng HP, Def)
-    Boots = 4,     // Giày (Tăng Speed, Dodge)
-    Accessory = 5  // Phụ kiện / Nhẫn / Dây chuyền (Tăng ATK, Crit Dmg, Parry)
+    Weapon = 1,    // Vũ khí (ATK, Crit Rate)
+    Helmet = 2,    // Mũ / Nón (HP, DEF)
+    Armor = 3,     // Áo Giáp (DEF, HP)
+    Boots = 4,     // Giày (Speed, HP, Dodge)
+    Accessory = 5, // Phụ kiện (Crit Rate, Crit Damage, ATK)
+    Gloves = 6     // Găng tay (ATK, Crit Damage, Parry)
+}
+
+/// <summary>
+/// Tiện ích dùng chung cho 6 ô trang bị (khớp EQUIP_SLOT_COUNT trên Backend).
+/// </summary>
+public static class EquipSlotUtil
+{
+    public const int Count = 6;
+
+    /// <summary>Thứ tự hiển thị chuẩn của 6 ô trang bị.</summary>
+    public static readonly EquipSlot[] All =
+    {
+        EquipSlot.Weapon, EquipSlot.Helmet, EquipSlot.Armor,
+        EquipSlot.Boots, EquipSlot.Accessory, EquipSlot.Gloves
+    };
+
+    public static bool IsValid(int slot) => slot >= 1 && slot <= Count;
+
+    public static string GetDisplayName(EquipSlot slot)
+    {
+        switch (slot)
+        {
+            case EquipSlot.Weapon: return "Vũ Khí";
+            case EquipSlot.Helmet: return "Mũ";
+            case EquipSlot.Armor: return "Áo Giáp";
+            case EquipSlot.Boots: return "Giày";
+            case EquipSlot.Accessory: return "Phụ Kiện";
+            case EquipSlot.Gloves: return "Găng Tay";
+            default: return "Chung";
+        }
+    }
 }
 
 /// <summary>

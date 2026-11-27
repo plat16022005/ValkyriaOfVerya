@@ -1043,8 +1043,8 @@ public class CombatSkillPanelUI : MonoBehaviour
             return;
         }
 
-        // Tìm prefab trong Resources
-        var prefab = Resources.Load<TargetReticleParticleVfx>("Prefabs/VFX/TargetReticleVfx");
+        // Truy xuất prefab từ bộ nhớ đệm RAM (CombatResourceCache)
+        var prefab = CombatResourceCache.GetVfxComponent<TargetReticleParticleVfx>("Prefabs/VFX/TargetReticleVfx");
         if (prefab != null)
         {
             activeReticle = Instantiate(prefab);

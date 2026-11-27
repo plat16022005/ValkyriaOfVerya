@@ -25,6 +25,13 @@ public class LoadingSceneView : MonoBehaviour
 
     private void Awake()
     {
+        // Đảm bảo Canvas của LoadingScene luôn nằm ở tầng cao nhất (che phủ BattleScene / LobbyScene khi nạp ngầm)
+        Canvas canvas = GetComponent<Canvas>() ?? GetComponentInParent<Canvas>();
+        if (canvas != null)
+        {
+            canvas.sortingOrder = 999;
+        }
+
         // Tự động tìm kiếm nếu chưa được gán trên Inspector
         if (progressSlider == null) progressSlider = FindAnyObjectByType<Slider>();
         if (statusText == null) statusText = FindAnyObjectByType<TextMeshProUGUI>();

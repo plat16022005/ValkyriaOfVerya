@@ -2,40 +2,25 @@ using System.Collections.Generic;
 using UnityEngine;
 
 /// <summary>
-/// [UI Controller] Quản lý toàn bộ danh sách các thẻ Tướng (GridHeroCard) trong giao diện Xếp Đội Hình.
-/// <para>
-/// - Tự động đồng bộ các Tướng có sẵn từ <see cref="FormationGridController.HeroMappings"/>.
-/// - Tận dụng các thẻ GridHeroCard có sẵn trong Hierarchy hoặc tự động sinh thêm nếu thiếu.
-/// - Cập nhật đồng bộ trạng thái triển khai / bỏ chọn của tất cả các thẻ khi có thay đổi.
-/// </para>
+/// [Controller] Điều phối danh sách các thẻ Tướng (<see cref="GridHeroCard"/>) trong giao diện Xếp Đội Hình (SetupGrid) theo chuẩn MVC 5 lớp:
+/// - Lọc danh sách Tướng người chơi sở hữu thông qua <see cref="PlayerDataManager"/> và <see cref="FormationGridController"/>.
+/// - Ra lệnh cho <see cref="HeroFormationCardListView"/> sinh và cập nhật các thẻ UI.
 /// </summary>
 public class HeroFormationCardListController : MonoBehaviour
 {
-    [Header("── Tham Chiếu UI ───────────────────────────────")]
-    [Tooltip("Container chứa các thẻ Tướng (mặc định là chính Transform này hoặc Content của Scroll View)")]
+    [Header("── Tham Chiếu View & UI (Bảo toàn Scene Serialization) ──")]
+    [SerializeField] private HeroFormationCardListView view;
     [SerializeField] private RectTransform contentContainer;
-
-    [Tooltip("Prefab GridHeroCard dùng để sinh thêm thẻ nếu số lượng trong scene chưa đủ")]
     [SerializeField] private GameObject heroCardPrefab;
 
     [Header("── Tham Chiếu Grid Controller ─────────────────")]
-    [Tooltip("Bộ điều phối lưới đội hình")]
     [SerializeField] private FormationGridController gridController;
 
-    private readonly List<GridHeroCard> cardList = new List<GridHeroCard>();
     private bool hasStarted = false;
 
     private void Awake()
     {
-        if (contentContainer == null)
-        {
-            contentContainer = transform as RectTransform;
-        }
-
-        if (gridController == null)
-        {
-            gridController = FormationGridController.Instance ?? FindAnyObjectByType<FormationGridController>();
-        }
+        EnsureViewAndReferences();
     }
 
     private void Start()
@@ -46,9 +31,13 @@ public class HeroFormationCardListController : MonoBehaviour
 
     private void OnEnable()
     {
+        EnsureViewAndReferences();
+
         if (PlayerDataManager.Instance != null)
         {
+            PlayerDataManager.Instance.OnAllDataLoaded -= HandleUserDataChanged;
             PlayerDataManager.Instance.OnAllDataLoaded += HandleUserDataChanged;
+            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
             PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
         }
 
@@ -67,26 +56,33 @@ public class HeroFormationCardListController : MonoBehaviour
         }
     }
 
-    private void HandleUserDataChanged()
+    private void EnsureViewAndReferences()
     {
-        InitializeCards();
-    }
+        if (contentContainer == null)
+        {
+            contentContainer = transform as RectTransform;
+        }
 
-    private void HandleHeroesUpdated(PlayerHeroesDocument _)
-    {
-        InitializeCards();
-    }
-
-    /// <summary>
-    /// Khởi tạo và liên kết các thẻ UI với danh sách Tướng người chơi đang sở hữu (từ PlayerDataManager / Firebase).
-    /// </summary>
-    public void InitializeCards()
-    {
         if (gridController == null)
         {
             gridController = FormationGridController.Instance ?? FindAnyObjectByType<FormationGridController>();
-            if (gridController == null) return;
         }
+
+        if (view == null)
+        {
+            view = GetComponent<HeroFormationCardListView>() ?? gameObject.AddComponent<HeroFormationCardListView>();
+        }
+
+        view.SyncReferencesFromController(contentContainer, heroCardPrefab);
+    }
+
+    private void HandleUserDataChanged() => InitializeCards();
+    private void HandleHeroesUpdated(PlayerHeroesDocument _) => InitializeCards();
+
+    public void InitializeCards()
+    {
+        EnsureViewAndReferences();
+        if (gridController == null || view == null) return;
 
         var allMappings = gridController.HeroMappings;
         if (allMappings == null || allMappings.Count == 0)
@@ -95,7 +91,6 @@ public class HeroFormationCardListController : MonoBehaviour
             return;
         }
 
-        // Lọc theo danh sách Tướng người chơi thực sự sở hữu trong PlayerDataManager (Firebase) khi đang chạy game
         List<HeroPrefabMapping> mappings = new List<HeroPrefabMapping>();
         bool filterByOwnedHeroes = Application.isPlaying
             && PlayerDataManager.Instance != null
@@ -117,52 +112,7 @@ public class HeroFormationCardListController : MonoBehaviour
             }
         }
 
-        if (contentContainer == null) contentContainer = transform as RectTransform;
-
-        // 1. Thu thập các thẻ GridHeroCard hiện có trong contentContainer
-        var existingCards = contentContainer.GetComponentsInChildren<GridHeroCard>(true);
-        cardList.Clear();
-        cardList.AddRange(existingCards);
-
-        // 2. Đồng bộ từng Tướng trong Mappings với một Card UI
-        for (int i = 0; i < mappings.Count; i++)
-        {
-            var mapping = mappings[i];
-            if (mapping == null) continue;
-
-            GridHeroCard card = null;
-
-            if (i < cardList.Count)
-            {
-                card = cardList[i];
-            }
-            else if (heroCardPrefab != null)
-            {
-                // Sinh thêm thẻ mới nếu chưa đủ
-                GameObject cardObj = Instantiate(heroCardPrefab, contentContainer);
-                cardObj.name = $"GridHeroCard_{mapping.displayName}";
-                card = cardObj.GetComponent<GridHeroCard>();
-                if (card == null) card = cardObj.AddComponent<GridHeroCard>();
-                cardList.Add(card);
-            }
-
-            if (card != null)
-            {
-                card.gameObject.SetActive(true);
-                card.name = $"GridHeroCard_{mapping.displayName}";
-                card.BindHero(mapping.heroStats, mapping.characterPrefab);
-            }
-        }
-
-        // 3. Ẩn các thẻ thừa nếu có nhiều hơn số lượng mappings
-        for (int i = mappings.Count; i < cardList.Count; i++)
-        {
-            if (cardList[i] != null)
-            {
-                cardList[i].gameObject.SetActive(false);
-            }
-        }
-
+        view.RenderCards(mappings);
         Debug.Log($"✅ [HeroFormationCardListController] Đã khởi tạo thành công {mappings.Count} thẻ Tướng sở hữu lên giao diện!");
     }
 }

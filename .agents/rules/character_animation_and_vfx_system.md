@@ -136,12 +136,25 @@ Mỗi Prefab nhân vật 3D phải gắn component `CharacterSockets` để đ�
 
 ---
 
-## 5. Quy Chuẩn Hiệu Năng & Tối Ưu (Performance)
+## 5. Quy Chuẩn Hiệu Năng, Preload RAM (`LoadingScene`) & Checklist Thêm Nhân Vật Mới
 
-1. **Object Pooling cho VFX (`VfxManager`)**:
-   * Tuyệt đối không `Instantiate` và `Destroy` liên tục các Prefab Particle trong trận đấu.
-   * Tất cả Prefab đòn đánh, kiếm khí, tia sét phải được tái sử dụng qua hàng đợi `Queue<GameObject>` của `VfxManager`.
-2. **Đồng Bộ Tốc Độ Trận Đấu (Battle Speed x1, x2)**:
+1. **Nạp sẵn VFX, AnimationClip & Tài nguyên Hero vào RAM tại `LoadingScene` (`CombatResourceCache` & `BattleLoadingPreloadService`)**:
+   * **CẤM gọi `Resources.Load` trực tiếp trong lúc chiến đấu**: Mọi truy xuất VFX, Material, Texture, `HeroStats`, `HeroSkillConfig` trong trận đấu bắt buộc phải đi qua `CombatResourceCache.GetVfxPrefab(path)`, `CombatResourceCache.GetVfxComponent<T>(path)`, `CombatResourceCache.GetMaterial(path)`, `CombatResourceCache.GetTexture(path)`.
+   * **Luồng vào màn chơi bắt buộc đi qua `LoadingScene`**: Mọi chế độ chơi (Cốt truyện `PanelStory`, Đấu trường `PvP`, Đột kích `Raid`...) khi chuyển vào `BattleScene` bắt buộc phải gọi:
+     ```csharp
+     BattleLoadingPreloadService.Instance.EnterBattleWithLoading("BattleScene");
+     ```
+     để `LoadingScene` nạp toàn bộ `Resources/VFX`, tải ngầm `BattleScene`, khởi tạo các Hero tham chiến, gọi `animator.Rebind()` + ghim toàn bộ `AnimationClip` vào RAM và Pre-warm (`ParticleSystem.Simulate`) toàn bộ Prefab VFX trước khi trận đấu bắt đầu.
+2. **Checklist Bắt Buộc Khi Làm Thêm Nhân Vật (Hero / Quái) Mới**:
+   * **Khai báo Prefab VFX trong `EffectBridge` / `HeroSkillConfig`**:
+     * Mọi biến tham chiếu Prefab VFX trong script `<HeroName>EffectBridge` (hoặc `UniversalProjectileBridge`, `UniversalColumnLaserBridge`, `UniversalSlashBridge`) phải đặt tên biến chứa từ khóa `Prefab`, `Vfx` hoặc nằm trong khối `Settings` để `BattleLoadingPreloadService` tự động quét, ghim vào RAM và Pre-warm khi loading.
+     * Các VFX vùng/ô lưới gán trực tiếp vào `areaVfxPrefab` hoặc `defaultAreaVfxPrefab` trong `HeroSkillConfig`.
+   * **Đăng ký VFX gọi động trong `Resources/VFX`**:
+     * Nếu nhân vật mới có hiệu ứng Status Effect (`effect.VfxPath`), nội tại, hoặc Animation Event (`OnAnimSelfVfx`, `OnAnimDashAuraStart`) tải VFX theo đường dẫn từ `Assets/Resources/VFX/`, bắt buộc thêm đường dẫn `"VFX/<TenPrefab>"` vào danh sách `KnownCoreVfxResourcePaths` trong `Assets/Scripts/Service/Combat/Resource/CombatResourceCache.cs` và `CollectCoreCachedVfxPrefabs` trong `Assets/Scripts/Service/Combat/Resource/BattleLoadingPreloadService.cs`.
+   * **Đăng ký Ánh Xạ Nhân Vật (`HeroPrefabMapping`)**:
+     * Thêm `HeroPrefabMapping` (`heroId`, `displayName`, `heroStats`, `characterPrefab`) vào `CombatFormationSpawner` trong `BattleScene` và `FormationGridController` trong `SetupGrid`.
+   * Xem chi tiết đầy đủ tại: [character_and_combat_preload_rules.md](file:///d:/ValkyriaOfVerya/.agents/rules/character_and_combat_preload_rules.md).
+3. **Đồng Bộ Tốc Độ Trận Đấu (Battle Speed x1, x2)**:
    * Do mọi VFX được kích hoạt qua **Animation Events**, khi thay đổi `animator.speed = 2.0f`, toàn bộ nhịp sinh VFX, trừ máu và âm thanh sẽ tự động co giãn chính xác mà không bao giờ bị lệch nhịp.
 
 ---

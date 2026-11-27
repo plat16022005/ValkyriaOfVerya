@@ -119,7 +119,7 @@ TextureImporter:
         width: 797
         height: 1226
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -128,6 +128,52 @@ TextureImporter:
       bones: []
       spriteID: caba03664b4b4b64e8020173982ad401
       internalID: 1214633767
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1EA3ng giao di\u1EC7n v\u1EADt ph\u1EA9m khoa h\u1ECDc vi\u1EC5n
+        t\u01B0\u1EDFng_1"
+      rect:
+        serializedVersion: 2
+        x: 421
+        y: 795
+        width: 357
+        height: 348
+      alignment: 0
+      pivot: {x: 0.5, y: 0.5}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 18aab99b177d88e4d938bbb1c784108f
+      internalID: -622682527
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "B\u1EA3ng giao di\u1EC7n v\u1EADt ph\u1EA9m khoa h\u1ECDc vi\u1EC5n
+        t\u01B0\u1EDFng_2"
+      rect:
+        serializedVersion: 2
+        x: 260
+        y: 663
+        width: 679
+        height: 104
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: cdf245796ebd99a4b9538a0fbcccdedd
+      internalID: -1830351538
       vertices: []
       indices: 
       edges: []
@@ -147,6 +193,8 @@ TextureImporter:
       entries: []
     nameFileIdTable:
       "B\u1EA3ng giao di\u1EC7n v\u1EADt ph\u1EA9m khoa h\u1ECDc vi\u1EC5n t\u01B0\u1EDFng_0": 1214633767
+      "B\u1EA3ng giao di\u1EC7n v\u1EADt ph\u1EA9m khoa h\u1ECDc vi\u1EC5n t\u01B0\u1EDFng_1": -622682527
+      "B\u1EA3ng giao di\u1EC7n v\u1EADt ph\u1EA9m khoa h\u1ECDc vi\u1EC5n t\u01B0\u1EDFng_2": -1830351538
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

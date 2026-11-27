@@ -79,11 +79,11 @@ public static class ItemSystemSetupUtility
 
         CreateOrUpdateEquipment(database, "equip_weapon_valkyrie_sword", "Thánh Kiếm Valkyrie",
             "Thanh kiếm huyền thoại được rèn từ tinh thể quang minh, ban tặng uy lực tấn công vô song.",
-            EquipSlot.Weapon, ItemRarity.Legendary, atk: 250f, critRate: 5f, hint: "Tháp Thử Thách Tầng 50");
+            EquipSlot.Weapon, ItemRarity.Legendary, hint: "Tháp Thử Thách Tầng 50");
 
         CreateOrUpdateEquipment(database, "equip_armor_valkyrie_plate", "Chiến Giáp Valkyrie",
             "Bộ giáp hộ thân làm từ thép thánh, bảo vệ người mặc trước mọi sát thương hiểm hóc.",
-            EquipSlot.Armor, ItemRarity.Legendary, hp: 2000f, def: 120f, hint: "Tháp Thử Thách Tầng 60");
+            EquipSlot.Armor, ItemRarity.Legendary, hint: "Tháp Thử Thách Tầng 60");
 
         // Đồng bộ lookup
         database.InitializeLookup();
@@ -157,7 +157,7 @@ public static class ItemSystemSetupUtility
     }
 
     private static void CreateOrUpdateEquipment(ItemDatabaseSO db, string id, string name, string desc,
-        EquipSlot slot, ItemRarity rarity, float hp = 0, float atk = 0, float def = 0, float speed = 0, float critRate = 0, string hint = "")
+        EquipSlot slot, ItemRarity rarity, string hint = "")
     {
         string path = $"{ITEM_DIR}/{id}.asset";
         ItemConfigSO item = AssetDatabase.LoadAssetAtPath<ItemConfigSO>(path);
@@ -174,11 +174,6 @@ public static class ItemSystemSetupUtility
         so.FindProperty("type").enumValueIndex = (int)ItemType.Equipment;
         so.FindProperty("slot").enumValueIndex = (int)slot;
         so.FindProperty("rarity").enumValueIndex = (int)rarity;
-        so.FindProperty("bonusHp").floatValue = hp;
-        so.FindProperty("bonusAtk").floatValue = atk;
-        so.FindProperty("bonusDef").floatValue = def;
-        so.FindProperty("bonusSpeed").floatValue = speed;
-        so.FindProperty("bonusCritRate").floatValue = critRate;
         so.FindProperty("dropLocationHint").stringValue = hint;
         so.ApplyModifiedProperties();
 

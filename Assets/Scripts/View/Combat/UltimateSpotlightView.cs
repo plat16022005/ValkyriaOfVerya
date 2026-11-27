@@ -388,10 +388,10 @@ public class UltimateSpotlightView : MonoBehaviour
                     proceduralFloorDiskMaterial.SetColor("_Color", ringCol);
                 }
 
-                // Tự động nạp Texture ma pháp Tex_SpotlightFloorRing
+                // Tự động lấy Texture ma pháp Tex_SpotlightFloorRing từ RAM (CombatResourceCache)
                 if (floorRingTexture == null)
                 {
-                    floorRingTexture = Resources.Load<Texture2D>("Tex_SpotlightFloorRing");
+                    floorRingTexture = CombatResourceCache.GetTexture("Tex_SpotlightFloorRing");
                 }
 
                 if (floorRingTexture != null)

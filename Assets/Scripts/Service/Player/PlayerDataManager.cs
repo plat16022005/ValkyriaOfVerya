@@ -59,6 +59,9 @@ public class PlayerDataManager : MonoBehaviour
     /// <summary>Document: UserData/Progress</summary>
     public PlayerProgressDocument Progress { get; private set; } = new PlayerProgressDocument();
 
+    /// <summary>Document: UserData/Equipments</summary>
+    public PlayerEquipmentsDocument Equipments { get; private set; } = new PlayerEquipmentsDocument();
+
     /// <summary>Đã tải xong toàn bộ dữ liệu người chơi hay chưa</summary>
     public bool IsDataLoaded { get; private set; } = false;
 
@@ -75,6 +78,7 @@ public class PlayerDataManager : MonoBehaviour
     public event Action<PlayerFormationDocument> OnFormationUpdated;
     public event Action<PlayerInventoryDocument> OnInventoryUpdated;
     public event Action<PlayerProgressDocument> OnProgressUpdated;
+    public event Action<PlayerEquipmentsDocument> OnEquipmentsUpdated;
 
     // Realtime listeners
     private readonly List<ListenerRegistration> activeListeners = new List<ListenerRegistration>();
@@ -117,10 +121,11 @@ public class PlayerDataManager : MonoBehaviour
         public string MaxStage;
         public int ActiveTeamIndex;
 
-        [Header("Heroes / Formation / Inventory")]
+        [Header("Heroes / Formation / Inventory / Equipments")]
         public List<DebugEntry> Heroes = new List<DebugEntry>();
         public List<DebugEntry> ActiveTeam = new List<DebugEntry>();
         public List<DebugEntry> Inventory = new List<DebugEntry>();
+        public List<DebugEntry> Equipments = new List<DebugEntry>();
     }
 
     [Header("── DEBUG (Read-only, chỉ có trong Editor) ──")]
@@ -179,6 +184,18 @@ public class PlayerDataManager : MonoBehaviour
             foreach (var kv in Inventory.Items)
                 d.Inventory.Add(new DebugEntry { Key = kv.Key, Value = "x" + kv.Value });
         }
+
+        d.Equipments.Clear();
+        if (Equipments?.Items != null)
+        {
+            foreach (var kv in Equipments.Items)
+            {
+                var eq = kv.Value;
+                if (eq == null) continue;
+                string owner = string.IsNullOrEmpty(eq.EquippedHeroId) ? "Kho" : eq.EquippedHeroId;
+                d.Equipments.Add(new DebugEntry { Key = kv.Key, Value = $"{eq.TemplateId} +{eq.EnhanceLevel} [{owner}]" });
+            }
+        }
 #endif
     }
 
@@ -233,8 +250,9 @@ public class PlayerDataManager : MonoBehaviour
         Task<DocumentSnapshot> taskFormation = userDataCol.Document("Formation").GetSnapshotAsync();
         Task<DocumentSnapshot> taskInventory = userDataCol.Document("Inventory").GetSnapshotAsync();
         Task<DocumentSnapshot> taskProgress = userDataCol.Document("Progress").GetSnapshotAsync();
+        Task<DocumentSnapshot> taskEquipments = userDataCol.Document("Equipments").GetSnapshotAsync();
 
-        Task.WhenAll(taskProfile, taskWallet, taskHeroes, taskFormation, taskInventory, taskProgress)
+        Task.WhenAll(taskProfile, taskWallet, taskHeroes, taskFormation, taskInventory, taskProgress, taskEquipments)
             .ContinueWithOnMainThread(completedTasks =>
             {
                 if (completedTasks.IsFaulted || completedTasks.IsCanceled)
@@ -252,6 +270,10 @@ public class PlayerDataManager : MonoBehaviour
                 // 2. Parse Wallet
                 if (taskWallet.Result.Exists)
                     ApplyWallet(PlayerWalletDocument.FromDictionary(taskWallet.Result.ToDictionary()));
+
+                // 7. Parse Equipments trước Heroes để CalculateActiveTeamCombatPower tính đủ trang bị
+                if (taskEquipments.Result.Exists)
+                    ApplyEquipments(PlayerEquipmentsDocument.FromDictionary(taskEquipments.Result.ToDictionary()));
 
                 // 3. Parse Heroes
                 if (taskHeroes.Result.Exists)
@@ -327,6 +349,16 @@ public class PlayerDataManager : MonoBehaviour
             }
         });
         activeListeners.Add(heroesListener);
+
+        // Lắng nghe Equipments (Kho trang bị thực thể riêng)
+        var equipmentsListener = userDataCol.Document("Equipments").Listen(snapshot =>
+        {
+            if (snapshot.Exists)
+            {
+                ApplyEquipments(PlayerEquipmentsDocument.FromDictionary(snapshot.ToDictionary()));
+            }
+        });
+        activeListeners.Add(equipmentsListener);
     }
 
     /// <summary>
@@ -339,6 +371,7 @@ public class PlayerDataManager : MonoBehaviour
             listener?.Stop();
         }
         activeListeners.Clear();
+        MailRepository.Instance.StopRealtimeListeners();
     }
 
     // =========================================================================
@@ -389,12 +422,22 @@ public class PlayerDataManager : MonoBehaviour
         RefreshDebugView();
     }
 
-    /// <summary>Nạp trọn bộ 6 Document (từ Cloud Function) vào RAM và đánh dấu đã tải xong.</summary>
+    public void ApplyEquipments(PlayerEquipmentsDocument newEquipments)
+    {
+        Equipments = newEquipments ?? new PlayerEquipmentsDocument();
+        CalculateActiveTeamCombatPower();
+        OnEquipmentsUpdated?.Invoke(Equipments);
+        RefreshDebugView();
+    }
+
+    /// <summary>Nạp trọn bộ Document (từ Cloud Function) vào RAM và đánh dấu đã tải xong.</summary>
     public void ApplyBundle(PlayerUserDataBundle bundle)
     {
         if (bundle == null) return;
         ApplyProfile(bundle.Profile);
         ApplyWallet(bundle.Wallet);
+        // Nạp Equipments trước Heroes để CalculateActiveTeamCombatPower tính đúng chỉ số trang bị
+        ApplyEquipments(bundle.Equipments);
         ApplyHeroes(bundle.Heroes);
         ApplyFormation(bundle.Formation);
         ApplyInventory(bundle.Inventory);
@@ -424,6 +467,9 @@ public class PlayerDataManager : MonoBehaviour
 
     /// <summary>Lấy thông tin Tướng người chơi sở hữu theo HeroId</summary>
     public UserHeroData GetHero(string heroId) => Heroes?.GetHero(heroId);
+
+    /// <summary>Lấy thông tin một thực thể Trang bị theo EquipUid</summary>
+    public UserEquipmentData GetEquipment(string equipUid) => Equipments?.GetByUid(equipUid);
 
     /// <summary>Lấy số lượng vật phẩm trong kho theo ItemId</summary>
     public int GetItemQuantity(string itemId) => Inventory != null ? Inventory.GetQuantity(itemId) : 0;
@@ -667,8 +713,8 @@ public class PlayerDataManager : MonoBehaviour
         if (stats == null)
         {
             string cleanName = heroId.Replace("hero_", "");
-            stats = Resources.Load<HeroStats>($"Hero/{cleanName}") 
-                 ?? Resources.Load<HeroStats>($"Hero/{heroId}");
+            stats = CombatResourceCache.GetHeroStats($"Hero/{cleanName}") 
+                 ?? CombatResourceCache.GetHeroStats($"Hero/{heroId}");
 #if UNITY_EDITOR
             if (stats == null)
             {
@@ -762,11 +808,10 @@ public class PlayerDataManager : MonoBehaviour
             totalCp += GetHeroCombatPower(heroId);
         }
 
-        // 4. Đồng bộ vào Profile trong phiên hiện tại
+        // 4. Đồng bộ vào Profile trong phiên hiện tại (chỉ cập nhật TotalCombatPower trực tiếp, tránh kích hoạt lại event gây lặp)
         if (Profile != null)
         {
             Profile.TotalCombatPower = totalCp;
-            OnProfileUpdated?.Invoke(Profile);
         }
 
         Debug.Log($"[PlayerDataManager] ⚔️ Tính lực chiến Đội hình ({teamHeroIds.Count} tướng): {totalCp:N0} CP");
@@ -808,6 +853,7 @@ public class PlayerDataManager : MonoBehaviour
         Formation = new PlayerFormationDocument();
         Inventory = new PlayerInventoryDocument();
         Progress = new PlayerProgressDocument();
+        Equipments = new PlayerEquipmentsDocument();
         IsDataLoaded = false;
         RefreshDebugView();
         CurrentUserId = "";

@@ -57,6 +57,7 @@
     <Compile Include="Assets\Editor\SetupActionBarSceneUtility.cs" />
     <Compile Include="Assets\TutorialInfo\Scripts\Editor\ReadmeEditor.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\ShieldMeshGenerator.cs" />
+    <Compile Include="Assets\Editor\EquipmentSetupUtility.cs" />
     <Compile Include="Assets\Scripts\View\Combat\HealthBar\Editor\HeroStatusBarGenerator.cs" />
     <Compile Include="Assets\Editor\CreateSlashAssetsUtility.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Editor\HealVfxPrefabGenerator.cs" />

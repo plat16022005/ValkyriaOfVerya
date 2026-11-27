@@ -254,9 +254,22 @@ public class CombatFormationSpawner : MonoBehaviour
         List<HeroCombatController> spawnedEnemies = new List<HeroCombatController>();
         ISkillPointService enemySp = new SkillPointService(startPoints: 3, maxPoints: 5);
 
-        List<EnemySpawnEntry> waveToSpawn = (customEnemyWave != null && customEnemyWave.Count > 0)
-            ? customEnemyWave
-            : CreateDefaultEnemyWave();
+        List<EnemySpawnEntry> waveToSpawn;
+        if (CampaignBattleContext.HasActiveCampaignStage &&
+            CampaignBattleContext.ActiveStageConfig != null &&
+            CampaignBattleContext.ActiveStageConfig.enemyWave != null &&
+            CampaignBattleContext.ActiveStageConfig.enemyWave.Count > 0)
+        {
+            waveToSpawn = BuildCampaignStageEnemyWave(CampaignBattleContext.ActiveStageConfig);
+        }
+        else if (customEnemyWave != null && customEnemyWave.Count > 0)
+        {
+            waveToSpawn = customEnemyWave;
+        }
+        else
+        {
+            waveToSpawn = CreateDefaultEnemyWave();
+        }
 
         foreach (var entry in waveToSpawn)
         {
@@ -400,6 +413,55 @@ public class CombatFormationSpawner : MonoBehaviour
         }
 
         return null;
+    }
+
+    private List<EnemySpawnEntry> BuildCampaignStageEnemyWave(CampaignStageConfig stageConfig)
+    {
+        var list = new List<EnemySpawnEntry>();
+        if (stageConfig == null || stageConfig.enemyWave == null) return list;
+
+        for (int i = 0; i < stageConfig.enemyWave.Count; i++)
+        {
+            var slot = stageConfig.enemyWave[i];
+            if (slot == null) continue;
+
+            string enemyId = string.IsNullOrWhiteSpace(slot.enemyId) ? $"enemy_{i + 1}" : slot.enemyId.Trim();
+            string enemyName = string.IsNullOrWhiteSpace(slot.enemyName) ? enemyId : slot.enemyName.Trim();
+
+            HeroPrefabMapping mapping = FindMapping(enemyId);
+            GameObject resolvedPrefab = slot.customPrefab != null
+                ? slot.customPrefab
+                : (mapping != null ? mapping.characterPrefab : null);
+
+            HeroStats templateStats = slot.enemyStatsTemplate != null
+                ? slot.enemyStatsTemplate
+                : GetHeroStats(enemyId);
+
+            HeroStats runtimeEnemyStats = HeroStats.Create(
+                id: enemyId,
+                name: enemyName,
+                hp: Mathf.Max(100f, slot.hp),
+                atk: Mathf.Max(10f, slot.atk),
+                def: Mathf.Max(0f, slot.def),
+                speed: Mathf.Max(10f, slot.speed),
+                skillConfig: templateStats != null ? templateStats.HeroSkillConfig : null,
+                avatarImage: templateStats != null ? templateStats.AvatarImage : null,
+                fullBodyImage: templateStats != null ? templateStats.FullBodyImage : null,
+                rarity: templateStats != null ? templateStats.Rarity : HeroRarity.R,
+                role: templateStats != null ? templateStats.Role : HeroRole.Warrior);
+
+            list.Add(new EnemySpawnEntry
+            {
+                enemyId = enemyId,
+                enemyName = enemyName,
+                row = Mathf.Clamp(slot.row, 0, 2),
+                column = Mathf.Clamp(slot.column, 0, 2),
+                enemyStats = runtimeEnemyStats,
+                enemyPrefab = resolvedPrefab
+            });
+        }
+
+        return list;
     }
 
     private List<EnemySpawnEntry> CreateDefaultEnemyWave()

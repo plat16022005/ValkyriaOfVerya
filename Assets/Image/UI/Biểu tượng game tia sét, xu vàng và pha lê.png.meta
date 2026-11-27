@@ -113,9 +113,9 @@ TextureImporter:
       name: "Bi\u1EC3u t\u01B0\u1EE3ng game tia s\xE9t, xu v\xE0ng v\xE0 pha l\xEA_0"
       rect:
         serializedVersion: 2
-        x: 0
+        x: 41
         y: 0
-        width: 724
+        width: 683
         height: 724
       alignment: 0
       pivot: {x: 0.5, y: 0.5}
@@ -137,7 +137,7 @@ TextureImporter:
         serializedVersion: 2
         x: 724
         y: 0
-        width: 724
+        width: 689
         height: 724
       alignment: 0
       pivot: {x: 0.5, y: 0.5}
@@ -159,7 +159,7 @@ TextureImporter:
         serializedVersion: 2
         x: 1448
         y: 0
-        width: 724
+        width: 668
         height: 724
       alignment: 0
       pivot: {x: 0.5, y: 0.5}

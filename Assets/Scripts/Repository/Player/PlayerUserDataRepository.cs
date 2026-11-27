@@ -74,6 +74,9 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
                         Formation = PlayerFormationDocument.FromDictionary(Sub("formation")),
                         Inventory = PlayerInventoryDocument.FromDictionary(Sub("inventory")),
                         Progress = PlayerProgressDocument.FromDictionary(Sub("progress")),
+                        Equipments = res.ContainsKey("equipments")
+                            ? PlayerEquipmentsDocument.FromDictionary(Sub("equipments"))
+                            : new PlayerEquipmentsDocument(),
                         GachaState = res.ContainsKey("gachaState")
                             ? PlayerGachaStateDocument.FromDictionary(Sub("gachaState"))
                             : null
@@ -118,8 +121,9 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
         Task<DocumentSnapshot> taskFormation = userDataCol.Document("Formation").GetSnapshotAsync();
         Task<DocumentSnapshot> taskInventory = userDataCol.Document("Inventory").GetSnapshotAsync();
         Task<DocumentSnapshot> taskProgress = userDataCol.Document("Progress").GetSnapshotAsync();
+        Task<DocumentSnapshot> taskEquipments = userDataCol.Document("Equipments").GetSnapshotAsync();
 
-        Task.WhenAll(taskProfile, taskWallet, taskHeroes, taskFormation, taskInventory, taskProgress)
+        Task.WhenAll(taskProfile, taskWallet, taskHeroes, taskFormation, taskInventory, taskProgress, taskEquipments)
             .ContinueWithOnMainThread(completedTask =>
             {
                 if (completedTask.IsFaulted || completedTask.IsCanceled)
@@ -145,7 +149,8 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
                     Heroes = taskHeroes.Result.Exists ? PlayerHeroesDocument.FromDictionary(taskHeroes.Result.ToDictionary()) : new PlayerHeroesDocument(),
                     Formation = taskFormation.Result.Exists ? PlayerFormationDocument.FromDictionary(taskFormation.Result.ToDictionary()) : new PlayerFormationDocument(),
                     Inventory = taskInventory.Result.Exists ? PlayerInventoryDocument.FromDictionary(taskInventory.Result.ToDictionary()) : new PlayerInventoryDocument(),
-                    Progress = taskProgress.Result.Exists ? PlayerProgressDocument.FromDictionary(taskProgress.Result.ToDictionary()) : new PlayerProgressDocument()
+                    Progress = taskProgress.Result.Exists ? PlayerProgressDocument.FromDictionary(taskProgress.Result.ToDictionary()) : new PlayerProgressDocument(),
+                    Equipments = taskEquipments.Result.Exists ? PlayerEquipmentsDocument.FromDictionary(taskEquipments.Result.ToDictionary()) : new PlayerEquipmentsDocument()
                 };
 
                 Debug.Log($"[PlayerUserDataRepository] Đã đọc thành công 6 Document cho {bundle.Profile.InGameName} (Lv.{bundle.Profile.Level}) tại {serverId}.");

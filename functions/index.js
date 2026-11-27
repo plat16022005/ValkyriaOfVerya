@@ -25,6 +25,9 @@ const system = require("./modules/system/systemController");
 const server = require("./modules/server/serverController");
 const item = require("./modules/item/itemController");
 const hero = require("./modules/hero/heroController");
+const equipment = require("./modules/equipment/equipmentController");
+const mail = require("./modules/mail/mailController");
+const giftcode = require("./modules/giftcode/giftcodeController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -44,8 +47,10 @@ exports.rollHeroGacha = gacha.rollHeroGacha;
 exports.getGachaHistory = gacha.getGachaHistory;
 exports.getGachaState = gacha.getGachaState;
 
-// [Tính năng Game: Nhận thưởng trận chiến 3x3]
+// [Tính năng Game: Chiến dịch PVE & Nhận thưởng trận chiến 3x3]
+exports.startCampaignStage = battle.startCampaignStage;
 exports.claimBattleReward = battle.claimBattleReward;
+exports.claimCampaignChest = battle.claimCampaignChest;
 
 // [Tính năng Tài Khoản & Người Dùng: Firestore Operations]
 exports.saveUserProfile = user.saveUserProfile;
@@ -69,7 +74,28 @@ exports.equipHeroItem = item.equipHeroItem;
 exports.unequipHeroItem = item.unequipHeroItem;
 exports.addInventoryItems = item.addInventoryItems;
 
+// [Hệ thống Trang Bị (thực thể riêng, 6 ô, cường hóa, phân giải)]
+exports.equipHeroEquipment = equipment.equipHeroEquipment;
+exports.unequipHeroEquipment = equipment.unequipHeroEquipment;
+exports.unequipAllHeroEquipments = equipment.unequipAllHeroEquipments;
+exports.autoEquipBestHero = equipment.autoEquipBestHero;
+exports.enhanceEquipment = equipment.enhanceEquipment;
+exports.toggleEquipmentLock = equipment.toggleEquipmentLock;
+exports.salvageEquipments = equipment.salvageEquipments;
+exports.grantEquipments = equipment.grantEquipments;
+exports.seedEquipmentConfigs = equipment.seedEquipmentConfigs;
+
 // [Tính năng Nâng Cấp & Phẩm Chất Tướng: Hero Progression]
 exports.promoteHeroQuality = hero.promoteHeroQuality;
 exports.promoteHeroStar = hero.promoteHeroStar;
+
+// [Tính năng Hòm Thư Hệ Thống & Nhận Quà Đền Bù: Hybrid Mailbox]
+exports.getPlayerMailbox = mail.getPlayerMailbox;
+exports.markMailRead = mail.markMailRead;
+exports.claimMailReward = mail.claimMailReward;
+exports.claimAllMailRewards = mail.claimAllMailRewards;
+
+// [Tính năng Nhập Mã Quà Tặng: Giftcode Redemption]
+exports.redeemGiftcode = giftcode.redeemGiftcode;
+
 

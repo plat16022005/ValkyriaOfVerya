@@ -434,7 +434,7 @@ public class AuthController : MonoBehaviour
         var violatedIds = currentBan?.termIds ?? new List<string>();
         var violatedTitles = currentBan?.GetViolationTitles() ?? new List<string>();
 
-        TermsRepository.Instance.GetTermsList(
+        LoginFlowService.Instance.GetTermsList(
             items =>
             {
                 if (items == null || items.Count == 0)
@@ -496,7 +496,7 @@ public class AuthController : MonoBehaviour
         view.SetTermsLoading(true);
         view.ShowTermsPolicyPanel("CHÍNH SÁCH BẢO MẬT", "Đang tải dữ liệu từ máy chủ...");
 
-        TermsRepository.Instance.GetPolicyList(
+        LoginFlowService.Instance.GetPolicyList(
             items =>
             {
                 if (items == null || items.Count == 0)

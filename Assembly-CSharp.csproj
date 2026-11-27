@@ -78,6 +78,7 @@
     <Compile Include="Assets\Scripts\ScriptableObjects\HeroStats.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\IrinaSkillService.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Heroes\Hitomi\MagicCircleView.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentPanelController.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\PanelDameDetailUI.cs" />
     <Compile Include="Assets\Scripts\Model\UserProfile.cs" />
     <Compile Include="Assets\Scripts\Service\Auth\IAuthService.cs" />
@@ -89,10 +90,12 @@
     <Compile Include="Assets\Scripts\Model\StatusEffect\Effects\StatModifierEffect.cs" />
     <Compile Include="Assets\Scripts\UI\LobbyScene\CardHeroView.cs" />
     <Compile Include="Assets\Scripts\Service\Core\FirebaseInitService.cs" />
+    <Compile Include="Assets\Scripts\Repository\Equipment\IEquipmentRepository.cs" />
     <Compile Include="Assets\Scripts\Repository\GameConfig\GameConfigRepository.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\SkillServiceFactory.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\CombatSkillPanelUI.cs" />
     <Compile Include="Assets\GoogleSignIn\GoogleSignInStatusCode.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentSlotItemView.cs" />
     <Compile Include="Assets\Scripts\Controller\Combat\CombatFormationSpawner.cs" />
     <Compile Include="Assets\GoogleSignIn\GoogleSignInUser.cs" />
     <Compile Include="Assets\GoogleSignIn\GoogleSignInConfiguration.cs" />
@@ -116,6 +119,7 @@
     <Compile Include="Assets\Scripts\View\Combat\UltimateSpotlightView.cs" />
     <Compile Include="Assets\Scripts\UI\CardHeroScaleHandler.cs" />
     <Compile Include="Assets\Scripts\Controller\Demo\FirebaseFunctionDemo.cs" />
+    <Compile Include="Assets\Scripts\Model\Equipment\EquipmentStatBonus.cs" />
     <Compile Include="Assets\Scripts\Config\StaticBlurPanel.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\TargetHelper.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\SetsunaSkillService.cs" />
@@ -131,6 +135,7 @@
     <Compile Include="Assets\Scripts\UI\GachaScene\GachaObtainableHeroCardView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\View\LoginSceneView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\LoadAndCheckFlowController.cs" />
+    <Compile Include="Assets\Scripts\Model\Equipment\EquipmentOperationResults.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Heroes\IrinaEffectBridge.cs" />
     <Compile Include="Assets\Scripts\Service\Hero\HeroRosterService.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\ActionButtonBorderUI.cs" />
@@ -143,6 +148,7 @@
     <Compile Include="Assets\Scripts\Service\Combat\StatusEffect\StatusEffectService.cs" />
     <Compile Include="Assets\Scripts\Model\Gacha\GachaBannerModels.cs" />
     <Compile Include="Assets\Scripts\Model\Item\ItemEnums.cs" />
+    <Compile Include="Assets\Scripts\Repository\Equipment\EquipmentRepository.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\AutoRotateView.cs" />
     <Compile Include="Assets\Scripts\Repository\Player\IPlayerUserDataRepository.cs" />
     <Compile Include="Assets\Scripts\Service\Core\IFirebaseInitService.cs" />
@@ -150,6 +156,7 @@
     <Compile Include="Assets\Scripts\Service\Combat\Calculation\HeroStatService.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\CharacterLoginSceneUI.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\Controller\RoundTripTimeController.cs" />
+    <Compile Include="Assets\Scripts\Model\Equipment\EquipmentDisplayData.cs" />
     <Compile Include="Assets\Scripts\Repository\GachaBanner\GachaBannerRepository.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Heroes\Irina\IrinaVFXNormalAttack.cs" />
     <Compile Include="Assets\Scripts\View\Combat\TargetReticle\TargetReticlePrefabBuilder.cs" />
@@ -171,6 +178,7 @@
     <Compile Include="Assets\Scripts\Model\Item\HeroStarPromoteResult.cs" />
     <Compile Include="Assets\Scripts\Model\UserHeroData.cs" />
     <Compile Include="Assets\Scripts\Model\StatusEffect\BaseStatusEffect.cs" />
+    <Compile Include="Assets\Scripts\Model\Equipment\EquipmentConfig.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Common\HeroStatusEffectReactionView.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\ActionBarUIController.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\PanelSkillAction.cs" />
@@ -223,11 +231,13 @@
     <Compile Include="Assets\Scripts\Service\Combat\Skills\Heroes\HitomiSkillService.cs" />
     <Compile Include="Assets\Scripts\Repository\HeroConfig\IHeroConfigRepository.cs" />
     <Compile Include="Assets\Scripts\Service\Core\FirebaseFunctionsCaller.cs" />
+    <Compile Include="Assets\Scripts\Service\Equipment\EquipmentService.cs" />
     <Compile Include="Assets\Scripts\UI\LobbyScene\HeroLevelUpView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\LoadingText.cs" />
     <Compile Include="Assets\Scripts\UI\LobbyScene\HeroRosterView.cs" />
     <Compile Include="Assets\Scripts\Controller\Combat\CombatBattleController.cs" />
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\GridTargetSelector.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentEnhancePanelView.cs" />
     <Compile Include="Assets\Scripts\UI\Formation\FormationInfoHUDController.cs" />
     <Compile Include="Assets\Scripts\Repository\Server\IServerRepository.cs" />
     <Compile Include="Assets\Scripts\View\VFX\ElectricShockVfx.cs" />
@@ -237,6 +247,8 @@
     <Compile Include="Assets\Scripts\Service\Combat\Targeting\TargetScopeService.cs" />
     <Compile Include="Assets\Scripts\UI\Formation\GridHeroCard.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\Controller\AutoBattleToggleController.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentPanelView.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentUiHelper.cs" />
     <Compile Include="Assets\Scripts\Model\GameTermItem.cs" />
     <Compile Include="Assets\Scripts\Model\Grid\FormationSlot.cs" />
     <Compile Include="Assets\Scripts\Model\Player\PlayerDocuments.cs" />
@@ -253,10 +265,12 @@
     <Compile Include="Assets\Scripts\View\VFX\Common\HeroHitReactionView.cs" />
     <Compile Include="Assets\Scripts\UI\LoginSceneUI\Controller\AuthController.cs" />
     <Compile Include="Assets\Scripts\Config\SystemConfigManager.cs" />
+    <Compile Include="Assets\Scripts\UI\LobbyScene\Equipment\EquipmentDetailPopupView.cs" />
     <Compile Include="Assets\Scripts\Model\ServerInfo.cs" />
     <Compile Include="Assets\Scripts\UI\LoadingScene\LoadingSceneController.cs" />
     <Compile Include="Assets\Scripts\UI\GachaScene\GachaSceneController.cs" />
     <Compile Include="Assets\Scripts\UI\GachaScene\GachaBannerTabView.cs" />
+    <Compile Include="Assets\Scripts\Model\Equipment\UserEquipmentData.cs" />
     <Compile Include="Assets\Scripts\View\VFX\Heroes\Hitomi\SkyLightningStrikeView.cs" />
     <Compile Include="Assets\Scripts\Repository\Server\ServerRepository.cs" />
     <Compile Include="Assets\Scripts\UI\Combat\EffectDetailUI.cs" />

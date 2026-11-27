@@ -108,7 +108,17 @@ public class AdditiveSceneNavigator : MonoBehaviour
     /// </summary>
     private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
     {
-        if (mode != LoadSceneMode.Additive) return;
+        if (mode == LoadSceneMode.Single)
+        {
+            // Khi chuyển cảnh bằng Single (VD: sang LoadingScene hoặc BattleScene),
+            // toàn bộ Scene phụ Additive cũ đã được Unity tự giải phóng.
+            hiddenRootsByScene.Clear();
+            preloadingScenes.Clear();
+            currentSubSceneName = string.Empty;
+            isPreloading = false;
+            isTransitioning = false;
+            return;
+        }
 
         if (preloadingScenes.Contains(scene.name))
         {

@@ -28,8 +28,14 @@ public class UserHeroData
     /// <summary>Cấp độ các kỹ năng [Skill1, Skill2, Ultimate].</summary>
     [FirestoreProperty] public List<int> SkillLvs { get; set; } = new List<int> { 1, 1, 1 };
 
-    /// <summary>Danh sách ID trang bị tướng đang mang.</summary>
+    /// <summary>[Legacy] Danh sách ID trang bị kiểu cũ (không còn dùng cho chỉ số). Giữ để tương thích dữ liệu cũ.</summary>
     [FirestoreProperty] public List<string> EquippedItemIds { get; set; } = new List<string>();
+
+    /// <summary>
+    /// 6 ô trang bị: key = <see cref="EquipSlot"/> (1..6), value = EquipUid của món đang mặc.
+    /// (Không gắn FirestoreProperty vì Firestore chỉ hỗ trợ key chuỗi - parse thủ công qua FromDictionary.)
+    /// </summary>
+    public Dictionary<int, string> EquippedSlots { get; set; } = new Dictionary<int, string>();
 
     public UserHeroData() { }
 
@@ -42,6 +48,49 @@ public class UserHeroData
         Exp = Math.Max(0, exp);
         SkillLvs = new List<int> { 1, 1, 1 };
         EquippedItemIds = new List<string>();
+        EquippedSlots = new Dictionary<int, string>();
+    }
+
+    /// <summary>Lấy EquipUid đang mặc ở một ô (rỗng nếu trống).</summary>
+    public string GetEquippedUid(EquipSlot slot)
+    {
+        if (EquippedSlots == null) return "";
+        return EquippedSlots.TryGetValue((int)slot, out var uid) && uid != null ? uid : "";
+    }
+
+    /// <summary>Gán (hoặc xóa nếu uid rỗng) trang bị ở một ô trong RAM.</summary>
+    public void SetEquippedUid(EquipSlot slot, string uid)
+    {
+        if (EquippedSlots == null) EquippedSlots = new Dictionary<int, string>();
+        if (string.IsNullOrEmpty(uid)) EquippedSlots.Remove((int)slot);
+        else EquippedSlots[(int)slot] = uid;
+    }
+
+    /// <summary>Sao chép 6 ô trang bị (dùng cho tính chỉ số so sánh / xem trước).</summary>
+    public Dictionary<int, string> CloneEquippedSlots()
+    {
+        return EquippedSlots != null
+            ? new Dictionary<int, string>(EquippedSlots)
+            : new Dictionary<int, string>();
+    }
+
+    /// <summary>Phân giải map { "1": uid, ... } từ Firestore/Cloud Function sang Dictionary int-key.</summary>
+    public static Dictionary<int, string> ParseEquippedSlots(object raw)
+    {
+        var result = new Dictionary<int, string>();
+        if (raw is IDictionary<string, object> map)
+        {
+            foreach (var kv in map)
+            {
+                if (kv.Value == null) continue;
+                if (int.TryParse(kv.Key, out int slot) && EquipSlotUtil.IsValid(slot))
+                {
+                    string uid = kv.Value.ToString();
+                    if (!string.IsNullOrEmpty(uid)) result[slot] = uid;
+                }
+            }
+        }
+        return result;
     }
 
     public static UserHeroData FromDictionary(string heroId, IDictionary<string, object> dict)
@@ -64,6 +113,11 @@ public class UserHeroData
         {
             entry.EquippedItemIds = new List<string>();
             foreach (var item in eqList) entry.EquippedItemIds.Add(item.ToString());
+        }
+
+        if (dict.TryGetValue("EquippedSlots", out var slots))
+        {
+            entry.EquippedSlots = ParseEquippedSlots(slots);
         }
 
         return entry;

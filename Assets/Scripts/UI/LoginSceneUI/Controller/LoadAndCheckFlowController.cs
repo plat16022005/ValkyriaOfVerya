@@ -39,12 +39,88 @@ public class LoadAndCheckFlowController : MonoBehaviour
         if (authService == null) authService = FirebaseAuthService.Instance;
 
         view.OnRetryClicked += OnRetryRequested;
+        view.OnServerSelected += HandleServerSelected;
+        view.OnStartGameRequested += HandleStartGameRequested;
+        view.OnEnterGamePanelOpened += HandleEnterGamePanelOpened;
         StartCoroutine(RunFlow());
     }
     private void OnDestroy()
     {
         if (view != null)
+        {
             view.OnRetryClicked -= OnRetryRequested;
+            view.OnServerSelected -= HandleServerSelected;
+            view.OnStartGameRequested -= HandleStartGameRequested;
+            view.OnEnterGamePanelOpened -= HandleEnterGamePanelOpened;
+        }
+    }
+
+    private void HandleEnterGamePanelOpened()
+    {
+        if (view == null) return;
+        if (view.CurrentSelectedServer == null)
+        {
+            LoginFlowService.Instance.GetServerList(
+                servers =>
+                {
+                    if (view == null) return;
+                    view.PopulateServerList(servers);
+                    SyncRemoteServerForCurrentUser();
+                },
+                err => Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải danh sách server: {err}")
+            );
+        }
+        else
+        {
+            SyncRemoteServerForCurrentUser();
+        }
+    }
+
+    private void SyncRemoteServerForCurrentUser()
+    {
+        var currentAuth = authService != null ? authService : FirebaseAuthService.Instance;
+        var currentUser = currentAuth != null ? currentAuth.CurrentUser : null;
+        if (currentUser != null && !string.IsNullOrEmpty(currentUser.UserId))
+        {
+            LoginFlowService.Instance.GetUserProfile(
+                currentUser.UserId,
+                profile =>
+                {
+                    if (view != null && profile != null && !string.IsNullOrEmpty(profile.LastServerId))
+                    {
+                        ServerInfo synced = LoginFlowService.Instance.SyncServerFromRemote(profile.LastServerId, view.CachedServerList);
+                        if (synced != null)
+                        {
+                            view.SetSelectedServer(synced);
+                        }
+                        else
+                        {
+                            view.SelectServerById(profile.LastServerId);
+                        }
+                    }
+                },
+                _ => { }
+            );
+        }
+    }
+
+    private void HandleServerSelected(ServerInfo server)
+    {
+        LoginFlowService.Instance.SelectServer(server);
+    }
+
+    private void HandleStartGameRequested(ServerInfo selectedServer)
+    {
+        LoginFlowService.Instance.VerifyServerAndEnterGame(
+            selectedServer,
+            onServerRefreshed: refreshed =>
+            {
+                if (view != null) view.SetSelectedServer(refreshed);
+            },
+            onBlockedByMaintenance: maintServer =>
+            {
+                if (view != null) view.ShowServerMaintenancePanel(maintServer);
+            });
     }
 
     // ── Retry (từ nút Retry của bất kỳ panel lỗi nào) ───────────────────────
@@ -103,12 +179,12 @@ public class LoadAndCheckFlowController : MonoBehaviour
             var _ = resolvedAuthService.Auth;
         }
 
-        // Tải RemoteGameConfig qua GameConfigRepository (Firestore)
+        // Tải RemoteGameConfig qua LoginFlowService
         bool             fetchDone    = false;
         RemoteGameConfig remoteConfig = null;
         string           fetchError   = null;
 
-        GameConfigRepository.Instance.GetRemoteConfig(
+        LoginFlowService.Instance.GetRemoteConfig(
             onSuccess: cfg   => { remoteConfig = cfg;   fetchDone = true; },
             onFailure: error => { fetchError   = error; fetchDone = true; }
         );
@@ -202,12 +278,12 @@ public class LoadAndCheckFlowController : MonoBehaviour
             Debug.LogWarning($"[LoadAndCheckFlowController] Không thể tải dữ liệu kỹ năng từ Firebase: {skillFetchError}. Đang sử dụng dữ liệu cục bộ.");
         }
 
-        // ── Bước 5c: Tải danh sách Máy chủ từ Firestore (GameConfig/ServerList) ─
+        // ── Bước 5c: Tải danh sách Máy chủ qua LoginFlowService ─
         view.SetSubText("Đang tải danh sách máy chủ...");
         bool serverFetchDone = false;
         System.Collections.Generic.List<ServerInfo> loadedServers = null;
 
-        ServerRepository.Instance.GetServerList(
+        LoginFlowService.Instance.GetServerList(
             onSuccess: sList =>
             {
                 loadedServers = sList;
@@ -256,11 +332,11 @@ public class LoadAndCheckFlowController : MonoBehaviour
         {
             var user = currentAuth.CurrentUser;
 
-            // Kiểm tra trạng thái khóa tài khoản trên Firestore
+            // Kiểm tra trạng thái khóa tài khoản qua LoginFlowService
             bool profileCheckDone = false;
             UserProfile userProfile = null;
 
-            UserRepository.Instance.GetUserProfile(user.UserId,
+            LoginFlowService.Instance.GetUserProfile(user.UserId,
                 p => { userProfile = p; profileCheckDone = true; },
                 _ => { profileCheckDone = true; }
             );
@@ -286,7 +362,15 @@ public class LoadAndCheckFlowController : MonoBehaviour
             // Đồng bộ Server đã chơi gần nhất của tài khoản từ Firestore (nếu có)
             if (userProfile != null && !string.IsNullOrEmpty(userProfile.LastServerId))
             {
-                view.SelectServerById(userProfile.LastServerId);
+                ServerInfo synced = LoginFlowService.Instance.SyncServerFromRemote(userProfile.LastServerId, view.CachedServerList);
+                if (synced != null)
+                {
+                    view.SetSelectedServer(synced);
+                }
+                else
+                {
+                    view.SelectServerById(userProfile.LastServerId);
+                }
             }
 
             if (user.IsAnonymous)

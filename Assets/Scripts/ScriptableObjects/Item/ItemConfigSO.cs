@@ -43,26 +43,11 @@ public class ItemConfigSO : ScriptableObject
     [SerializeField] private int effectValue = 0;
 
     [Header("── 4. Thuộc Tính Trang Bị (Khi Type == Equipment) ──")]
-    [Tooltip("Vị trí trang bị trên người Tướng")]
+    [Tooltip("Vị trí trang bị trên người Tướng (chỉ dùng làm mẫu Tên/Hình ảnh; Phẩm chất và Chỉ số sinh động trên Server)")]
     [SerializeField] private EquipSlot slot = EquipSlot.None;
 
-    [Tooltip("Máu cộng thêm")]
-    [SerializeField] private float bonusHp = 0f;
-
-    [Tooltip("Tấn công cộng thêm")]
-    [SerializeField] private float bonusAtk = 0f;
-
-    [Tooltip("Phòng thủ cộng thêm")]
-    [SerializeField] private float bonusDef = 0f;
-
-    [Tooltip("Tốc độ cộng thêm")]
-    [SerializeField] private float bonusSpeed = 0f;
-
-    [Tooltip("Tỷ lệ Bạo kích cộng thêm (%)")]
-    [SerializeField] private float bonusCritRate = 0f;
-
-    [Tooltip("Sát thương Bạo kích cộng thêm (%)")]
-    [SerializeField] private float bonusCritDamage = 0f;
+    [Tooltip("Mã bộ trang bị (dự phòng cho Hiệu ứng Bộ - để trống nếu không thuộc bộ nào)")]
+    [SerializeField] private string setId = "";
 
     [Header("── 5. Thuộc Tính Mảnh Ghép (Khi Type == Shard) ────")]
     [Tooltip("HeroId của Tướng liên quan (VD: hero_hitomi)")]
@@ -87,12 +72,7 @@ public class ItemConfigSO : ScriptableObject
 
     // Equipment
     public EquipSlot Slot => slot;
-    public float BonusHp => bonusHp;
-    public float BonusAtk => bonusAtk;
-    public float BonusDef => bonusDef;
-    public float BonusSpeed => bonusSpeed;
-    public float BonusCritRate => bonusCritRate;
-    public float BonusCritDamage => bonusCritDamage;
+    public string SetId => setId;
 
     // Shard
     public string TargetHeroId => targetHeroId;
@@ -119,33 +99,7 @@ public class ItemConfigSO : ScriptableObject
     /// </summary>
     public string GetSlotDisplayName()
     {
-        switch (slot)
-        {
-            case EquipSlot.Weapon: return "Vũ Khí";
-            case EquipSlot.Helmet: return "Mũ";
-            case EquipSlot.Armor: return "Áo Giáp";
-            case EquipSlot.Boots: return "Giày";
-            case EquipSlot.Accessory: return "Phụ Kiện";
-            default: return "Chung";
-        }
-    }
-
-    /// <summary>
-    /// Tạo chuỗi tóm tắt chỉ số cộng thêm của Trang bị (VD: "ATK +150 | Crit +5%").
-    /// </summary>
-    public string FormatStatsSummary()
-    {
-        if (type != ItemType.Equipment) return string.Empty;
-
-        var parts = new System.Collections.Generic.List<string>();
-        if (bonusHp > 0) parts.Add($"HP +{bonusHp:N0}");
-        if (bonusAtk > 0) parts.Add($"ATK +{bonusAtk:N0}");
-        if (bonusDef > 0) parts.Add($"DEF +{bonusDef:N0}");
-        if (bonusSpeed > 0) parts.Add($"SPD +{bonusSpeed:N0}");
-        if (bonusCritRate > 0) parts.Add($"Crit +{bonusCritRate:0.#}%");
-        if (bonusCritDamage > 0) parts.Add($"Crit Dmg +{bonusCritDamage:0.#}%");
-
-        return parts.Count > 0 ? string.Join(" | ", parts) : "Không có chỉ số";
+        return EquipSlotUtil.GetDisplayName(slot);
     }
 
     /// <summary>
@@ -167,12 +121,7 @@ public class ItemConfigSO : ScriptableObject
         clone.consumableType = this.consumableType;
         clone.effectValue = this.effectValue;
         clone.slot = this.slot;
-        clone.bonusHp = this.bonusHp;
-        clone.bonusAtk = this.bonusAtk;
-        clone.bonusDef = this.bonusDef;
-        clone.bonusSpeed = this.bonusSpeed;
-        clone.bonusCritRate = this.bonusCritRate;
-        clone.bonusCritDamage = this.bonusCritDamage;
+        clone.setId = this.setId;
         clone.targetHeroId = this.targetHeroId;
         clone.requiredShardsToSummon = this.requiredShardsToSummon;
         return clone;
@@ -211,12 +160,7 @@ public class ItemConfigSO : ScriptableObject
         {
             this.slot = (EquipSlot)remote.Slot;
         }
-        this.bonusHp = remote.BonusHp;
-        this.bonusAtk = remote.BonusAtk;
-        this.bonusDef = remote.BonusDef;
-        this.bonusSpeed = remote.BonusSpeed;
-        this.bonusCritRate = remote.BonusCritRate;
-        this.bonusCritDamage = remote.BonusCritDamage;
+        this.setId = remote.SetId ?? "";
 
         if (!string.IsNullOrEmpty(remote.TargetHeroId)) this.targetHeroId = remote.TargetHeroId;
         if (remote.RequiredShardsToSummon > 0) this.requiredShardsToSummon = remote.RequiredShardsToSummon;

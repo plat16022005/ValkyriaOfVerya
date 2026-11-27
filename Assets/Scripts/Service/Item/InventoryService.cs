@@ -541,6 +541,72 @@ public class InventoryService
     }
 
     /// <summary>
+    /// Tính tổng lượng EXP còn thiếu để Tướng đạt trần cấp độ (maxLevel) theo phẩm chất hiện tại.
+    /// Khi chạm trần maxLevel, EXP dư bằng 0.
+    /// </summary>
+    public int GetRemainingExpToMaxLevel(int currentLevel, int currentExp, int maxLevel)
+    {
+        if (currentLevel >= maxLevel) return 0;
+        long totalNeeded = -Mathf.Max(0, currentExp);
+        for (int lv = currentLevel; lv < maxLevel; lv++)
+        {
+            totalNeeded += (long)lv * 1000L;
+        }
+        return (int)Mathf.Max(0L, Math.Min(int.MaxValue, totalNeeded));
+    }
+
+    /// <summary>
+    /// Giới hạn danh sách thẻ EXP sao cho chỉ tiêu thụ đúng số lượng tối đa cần thiết để đạt trần cấp độ (maxLevel),
+    /// không bao giờ trừ lố thẻ dư thừa của người chơi.
+    /// </summary>
+    public Dictionary<string, int> ClampExpItemsToLevelCap(string heroId, Dictionary<string, int> requestedItems)
+    {
+        var clamped = new Dictionary<string, int>();
+        if (string.IsNullOrEmpty(heroId) || requestedItems == null || requestedItems.Count == 0)
+        {
+            return clamped;
+        }
+
+        var hero = PlayerDataManager.Instance != null && PlayerDataManager.Instance.Heroes != null
+            ? PlayerDataManager.Instance.Heroes.GetHero(heroId)
+            : null;
+        if (hero == null) return clamped;
+
+        int maxLevel = HeroQualityConfig.GetMaxLevel(hero.Quality);
+        int remainingNeeded = GetRemainingExpToMaxLevel(hero.Level, hero.Exp, maxLevel);
+        if (remainingNeeded <= 0) return clamped;
+
+        var sortedItemIds = new List<string>(requestedItems.Keys);
+        sortedItemIds.Sort((a, b) => GetExpValueForItem(b).CompareTo(GetExpValueForItem(a)));
+
+        int accumulatedExp = 0;
+        foreach (var itemId in sortedItemIds)
+        {
+            if (string.IsNullOrEmpty(itemId)) continue;
+            int reqQty = requestedItems[itemId];
+            if (reqQty <= 0) continue;
+
+            int owned = GetItemCount(itemId);
+            int availableQty = Mathf.Min(reqQty, owned);
+            if (availableQty <= 0) continue;
+
+            int expPerCard = Mathf.Max(1, GetExpValueForItem(itemId));
+            int stillNeeded = remainingNeeded - accumulatedExp;
+            if (stillNeeded <= 0) break;
+
+            int maxNeededQty = (stillNeeded + expPerCard - 1) / expPerCard;
+            int useQty = Mathf.Min(availableQty, maxNeededQty);
+            if (useQty > 0)
+            {
+                clamped[itemId] = useQty;
+                accumulatedExp += useQty * expPerCard;
+            }
+        }
+
+        return clamped;
+    }
+
+    /// <summary>
     /// Nâng cấp Tướng bằng loạt thẻ EXP (Batch Level Up) với một nút bấm Xác Nhận.
     /// Tự động trừ vật phẩm trong Singleton, ghi lên Firestore và trả về kết quả so sánh chỉ số.
     /// </summary>
@@ -560,17 +626,6 @@ public class InventoryService
             return;
         }
 
-        // Kiểm tra kho đồ
-        foreach (var kvp in itemsToUse)
-        {
-            if (kvp.Value <= 0) continue;
-            if (!HasEnoughItem(kvp.Key, kvp.Value))
-            {
-                onComplete?.Invoke(false, null, $"Số lượng thẻ {kvp.Key} trong túi không đủ.");
-                return;
-            }
-        }
-
         int oldLevel = hero.Level;
         int oldExp = hero.Exp;
         int maxLevel = HeroQualityConfig.GetMaxLevel(hero.Quality);
@@ -582,6 +637,26 @@ public class InventoryService
             onComplete?.Invoke(false, null, hint);
             return;
         }
+
+        // Kiểm tra kho đồ
+        foreach (var kvp in itemsToUse)
+        {
+            if (kvp.Value <= 0) continue;
+            if (!HasEnoughItem(kvp.Key, kvp.Value))
+            {
+                onComplete?.Invoke(false, null, $"Số lượng thẻ {kvp.Key} trong túi không đủ.");
+                return;
+            }
+        }
+
+        // Cắt lượng thẻ dư thừa vượt quá giới hạn cấp độ tối đa để không trừ lố thẻ của người chơi
+        itemsToUse = ClampExpItemsToLevelCap(heroId, itemsToUse);
+        if (itemsToUse.Count == 0)
+        {
+            onComplete?.Invoke(false, null, "Số lượng thẻ EXP chọn không hợp lệ hoặc tướng đã đạt giới hạn cấp.");
+            return;
+        }
+
         long oldCp = playerMgr.GetHeroCombatPower(heroId);
 
         string serverId = GetCurrentServerId();
@@ -666,7 +741,10 @@ public class InventoryService
                 var baseConfig = playerMgr.ResolveHeroStats(heroId);
                 int star = hero != null ? hero.Star : 1;
                 int quality = hero != null ? hero.Quality : 0;
-                var oldUserData = new UserHeroData(heroId, oldLevel, star, 0, quality);
+                var oldUserData = new UserHeroData(heroId, oldLevel, star, 0, quality)
+                {
+                    EquippedSlots = hero.CloneEquippedSlots()
+                };
                 var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
                 var newRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, hero) : null;
 
@@ -730,7 +808,10 @@ public class InventoryService
         }
 
         var baseConfig = playerMgr.ResolveHeroStats(heroId);
-        var oldUserData = new UserHeroData(heroId, hero.Level, hero.Star, hero.Exp, oldQuality);
+        var oldUserData = new UserHeroData(heroId, hero.Level, hero.Star, hero.Exp, oldQuality)
+        {
+            EquippedSlots = hero.CloneEquippedSlots()
+        };
         var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
         long oldCp = playerMgr.GetHeroCombatPower(heroId);
 
@@ -837,7 +918,10 @@ public class InventoryService
             return;
         }
 
-        var oldUserData = new UserHeroData(heroId, hero.Level, oldStar, hero.Exp, hero.Quality);
+        var oldUserData = new UserHeroData(heroId, hero.Level, oldStar, hero.Exp, hero.Quality)
+        {
+            EquippedSlots = hero.CloneEquippedSlots()
+        };
         var oldRuntime = baseConfig != null ? HeroStatService.CreateRuntimeStats(baseConfig, oldUserData) : null;
         long oldCp = playerMgr.GetHeroCombatPower(heroId);
 
@@ -973,7 +1057,7 @@ public class InventoryService
         return defaultRemaining;
     }
 
-    private int GetExpValueForItem(string itemId)
+    public int GetExpValueForItem(string itemId)
     {
         var config = ItemDatabaseSO.Instance != null ? ItemDatabaseSO.Instance.GetItem(itemId) : null;
         if (config != null && config.EffectValue > 0) return config.EffectValue;

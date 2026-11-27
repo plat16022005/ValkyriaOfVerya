@@ -11,6 +11,26 @@ const HIGH_TIERS = ["UR", "SSR"];
 const DEFAULT_ITEM_STANDARD_TICKET = "item_04";
 const DEFAULT_ITEM_PREMIUM_TICKET = "item_05";
 
+// Xác suất mặc định: 60% ra Mảnh tướng, 40% ra Tướng hoàn chỉnh
+const DEFAULT_SHARD_DROP_PROBABILITY = 0.60;
+
+// Phân bổ tỷ lệ phẩm chất bên trong 60% nhánh Mảnh tướng (R: 70%, SR: 25%, SSR: 5%, UR: 1% nếu có trong Pool)
+// Tương ứng xác suất tổng thể: Mảnh R = 42%, Mảnh SR = 15%, Mảnh SSR = 3% (Tổng = 60%)
+const DEFAULT_SHARD_RARITY_WEIGHTS = {
+  UR: 0.01,
+  SSR: 0.05,
+  SR: 0.25,
+  R: 0.70,
+};
+
+// Số lượng mảnh nhận được khi quay trúng trực tiếp Mảnh tướng theo từng phẩm chất
+const DEFAULT_DIRECT_SHARD_AMOUNTS = {
+  R: 5,
+  SR: 5,
+  SSR: 5,
+  UR: 5,
+};
+
 /**
  * Lấy Firestore instance theo Server ID Sharding.
  * @param {string} serverId Mã server shard (VD: "server-1").
@@ -245,6 +265,56 @@ function buildNormalizedRates(rawRates, pool) {
     rates[TIER_ORDER[i]] /= sum;
   }
   return rates;
+}
+
+/**
+ * Chuẩn hóa tỷ lệ rơi Mảnh tướng theo từng bậc hiếm (R / SR / SSR / UR) bên trong nhánh 60% Mảnh tướng.
+ * Nếu Banner không cấu hình ShardRarityRates riêng, sử dụng DEFAULT_SHARD_RARITY_WEIGHTS (R: 70%, SR: 25%, SSR: 5%).
+ * @param {Object|null} rawShardRates Map ShardRarityRates từ Banner config (tùy chọn).
+ * @param {Object} pool Pool tướng đã chuẩn hóa của Banner.
+ * @return {Object} Tỷ lệ mảnh đã chuẩn hóa (tổng bằng 1.0 trên các bậc có trong Pool).
+ */
+function buildNormalizedShardRates(rawShardRates, pool) {
+  const sourceRates = (rawShardRates && typeof rawShardRates === "object" &&
+      Object.keys(rawShardRates).length > 0) ?
+    rawShardRates : DEFAULT_SHARD_RARITY_WEIGHTS;
+  return buildNormalizedRates(sourceRates, pool);
+}
+
+/**
+ * Quay chọn phẩm chất của Mảnh tướng khi lượt quay rơi vào nhánh 60% Mảnh tướng.
+ * @param {Object} shardRates Tỷ lệ mảnh đã chuẩn hóa theo bậc hiếm.
+ * @param {Object} pool Pool theo 4 bậc.
+ * @return {string} Bậc mảnh trúng thưởng ("R"|"SR"|"SSR"|"UR").
+ */
+function rollShardTier(shardRates, pool) {
+  const draw = cryptoRandom();
+  let rolledTier = "R";
+  let cumulative = 0;
+
+  for (let i = 0; i < TIER_ORDER.length; i++) {
+    const tier = TIER_ORDER[i];
+    if (!pool[tier] || pool[tier].length === 0) continue;
+    cumulative += shardRates[tier] || 0;
+    rolledTier = tier;
+    if (draw < cumulative) break;
+  }
+
+  return rolledTier;
+}
+
+/**
+ * Xác định số lượng mảnh nhận được khi quay trúng trực tiếp Mảnh tướng.
+ * @param {string} tier Bậc hiếm của mảnh ("R"|"SR"|"SSR"|"UR").
+ * @param {Object|null} customAmounts Map ShardDropAmounts trên Banner (tùy chọn).
+ * @return {number} Số lượng mảnh nhận được (>= 1).
+ */
+function resolveDirectShardDropAmount(tier, customAmounts) {
+  if (customAmounts && typeof customAmounts === "object") {
+    const customVal = Math.floor(Number(getIgnoreCase(customAmounts, tier)) || 0);
+    if (customVal > 0) return customVal;
+  }
+  return DEFAULT_DIRECT_SHARD_AMOUNTS[tier] || 5;
 }
 
 /**
@@ -489,6 +559,13 @@ exports.rollHeroGacha = onCall(async (request) => {
     }
 
     const baseRates = buildNormalizedRates(banner.RarityRates || {}, pool);
+    const shardRates = buildNormalizedShardRates(banner.ShardRarityRates || null, pool);
+    const rawShardProb = banner.ShardDropRate !== undefined ?
+      Number(banner.ShardDropRate) : DEFAULT_SHARD_DROP_PROBABILITY;
+    const shardDropProbability = Number.isFinite(rawShardProb) ?
+      Math.min(1, Math.max(0, rawShardProb)) : DEFAULT_SHARD_DROP_PROBABILITY;
+    const shardDropAmountsCfg = banner.ShardDropAmounts || null;
+
     const pityCfg = banner.Pity || {};
     const sharedPityGroup = String(pityCfg.SharedPityGroup || bannerId).trim() || bannerId;
     const maxTotalRolls = Math.max(0, Math.floor(Number(banner.MaxTotalRolls) || 0));
@@ -616,77 +693,138 @@ exports.rollHeroGacha = onCall(async (request) => {
         throw new HttpsError("failed-precondition", "Cấu hình chi phí Banner chưa hợp lệ.");
       }
 
-      // 3. Quay từng lượt theo RNG + Pity
+      // 3. Quay từng lượt theo RNG (60% Mảnh tướng / 40% Tướng hoàn chỉnh) + Pity
+      // Khi mở x10 (rollCount > 1), chắc chắn ra ít nhất 1 Tướng hoàn chỉnh nằm trong Pool SR
       const results = [];
       const newHeroesAdded = {};
+      const hardPityCount = Math.max(0, Math.floor(Number(pityCfg.HardPityCount) || 0));
+      const guaranteedSrEvery = Math.max(0, Math.floor(Number(pityCfg.GuaranteedSrEvery) || 0));
+      const isMultiRoll = rollCount > 1;
+      const hasSrPool = Array.isArray(pool.SR) && pool.SR.length > 0;
+      let hasFullSrHeroInBatch = false;
 
       for (let i = 0; i < rollCount; i++) {
         const nextSsrPity = groupState.SsrPityCounter + 1;
         const nextSrPity = groupState.SrPityCounter + 1;
+        const isHardPityRoll = hardPityCount > 0 && nextSsrPity >= hardPityCount;
 
-        const rolledTier = rollTierWithPity(baseRates, pool, pityCfg, nextSsrPity, nextSrPity);
-        const picked = pickHeroFromTier(rolledTier, pool[rolledTier], rateUpSet, pityCfg, groupState);
-        const pulledHeroId = picked && picked.heroEntry ? picked.heroEntry.HeroId : "";
+        // Kiểm tra điều kiện ép chắc chắn ra Tướng hoàn chỉnh thuộc Pool SR khi quay x10
+        const nextRollWillBeHardPity = hardPityCount > 0 && (nextSsrPity + 1) >= hardPityCount;
+        const isLastSlotForMultiSrGuarantee = isMultiRoll && hasSrPool && !hasFullSrHeroInBatch &&
+          (i === rollCount - 1 || (i === rollCount - 2 && nextRollWillBeHardPity));
+        const isSrPityRoll = guaranteedSrEvery > 0 && nextSrPity >= guaranteedSrEvery && hasSrPool;
+        const forceSrPoolHero = !isHardPityRoll && isLastSlotForMultiSrGuarantee;
+
+        // Quyết định nhánh phần thưởng: 60% ra Mảnh tướng, 40% ra Tướng
+        // (Các lượt Hard Pity, SR Pity hoặc lượt bảo hiểm Tướng SR của x10 luôn đảm bảo ra Tướng hoàn chỉnh)
+        const isShardDrop = !isHardPityRoll && !forceSrPoolHero && !isSrPityRoll &&
+          (cryptoRandom() < shardDropProbability);
+
+        let rolledTier = "R";
+        let picked = null;
+        let pulledHeroId = "";
+        const pityCountAtRoll = nextSsrPity;
+
+        if (isShardDrop) {
+          // Nhánh 60%: Quay bậc hiếm của Mảnh tướng (R / SR / SSR có tỷ lệ riêng biệt)
+          rolledTier = rollShardTier(shardRates, pool);
+          const tierPool = pool[rolledTier] || [];
+          const pickedEntry = pickWeightedEntry(tierPool);
+          pulledHeroId = pickedEntry ? pickedEntry.HeroId : "";
+          picked = {
+            heroEntry: pickedEntry,
+            isRateUp: pickedEntry ? rateUpSet.has(normalizeHeroKey(pickedEntry.HeroId)) : false,
+          };
+
+          // Lượt ra Mảnh tướng vẫn tích lũy bộ đếm Pity Tướng để không làm mất bảo hiểm của người chơi
+          groupState.SsrPityCounter = nextSsrPity;
+          groupState.SrPityCounter = nextSrPity;
+        } else {
+          // Nhánh 40% (hoặc lượt bảo hiểm): Quay Tướng hoàn chỉnh
+          if (forceSrPoolHero) {
+            rolledTier = "SR";
+          } else {
+            rolledTier = rollTierWithPity(baseRates, pool, pityCfg, nextSsrPity, nextSrPity);
+          }
+
+          picked = pickHeroFromTier(rolledTier, pool[rolledTier], rateUpSet, pityCfg, groupState);
+          pulledHeroId = picked && picked.heroEntry ? picked.heroEntry.HeroId : "";
+
+          if (rolledTier === "SR") {
+            hasFullSrHeroInBatch = true;
+          }
+
+          if (rolledTier === "UR" || rolledTier === "SSR") {
+            groupState.SsrPityCounter = 0;
+            groupState.SrPityCounter = 0;
+          } else if (rolledTier === "SR") {
+            groupState.SsrPityCounter = nextSsrPity;
+            groupState.SrPityCounter = 0;
+          } else {
+            groupState.SsrPityCounter = nextSsrPity;
+            groupState.SrPityCounter = nextSrPity;
+          }
+        }
+
         if (!pulledHeroId) {
           throw new HttpsError("internal", `Pool bậc ${rolledTier} không hợp lệ.`);
         }
 
-        const pityCountAtRoll = nextSsrPity;
-        if (rolledTier === "UR" || rolledTier === "SSR") {
-          groupState.SsrPityCounter = 0;
-          groupState.SrPityCounter = 0;
-        } else if (rolledTier === "SR") {
-          groupState.SsrPityCounter = nextSsrPity;
-          groupState.SrPityCounter = 0;
-        } else {
-          groupState.SsrPityCounter = nextSsrPity;
-          groupState.SrPityCounter = nextSrPity;
-        }
         groupState.TotalRolls += 1;
 
         const canonicalKey = normalizeHeroKey(pulledHeroId);
-        const isNewHero = !ownedHeroSet.has(canonicalKey);
+        let isNewHero = false;
         let convertedShardItemId = "";
         let convertedShardAmount = 0;
         let convertedBonusItemId = "";
         let convertedBonusQty = 0;
 
-        if (isNewHero) {
-          ownedHeroSet.add(canonicalKey);
-          const heroDocKey = pulledHeroId;
-          newHeroesAdded[heroDocKey] = {
-            HeroId: heroDocKey,
-            Level: 1,
-            Star: 1,
-            Quality: 0,
-            Exp: 0,
-            SkillLvs: [1, 1, 1],
-            EquippedItemIds: [],
-          };
+        if (isShardDrop) {
+          // Nhận trực tiếp Mảnh tướng vào túi đồ
+          convertedShardAmount = resolveDirectShardDropAmount(rolledTier, shardDropAmountsCfg);
+          convertedShardItemId = shardItemByHeroKey[canonicalKey] || `shard_${toCanonicalHeroId(pulledHeroId)}`;
+          workingInv[convertedShardItemId] = (workingInv[convertedShardItemId] || 0) + convertedShardAmount;
         } else {
-          const dupRule = getIgnoreCase(dupConfig, rolledTier) || {};
-          const shardCfg = shardConfigByHeroKey[canonicalKey] || null;
-          // Nhận 50% số lượng mảnh cần thiết để ghép nhân vật đó (RequiredShardsToSummon)
-          convertedShardAmount = getDuplicateShardAmount(
-              {Rarity: rolledTier},
-              shardCfg,
-          );
-          convertedBonusItemId = String(getIgnoreCase(dupRule, "BonusItemId") || "").trim();
-          convertedBonusQty = Math.max(0, Math.floor(Number(getIgnoreCase(dupRule, "BonusQty")) || 0));
+          isNewHero = !ownedHeroSet.has(canonicalKey);
+          if (isNewHero) {
+            ownedHeroSet.add(canonicalKey);
+            const heroDocKey = pulledHeroId;
+            newHeroesAdded[heroDocKey] = {
+              HeroId: heroDocKey,
+              Level: 1,
+              Star: 1,
+              Quality: 0,
+              Exp: 0,
+              SkillLvs: [1, 1, 1],
+              EquippedItemIds: [],
+            };
+          } else {
+            const dupRule = getIgnoreCase(dupConfig, rolledTier) || {};
+            const shardCfg = shardConfigByHeroKey[canonicalKey] || null;
+            // Trùng tướng hoàn chỉnh -> Nhận 50% số lượng mảnh cần thiết để ghép nhân vật đó
+            convertedShardAmount = getDuplicateShardAmount(
+                {Rarity: rolledTier},
+                shardCfg,
+            );
+            convertedBonusItemId = String(getIgnoreCase(dupRule, "BonusItemId") || "").trim();
+            convertedBonusQty = Math.max(0, Math.floor(Number(getIgnoreCase(dupRule, "BonusQty")) || 0));
 
-          if (convertedShardAmount > 0) {
-            convertedShardItemId = shardItemByHeroKey[canonicalKey] || `shard_${toCanonicalHeroId(pulledHeroId)}`;
-            workingInv[convertedShardItemId] = (workingInv[convertedShardItemId] || 0) + convertedShardAmount;
-          }
-          if (convertedBonusItemId && convertedBonusQty > 0) {
-            workingInv[convertedBonusItemId] = (workingInv[convertedBonusItemId] || 0) + convertedBonusQty;
+            if (convertedShardAmount > 0) {
+              convertedShardItemId = shardItemByHeroKey[canonicalKey] || `shard_${toCanonicalHeroId(pulledHeroId)}`;
+              workingInv[convertedShardItemId] = (workingInv[convertedShardItemId] || 0) + convertedShardAmount;
+            }
+            if (convertedBonusItemId && convertedBonusQty > 0) {
+              workingInv[convertedBonusItemId] = (workingInv[convertedBonusItemId] || 0) + convertedBonusQty;
+            }
           }
         }
 
         results.push({
+          RewardType: isShardDrop ? "shard" : "hero",
+          IsShardDrop: isShardDrop,
           HeroId: pulledHeroId,
           Rarity: rolledTier,
-          IsRateUp: Boolean(picked.isRateUp),
+          IsRateUp: Boolean(picked && picked.isRateUp),
           IsNewHero: isNewHero,
           ConvertedShardItemId: convertedShardItemId,
           ConvertedShardAmount: convertedShardAmount,

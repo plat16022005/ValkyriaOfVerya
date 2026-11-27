@@ -2,11 +2,10 @@ using System;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
-using UnityEngine.SceneManagement;
 
 /// <summary>
 /// [View] Quản lý toàn bộ UI references của Login Scene bao gồm các panel Đăng nhập, Đăng ký và Quên mật khẩu.
-/// Chỉ chịu trách nhiệm <b>hiển thị</b> — không chứa bất kỳ logic nghiệp vụ nào.
+/// Chỉ chịu trách nhiệm <b>hiển thị</b> và phát sự kiện thao tác người dùng — tuyệt đối không chứa logic nghiệp vụ hay gọi Service/Repository.
 /// </summary>
 public class LoginSceneView : MonoBehaviour
 {
@@ -152,6 +151,12 @@ public class LoginSceneView : MonoBehaviour
     public event Action OnOpenTermsClicked;
     public event Action OnOpenPolicyClicked;
     public event Action OnBannedViewTermsClicked;
+    public event Action<ServerInfo> OnServerSelected;
+    public event Action<ServerInfo> OnStartGameRequested;
+    public event Action OnEnterGamePanelOpened;
+
+    public ServerInfo CurrentSelectedServer => currentSelectedServer;
+    public System.Collections.Generic.List<ServerInfo> CachedServerList => cachedServerList;
 
     // ─────────────────────────────────────────────────────────────────────────
     private void Awake()
@@ -668,39 +673,7 @@ public class LoginSceneView : MonoBehaviour
         SetPanelActive(panelLogin, false);
         SetPanelActive(EnterGame, true);
 
-        if (currentSelectedServer == null)
-        {
-            ServerRepository.Instance.GetServerList(
-                servers =>
-                {
-                    PopulateServerList(servers);
-                    SyncRemoteServerForCurrentUser();
-                },
-                err => Debug.LogWarning($"[LoginSceneView] Không thể tải danh sách server: {err}")
-            );
-        }
-        else
-        {
-            SyncRemoteServerForCurrentUser();
-        }
-    }
-
-    private void SyncRemoteServerForCurrentUser()
-    {
-        var currentUser = FirebaseAuthService.Instance?.CurrentUser;
-        if (currentUser != null && !string.IsNullOrEmpty(currentUser.UserId))
-        {
-            UserRepository.Instance.GetUserProfile(currentUser.UserId,
-                profile =>
-                {
-                    if (profile != null && !string.IsNullOrEmpty(profile.LastServerId))
-                    {
-                        SelectServerById(profile.LastServerId);
-                    }
-                },
-                _ => { }
-            );
-        }
+        OnEnterGamePanelOpened?.Invoke();
     }
 
     public void ShowLoginStateAfterLogout()
@@ -873,11 +846,11 @@ public class LoginSceneView : MonoBehaviour
             selectedServerStatusImage.color = server.IsMaintenance ? maintenanceStatusColor : GetStatusColor(server.Status);
         }
 
-        PlayerSessionManager.Instance.SetSelectedServer(server);
+        OnServerSelected?.Invoke(server);
     }
 
     /// <summary>
-    /// Đồng bộ lại server hiển thị từ dữ liệu tài khoản Firestore (LastServerId).
+    /// Đồng bộ lại server hiển thị theo ServerId (hoặc ServerInfo đã được Controller đồng bộ).
     /// </summary>
     public void SelectServerById(string serverId)
     {
@@ -891,20 +864,6 @@ public class LoginSceneView : MonoBehaviour
                 SetSelectedServer(target);
                 return;
             }
-        }
-
-        PlayerSessionManager.Instance.SyncServerFromRemote(serverId, cachedServerList);
-        if (selectedServerNameText != null)
-        {
-            var curServer = PlayerSessionManager.Instance.CurrentServer;
-            bool isMaint = curServer != null && curServer.IsMaintenance;
-            selectedServerNameText.text = isMaint ? $"{PlayerSessionManager.Instance.CurrentServerName} (Bảo trì)" : PlayerSessionManager.Instance.CurrentServerName;
-        }
-
-        if (selectedServerStatusImage != null && PlayerSessionManager.Instance.CurrentServer != null)
-        {
-            var curServer = PlayerSessionManager.Instance.CurrentServer;
-            selectedServerStatusImage.color = curServer.IsMaintenance ? maintenanceStatusColor : GetStatusColor(curServer.Status);
         }
     }
 
@@ -1052,112 +1011,13 @@ public class LoginSceneView : MonoBehaviour
         }
     }
 
-    private bool isCheckingServerBeforeStart = false;
-
+    /// <summary>
+    /// [UI Button Callback] Được gắn trên nút Bắt Đầu / EnterGame trong SampleScene.
+    /// Chỉ phát sự kiện <see cref="OnStartGameRequested"/> lên Controller xử lý.
+    /// </summary>
     public void StartGame()
     {
-        if (isCheckingServerBeforeStart) return;
-
-        if (currentSelectedServer == null)
-        {
-            string sId = PlayerSessionManager.Instance.CurrentServerId;
-            string sName = PlayerSessionManager.Instance.CurrentServerName;
-            Debug.Log($"[LoginSceneView] Bắt đầu vào game với Server: {sId} ({sName})");
-            TransitionToGame();
-            return;
-        }
-
-        isCheckingServerBeforeStart = true;
-        Debug.Log($"[LoginSceneView] Đang kiểm tra trạng thái thời gian thực máy chủ '{currentSelectedServer.ServerId}' trước khi vào game...");
-
-        // Kiểm tra realtime trạng thái máy chủ từ ServerConfig/Config trên Firestore
-        ServerRepository.Instance.SyncServerMaintenanceStatus(currentSelectedServer, refreshedServer =>
-        {
-            isCheckingServerBeforeStart = false;
-
-            if (refreshedServer == null)
-            {
-                refreshedServer = currentSelectedServer;
-            }
-            else
-            {
-                currentSelectedServer = refreshedServer;
-                SetSelectedServer(refreshedServer);
-            }
-
-            // Nếu máy chủ đang trong trạng thái bảo trì
-            if (refreshedServer.IsMaintenance)
-            {
-                // Chỉ kiểm tra Whitelist bằng cách đọc trực tiếp UserProfile mới nhất từ Firestore (không tin bộ nhớ đệm Singleton)
-                string currentUid = FirebaseAuthService.Instance != null && FirebaseAuthService.Instance.CurrentUser != null
-                    ? FirebaseAuthService.Instance.CurrentUser.UserId
-                    : "";
-
-                if (refreshedServer.AllowTesterWhitelist && !string.IsNullOrEmpty(currentUid))
-                {
-                    isCheckingServerBeforeStart = true;
-                    UserRepository.Instance.GetUserProfile(currentUid,
-                        freshProfile =>
-                        {
-                            isCheckingServerBeforeStart = false;
-                            bool isWhitelistUser = freshProfile != null && !freshProfile.IsBanned && (
-                                string.Equals(freshProfile.Role, "admin", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(freshProfile.Role, "tester", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(freshProfile.Role, "whitelist", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(freshProfile.Role, "developer", StringComparison.OrdinalIgnoreCase) ||
-                                string.Equals(freshProfile.Role, "manager", StringComparison.OrdinalIgnoreCase)
-                            );
-
-                            if (isWhitelistUser)
-                            {
-                                Debug.Log($"[LoginSceneView] Máy chủ '{refreshedServer.Name}' đang bảo trì, xác thực Firestore cho phép [{freshProfile.Username ?? freshProfile.UserId}] (Role: {freshProfile.Role}) truy cập.");
-                                PlayerSessionManager.Instance.SetSelectedServer(refreshedServer);
-                                TransitionToGame();
-                                return;
-                            }
-
-                            Debug.LogWarning($"[LoginSceneView] Máy chủ '{refreshedServer.Name}' đang bảo trì. Chặn vào game.");
-                            ShowServerMaintenancePanel(refreshedServer);
-                        },
-                        err =>
-                        {
-                            isCheckingServerBeforeStart = false;
-                            Debug.LogWarning($"[LoginSceneView] Không thể xác thực Whitelist từ Firestore ({err}). Chặn vào game.");
-                            ShowServerMaintenancePanel(refreshedServer);
-                        });
-                    return;
-                }
-
-                // Không được phép vào game: CHẶN VÀ HIỂN THỊ BẢNG THÔNG BÁO BẢO TRÌ
-                Debug.LogWarning($"[LoginSceneView] Máy chủ '{refreshedServer.Name}' đang bảo trì. Chặn vào game.");
-                ShowServerMaintenancePanel(refreshedServer);
-                return;
-            }
-
-            // Máy chủ hoạt động bình thường: Cho phép vào game
-            PlayerSessionManager.Instance.SetSelectedServer(refreshedServer);
-            string activeId = PlayerSessionManager.Instance.CurrentServerId;
-            string activeName = PlayerSessionManager.Instance.CurrentServerName;
-            Debug.Log($"[LoginSceneView] Bắt đầu vào game thành công với Server: {activeId} ({activeName})");
-
-            TransitionToGame();
-        });
-    }
-
-    /// <summary>
-    /// Điều hướng vào game qua màn hình LoadingScene để nạp 6 Document người chơi.
-    /// Nếu LoadingScene chưa có trong Build Settings thì tự động fallback vào LobbyScene.
-    /// </summary>
-    private void TransitionToGame()
-    {
-        if (Application.CanStreamedLevelBeLoaded("LoadingScene"))
-        {
-            SceneManager.LoadScene("LoadingScene");
-        }
-        else
-        {
-            SceneManager.LoadScene("LobbyScene");
-        }
+        OnStartGameRequested?.Invoke(currentSelectedServer);
     }
 }
 

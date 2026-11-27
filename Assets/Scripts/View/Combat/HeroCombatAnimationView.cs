@@ -1881,17 +1881,11 @@ public class HeroCombatAnimationView : MonoBehaviour
         if (string.IsNullOrWhiteSpace(path)) return null;
         path = path.Trim();
 
-        int resIdx = path.IndexOf("Resources/", StringComparison.OrdinalIgnoreCase);
-        if (resIdx >= 0) path = path.Substring(resIdx + "Resources/".Length);
-        if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase)) path = path.Substring(0, path.Length - ".prefab".Length);
-
-        // 1. TÃ¬m trong Resources
-        GameObject loaded = Resources.Load<GameObject>(path)
-                         ?? Resources.Load<GameObject>("VFX/" + path)
-                         ?? Resources.Load<GameObject>("Prefabs/VFX/" + path);
+        // 1. Truy xuất tức thì từ bộ nhớ đệm RAM (CombatResourceCache)
+        GameObject loaded = CombatResourceCache.GetVfxPrefab(path);
 
 #if UNITY_EDITOR
-        // 2. TÃ¬m trong AssetDatabase náº¿u Ä‘ang cháº¡y trong Unity Editor
+        // 2. Tìm trong AssetDatabase nếu đang chạy trong Unity Editor và lưu vào RAM
         if (loaded == null)
         {
             string fileName = System.IO.Path.GetFileNameWithoutExtension(path);
@@ -1900,6 +1894,10 @@ public class HeroCombatAnimationView : MonoBehaviour
             {
                 string assetPath = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[0]);
                 loaded = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+                if (loaded != null)
+                {
+                    CombatResourceCache.RegisterVfxPrefab(path, loaded);
+                }
             }
         }
 #endif
@@ -2522,8 +2520,9 @@ public class HeroCombatAnimationView : MonoBehaviour
         GameObject prefab = defaultDashAuraPrefab;
         if (prefab == null)
         {
-            prefab = Resources.Load<GameObject>("VFX/VFX_Dash_Tunnel_Default")
-                  ?? Resources.Load<GameObject>("VFX/VFX_UniversalThrust_Pierce");
+            prefab = CombatResourceCache.GetVfxPrefab("VFX/VFX_Dash_Tunnel_Default")
+                  ?? CombatResourceCache.GetVfxPrefab("VFX/VFX_UniversalThrust_Pierce");
+            defaultDashAuraPrefab = prefab;
         }
 
         if (prefab == null)

@@ -632,11 +632,13 @@ public class PlayerGachaStateDocument
 }
 
 /// <summary>
-/// [Model] Thông tin một lần nổ Tướng trong lượt quay Gacha nhận từ Cloud Function.
+/// [Model] Thông tin một lần nổ Tướng hoặc Mảnh Tướng trong lượt quay Gacha nhận từ Cloud Function.
 /// </summary>
 [Serializable]
 public class GachaPullResultItem
 {
+    public string RewardType { get; set; } = "hero";
+    public bool IsShardDrop { get; set; }
     public string HeroId { get; set; } = "";
     public string RarityKey { get; set; } = "R";
     public HeroRarity Rarity { get; set; } = HeroRarity.R;
@@ -654,8 +656,14 @@ public class GachaPullResultItem
         if (dict == null) return null;
 
         string rarityKey = GachaFirestoreParseUtil.GetString(dict, "Rarity", "R").ToUpperInvariant();
+        string rewardType = GachaFirestoreParseUtil.GetString(dict, "RewardType", "hero");
+        bool isShardDrop = GachaFirestoreParseUtil.GetBool(dict, "IsShardDrop", false)
+                        || string.Equals(rewardType, "shard", StringComparison.OrdinalIgnoreCase);
+
         return new GachaPullResultItem
         {
+            RewardType = isShardDrop ? "shard" : "hero",
+            IsShardDrop = isShardDrop,
             HeroId = GachaFirestoreParseUtil.GetString(dict, "HeroId"),
             RarityKey = rarityKey,
             Rarity = ParseRarity(rarityKey),

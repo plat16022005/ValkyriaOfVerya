@@ -118,7 +118,7 @@ TextureImporter:
         width: 562
         height: 1573
       alignment: 0
-      pivot: {x: 0, y: 0}
+      pivot: {x: 0.5, y: 0.5}
       border: {x: 0, y: 0, z: 0, w: 0}
       customData: 
       outline: []
@@ -127,6 +127,50 @@ TextureImporter:
       bones: []
       spriteID: dbb99a8ec2903c948aa45e2509a7ddf4
       internalID: 509874389
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "Khung HUD t\xEDm neon vi\u1EC5n t\u01B0\u1EDFng_1"
+      rect:
+        serializedVersion: 2
+        x: 16
+        y: 1356
+        width: 562
+        height: 291
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: f540c358b12a0eb4b91ede72fe26eaa3
+      internalID: -1990824200
+      vertices: []
+      indices: 
+      edges: []
+      weights: []
+    - serializedVersion: 2
+      name: "Khung HUD t\xEDm neon vi\u1EC5n t\u01B0\u1EDFng_2"
+      rect:
+        serializedVersion: 2
+        x: 16
+        y: 74
+        width: 561
+        height: 1281
+      alignment: 0
+      pivot: {x: 0, y: 0}
+      border: {x: 0, y: 0, z: 0, w: 0}
+      customData: 
+      outline: []
+      physicsShape: []
+      tessellationDetail: 0
+      bones: []
+      spriteID: 208ab34ec6d6d034eaa2d2c57fe38ccd
+      internalID: -25211673
       vertices: []
       indices: 
       edges: []
@@ -146,6 +190,8 @@ TextureImporter:
       entries: []
     nameFileIdTable:
       "Khung HUD t\xEDm neon vi\u1EC5n t\u01B0\u1EDFng_0": 509874389
+      "Khung HUD t\xEDm neon vi\u1EC5n t\u01B0\u1EDFng_1": -1990824200
+      "Khung HUD t\xEDm neon vi\u1EC5n t\u01B0\u1EDFng_2": -25211673
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 

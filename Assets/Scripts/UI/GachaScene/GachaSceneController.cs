@@ -363,10 +363,20 @@ public class GachaSceneController : MonoBehaviour
                 GachaPullResultItem item = outcome.Results[i];
                 if (item == null) continue;
 
-                string status = item.IsNewHero
-                    ? "NEW"
-                    : $"DUP (+{item.ConvertedShardAmount} {item.ConvertedShardItemId}" +
-                      (item.ConvertedBonusQty > 0 ? $", +{item.ConvertedBonusQty} {item.ConvertedBonusItemId}" : "") + ")";
+                string status;
+                if (item.IsShardDrop)
+                {
+                    status = $"SHARD (+{item.ConvertedShardAmount} {item.ConvertedShardItemId})";
+                }
+                else if (item.IsNewHero)
+                {
+                    status = "NEW HERO";
+                }
+                else
+                {
+                    status = $"DUP HERO (+{item.ConvertedShardAmount} {item.ConvertedShardItemId}" +
+                             (item.ConvertedBonusQty > 0 ? $", +{item.ConvertedBonusQty} {item.ConvertedBonusItemId}" : "") + ")";
+                }
                 sb.AppendLine($"  #{i + 1} [{item.RarityKey}] {item.HeroId} {(item.IsRateUp ? "(RateUp) " : "")}-> {status}");
             }
         }

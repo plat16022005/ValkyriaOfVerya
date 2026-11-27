@@ -349,8 +349,10 @@ exports.onUserRoleChanged = onDocumentWritten(
         return null;
       }
 
-      const roleAfter = String(dataAfter.Role || "player");
-      const roleBefore = dataBefore ? dataBefore.Role : null;
+      const rawRoleAfter = String(dataAfter.Role || "player").trim();
+      const roleAfter = rawRoleAfter.toLowerCase();
+      const roleBefore = dataBefore && dataBefore.Role ?
+        String(dataBefore.Role).trim().toLowerCase() : null;
 
       // Chỉ cập nhật khi trường Role có sự thay đổi
       if (roleAfter !== roleBefore) {
@@ -361,7 +363,7 @@ exports.onUserRoleChanged = onDocumentWritten(
           const safeRole = (roleBefore && VALID_ROLES.includes(roleBefore)) ?
             roleBefore : "player";
           logger.warn(
-              `[onUserRoleChanged] UID: ${userId} - Role '${roleAfter}' ` +
+              `[onUserRoleChanged] UID: ${userId} - Role '${rawRoleAfter}' ` +
               `không hợp lệ, khôi phục '${safeRole}'.`,
           );
           try {
@@ -489,6 +491,7 @@ exports.getInitialUserData = onCall(async (request) => {
       inventorySnap,
       progressSnap,
       gachaStateSnap,
+      equipmentsSnap,
     ] = await Promise.all([
       userDataCol.doc("Profile").get(),
       userDataCol.doc("Wallet").get(),
@@ -497,6 +500,7 @@ exports.getInitialUserData = onCall(async (request) => {
       userDataCol.doc("Inventory").get(),
       userDataCol.doc("Progress").get(),
       userDataCol.doc("GachaState").get(),
+      userDataCol.doc("Equipments").get(),
     ]);
 
     // 3. Nếu chưa có Profile => TÂN THỦ lần đầu vào Server Shard này
@@ -558,7 +562,11 @@ exports.getInitialUserData = onCall(async (request) => {
         item_04: 10, // Lỗi cộng hưởng sơ cấp (Triệu hồi sơ cấp)
         item_05: 5, // Lỗi cộng hưởng cao cấp (Triệu hồi giới hạn)
         item_06: 10, // Lõi thăng hoa (Tăng phẩm chất tướng)
+        item_07: 30, // Đá cường hóa (Cường hóa trang bị)
       };
+
+      // Kho trang bị (thực thể riêng): tân thủ bắt đầu với kho rỗng
+      const defaultEquipments = {};
 
       const defaultProgress = {
         MaxStage: "1-1",
@@ -573,6 +581,7 @@ exports.getInitialUserData = onCall(async (request) => {
       batch.set(userDataCol.doc("Formation"), defaultFormation);
       batch.set(userDataCol.doc("Inventory"), defaultInventory);
       batch.set(userDataCol.doc("Progress"), defaultProgress);
+      batch.set(userDataCol.doc("Equipments"), defaultEquipments);
 
       await batch.commit();
 
@@ -603,6 +612,7 @@ exports.getInitialUserData = onCall(async (request) => {
         formation: defaultFormation,
         inventory: defaultInventory,
         progress: defaultProgress,
+        equipments: defaultEquipments,
         gachaState: {
           PityByGroup: {},
           TotalRollsByBanner: {},
@@ -685,6 +695,7 @@ exports.getInitialUserData = onCall(async (request) => {
       formation: formationSnap.data() || {},
       inventory: inventoryData,
       progress: progressSnap.data() || {},
+      equipments: equipmentsSnap.data() || {},
       gachaState: {
         PityByGroup: rawGacha.PityByGroup || {},
         TotalRollsByBanner: rawGacha.TotalRollsByBanner || {},
@@ -781,8 +792,10 @@ exports.saveUserFormation = onCall(async (request) => {
 
     // Lực chiến do SERVER tính từ Heroes + HeroConfigs (bỏ qua giá trị client)
     const activeHeroIds = formationDoc[activeTeamKey].map((s) => s.HeroId);
-    const totalCombatPower =
-      await computeTeamCombatPower(activeHeroIds, heroesData);
+    const equipSnap = await userDataCol.doc("Equipments").get();
+    const equipmentsData = (equipSnap.exists && equipSnap.data()) || {};
+    const totalCombatPower = await computeTeamCombatPower(
+        activeHeroIds, heroesData, equipmentsData);
 
     const batch = shardDb.batch();
     batch.set(userDataCol.doc("Formation"), formationDoc);

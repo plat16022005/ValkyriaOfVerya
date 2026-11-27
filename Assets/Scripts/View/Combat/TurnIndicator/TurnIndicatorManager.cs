@@ -220,8 +220,8 @@ public class TurnIndicatorManager : MonoBehaviour
             return;
         }
 
-        // 2. Thử nạp từ thư mục Resources
-        var loadedPrefab = Resources.Load<GameObject>("VFX/TurnIndicator/VFX_TurnIndicator_Particle");
+        // 2. Truy xuất từ bộ nhớ đệm RAM (CombatResourceCache)
+        var loadedPrefab = CombatResourceCache.GetVfxPrefab("VFX/TurnIndicator/VFX_TurnIndicator_Particle");
         if (loadedPrefab != null)
         {
             GameObject go = Instantiate(loadedPrefab, transform);
@@ -240,8 +240,8 @@ public class TurnIndicatorManager : MonoBehaviour
         GameObject root = new GameObject("VFX_TurnIndicator_Particle_Procedural");
         root.transform.SetParent(transform, false);
 
-        Material groundRingMat = Resources.Load<Material>("VFX/TurnIndicator/Mat_TurnIndicator_GroundRing_Particle");
-        Material headArrowMat = Resources.Load<Material>("VFX/TurnIndicator/Mat_TurnIndicator_Arrow_Particle");
+        Material groundRingMat = CombatResourceCache.GetMaterial("VFX/TurnIndicator/Mat_TurnIndicator_GroundRing_Particle");
+        Material headArrowMat = CombatResourceCache.GetMaterial("VFX/TurnIndicator/Mat_TurnIndicator_Arrow_Particle");
 
 #if UNITY_EDITOR
         if (groundRingMat == null)

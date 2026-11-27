@@ -102,11 +102,32 @@ public class GachaHeroRewardCardView : MonoBehaviour
         AutoFindReferences();
         HeroDisplay = display;
 
+        bool isShardDrop = PullData != null && PullData.IsShardDrop;
+        int shardQty = PullData != null ? PullData.ConvertedShardAmount : 0;
+        ItemConfigSO shardConfig = null;
+        if (isShardDrop)
+        {
+            string targetHeroId = display != null && !string.IsNullOrEmpty(display.HeroId)
+                ? display.HeroId
+                : fallbackHeroId;
+            shardConfig = HeroStarConfig.FindShardConfigForHero(targetHeroId);
+            if (shardConfig == null && PullData != null && !string.IsNullOrEmpty(PullData.ConvertedShardItemId) && ItemDatabaseSO.Instance != null)
+            {
+                shardConfig = ItemDatabaseSO.Instance.GetItem(PullData.ConvertedShardItemId);
+            }
+        }
+
         if (avatarImage != null)
         {
-            Sprite portrait = display != null
-                ? (display.Avatar != null ? display.Avatar : display.FullBodyImage)
-                : null;
+            Sprite portrait = null;
+            if (isShardDrop && shardConfig != null && shardConfig.Icon != null)
+            {
+                portrait = shardConfig.Icon;
+            }
+            else if (display != null)
+            {
+                portrait = display.Avatar != null ? display.Avatar : display.FullBodyImage;
+            }
 
             avatarImage.sprite = portrait;
             avatarImage.color = Color.white;
@@ -132,9 +153,22 @@ public class GachaHeroRewardCardView : MonoBehaviour
                 nameRt.sizeDelta = new Vector2(Mathf.Max(nameRt.sizeDelta.x, 220f), 38f);
             }
 
-            string displayName = display != null && !string.IsNullOrWhiteSpace(display.HeroName)
+            string baseHeroName = display != null && !string.IsNullOrWhiteSpace(display.HeroName)
                 ? display.HeroName
                 : FormatFallbackHeroName(fallbackHeroId);
+
+            string displayName;
+            if (isShardDrop)
+            {
+                string shardName = (shardConfig != null && !string.IsNullOrWhiteSpace(shardConfig.ItemName))
+                    ? shardConfig.ItemName.Trim()
+                    : $"Mảnh {baseHeroName}";
+                displayName = shardQty > 1 ? $"{shardName} x{shardQty}" : shardName;
+            }
+            else
+            {
+                displayName = baseHeroName;
+            }
 
             spriteConfig?.EnsureFontSupportsText(heroNameText, displayName);
             if (cachedMaxFontSize <= 0f)

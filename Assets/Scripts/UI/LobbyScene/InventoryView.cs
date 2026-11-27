@@ -5,13 +5,13 @@ using UnityEngine.UI;
 using TMPro;
 
 /// <summary>
-/// [View / UI Controller] Quản lý toàn bộ giao diện Túi Đồ (PanelInventory).
+/// [View] Quản lý hiển thị giao diện Túi Đồ (PanelInventory) theo chuẩn MVC 5 lớp.
 /// <para>
-/// Thiết kế tinh gọn theo mẫu giao diện:
-/// 1. Hiển thị toàn bộ vật phẩm có trong kho đồ.
-/// 2. Phẩm chất hiển thị trực quan qua màu sắc của khung ô vật phẩm (InventoryItemSlotView).
-/// 3. Bảng chi tiết bên phải hiển thị Icon, Số lượng, Tên thuần và Mô tả chi tiết.
-/// 4. Không hiển thị chữ Loại hay Phẩm chất dư thừa.
+/// Trách nhiệm thuần View:
+/// - Giữ tham chiếu UI (ScrollView, Tabs, Detail Panel, Prefab).
+/// - Nhận danh sách dữ liệu đã lọc từ <see cref="InventoryController"/> để render lên lưới.
+/// - Phát sự kiện (C# event) khi người dùng bấm Tab phân loại, nút lọc ô trang bị, chọn vật phẩm, hoặc đóng bảng.
+/// - Tuyệt đối không gọi trực tiếp Service / Repository / DataManager.
 /// </para>
 /// </summary>
 public class InventoryView : MonoBehaviour
@@ -56,6 +56,13 @@ public class InventoryView : MonoBehaviour
     [Tooltip("Nút đóng / thoát PanelInventory")]
     [SerializeField] private Button closeButton;
 
+    [Header("── Tab Trang Bị (Equipment Sub-Tab) ────────────────")]
+    [Tooltip("Prefab hiển thị từng món trang bị (ItemEquipment.prefab). Để trống sẽ tự tải.")]
+    [SerializeField] private GameObject equipmentSlotPrefab;
+
+    [Tooltip("Container chứa 6 nút lọc ô trang bị (TabsEquip) trong panel Equipment")]
+    [SerializeField] private Transform equipmentTabsRoot;
+
     private class TypePanelBinding
     {
         public ItemType Type;
@@ -76,19 +83,46 @@ public class InventoryView : MonoBehaviour
         public ItemType FilterType;
     }
 
+    private class EquipSlotTabBinding
+    {
+        public Button Button;
+        public Image Image;
+        public Color BaseImageColor;
+        public EquipSlot Slot;
+    }
+
     private ItemDisplayData selectedItem;
+    private string selectedEquipUid;
+    private EquipSlot activeEquipSlot = EquipSlot.None;
     private readonly List<InventoryItemSlotView> spawnedSlots = new List<InventoryItemSlotView>();
+    private readonly List<EquipmentSlotItemView> spawnedEquipSlots = new List<EquipmentSlotItemView>();
     private readonly Dictionary<ItemType, TypePanelBinding> typePanels = new Dictionary<ItemType, TypePanelBinding>();
     private readonly List<TabButtonBinding> tabBindings = new List<TabButtonBinding>();
+    private readonly List<EquipSlotTabBinding> equipTabBindings = new List<EquipSlotTabBinding>();
     private readonly Dictionary<Button, (Color imgColor, Color txtColor)> cachedTabBaseColors = new Dictionary<Button, (Color, Color)>();
 
     private bool hasLastTabState = false;
     private bool lastFilterByType = false;
     private ItemType lastTargetItemType = ItemType.Material;
+    private EquipSlot lastEquipSlot = EquipSlot.None;
+
+    public bool IsFilteringByType => filterByType;
+    public ItemType TargetItemType => targetItemType;
+    public EquipSlot ActiveEquipSlot => activeEquipSlot;
+
+    // ── Events phát lên InventoryController ──────────────────────────────────
+    public event Action OnCloseRequested;
+    public event Action OnFilterAllRequested;
+    public event Action<ItemType> OnFilterTypeRequested;
+    public event Action<EquipSlot> OnEquipSlotFilterToggled;
+    public event Action<ItemDisplayData> OnItemSelected;
+    public event Action<EquipmentDisplayData> OnEquipmentSelected;
+    public event Action OnRefreshRequested;
 
     private void Awake()
     {
         AutoFindReferences();
+        EnsureControllerAttached();
     }
 
 #if UNITY_EDITOR
@@ -106,51 +140,38 @@ public class InventoryView : MonoBehaviour
     private void OnEnable()
     {
         AutoFindReferences();
+        EnsureControllerAttached();
 
         if (closeButton != null)
         {
-            closeButton.onClick.RemoveListener(ClosePanel);
-            closeButton.onClick.AddListener(ClosePanel);
+            closeButton.onClick.RemoveListener(HandleCloseButtonClicked);
+            closeButton.onClick.AddListener(HandleCloseButtonClicked);
         }
 
-        // Lắng nghe dữ liệu túi đồ cập nhật thời gian thực
-        if (InventoryService.Instance != null)
-        {
-            InventoryService.Instance.OnInventoryChanged -= HandleInventoryChanged;
-            InventoryService.Instance.OnInventoryChanged += HandleInventoryChanged;
-        }
-
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnInventoryUpdated -= HandlePlayerDataInventoryUpdated;
-            PlayerDataManager.Instance.OnInventoryUpdated += HandlePlayerDataInventoryUpdated;
-        }
-
+        activeEquipSlot = EquipSlot.None;
         SetupTabs();
-        RefreshInventory();
+        SetupEquipSlotTabs();
     }
 
-    private void OnDisable()
+    private void EnsureControllerAttached()
     {
-        if (InventoryService.Instance != null)
+        if (!Application.isPlaying) return;
+        if (GetComponent<InventoryController>() == null)
         {
-            InventoryService.Instance.OnInventoryChanged -= HandleInventoryChanged;
-        }
-
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnInventoryUpdated -= HandlePlayerDataInventoryUpdated;
+            gameObject.AddComponent<InventoryController>();
         }
     }
 
-    private void HandleInventoryChanged()
+    private void HandleCloseButtonClicked()
     {
-        RefreshInventory();
-    }
-
-    private void HandlePlayerDataInventoryUpdated(PlayerInventoryDocument doc)
-    {
-        RefreshInventory();
+        if (OnCloseRequested != null)
+        {
+            OnCloseRequested.Invoke();
+        }
+        else
+        {
+            ClosePanel();
+        }
     }
 
     /// <summary>
@@ -206,27 +227,23 @@ public class InventoryView : MonoBehaviour
 
         if (detailPanelRoot != null)
         {
-            // Icon lớn
             if (detailIconImage == null)
             {
                 var iconT = detailPanelRoot.transform.Find("Image");
                 if (iconT != null) detailIconImage = iconT.GetComponent<Image>();
             }
 
-            // Text số lượng trong ô xem trước bên detail
             if (detailQuantityText == null && detailIconImage != null)
             {
                 detailQuantityText = detailIconImage.GetComponentInChildren<TextMeshProUGUI>(true);
             }
 
-            // Tên vật phẩm
             if (detailNameText == null)
             {
                 var nameT = detailPanelRoot.transform.Find("Text (TMP)");
                 if (nameT != null) detailNameText = nameT.GetComponent<TextMeshProUGUI>();
             }
 
-            // Mô tả công dụng trong Scroll View của detailPanelRoot
             if (detailDescText == null)
             {
                 var scrollTransform = detailPanelRoot.transform.Find("Scroll View");
@@ -235,7 +252,6 @@ public class InventoryView : MonoBehaviour
                     detailDescText = scrollTransform.GetComponentInChildren<TextMeshProUGUI>(true);
                 }
 
-                // Failsafe nếu Scroll View nằm ở cấp khác
                 if (detailDescText == null)
                 {
                     var allTmps = detailPanelRoot.GetComponentsInChildren<TextMeshProUGUI>(true);
@@ -283,8 +299,16 @@ public class InventoryView : MonoBehaviour
             }
         }
 
-        // 6. Tự động ánh xạ các panel con theo Type dưới Inventory (Material, Ticket, Shard...)
+        // 6. Tự động ánh xạ các panel con theo Type dưới Inventory (Material, Ticket, Shard, Equipment...)
         DiscoverTypePanels();
+
+        // 7. Tự động tìm thanh lọc ô trang bị (TabsEquip) và prefab ItemEquipment
+        if (equipmentTabsRoot == null && typePanels.TryGetValue(ItemType.Equipment, out var equipPanel) && equipPanel.Root != null)
+        {
+            var foundTabs = equipPanel.Root.transform.Find("TabsEquip");
+            if (foundTabs != null) equipmentTabsRoot = foundTabs;
+        }
+        equipmentSlotPrefab = EquipmentUiHelper.ResolveItemEquipmentPrefab(equipmentSlotPrefab);
     }
 
     private void DiscoverTypePanels()
@@ -377,9 +401,6 @@ public class InventoryView : MonoBehaviour
         return false;
     }
 
-    /// <summary>
-    /// Gán sự kiện cho các tab phân loại trong NVarbar (nếu có).
-    /// </summary>
     private void SetupTabs()
     {
         tabBindings.Clear();
@@ -464,6 +485,120 @@ public class InventoryView : MonoBehaviour
         }
     }
 
+    private void SetupEquipSlotTabs()
+    {
+        equipTabBindings.Clear();
+        if (equipmentTabsRoot == null) return;
+
+        var buttons = equipmentTabsRoot.GetComponentsInChildren<Button>(true);
+        for (int i = 0; i < buttons.Length; i++)
+        {
+            var btn = buttons[i];
+            if (btn == null) continue;
+
+            var img = btn.GetComponent<Image>();
+            if (!cachedTabBaseColors.ContainsKey(btn))
+            {
+                Color baseImg = img != null ? img.color : Color.white;
+                cachedTabBaseColors[btn] = (baseImg, Color.white);
+            }
+
+            EquipSlot slot = ResolveEquipSlotFromTab(btn.gameObject, i);
+            if (slot == EquipSlot.None) continue;
+
+            btn.onClick.RemoveAllListeners();
+            EquipSlot captured = slot;
+            btn.onClick.AddListener(() => ToggleEquipSlotFilter(captured));
+
+            equipTabBindings.Add(new EquipSlotTabBinding
+            {
+                Button = btn,
+                Image = img,
+                BaseImageColor = cachedTabBaseColors[btn].imgColor,
+                Slot = slot
+            });
+        }
+    }
+
+    private static EquipSlot ResolveEquipSlotFromTab(GameObject tabGo, int fallbackIndex)
+    {
+        if (tabGo != null)
+        {
+            foreach (var childImg in tabGo.GetComponentsInChildren<Image>(true))
+            {
+                if (childImg.gameObject == tabGo || childImg.sprite == null) continue;
+                string spName = childImg.sprite.name;
+                int under = spName.LastIndexOf('_');
+                if (under >= 0 && int.TryParse(spName.Substring(under + 1), out int spriteIdx))
+                {
+                    switch (spriteIdx)
+                    {
+                        case 0: return EquipSlot.Weapon;
+                        case 1: return EquipSlot.Armor;
+                        case 2: return EquipSlot.Helmet;
+                        case 3: return EquipSlot.Boots;
+                        case 4: return EquipSlot.Accessory;
+                        case 5: return EquipSlot.Gloves;
+                    }
+                }
+            }
+
+            string goName = tabGo.name;
+            if (goName.IndexOf("Weapon", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Weapon;
+            if (goName.IndexOf("Helmet", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Helmet;
+            if (goName.IndexOf("Armor", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Armor;
+            if (goName.IndexOf("Boots", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Boots;
+            if (goName.IndexOf("Accessory", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Accessory;
+            if (goName.IndexOf("Gloves", StringComparison.OrdinalIgnoreCase) >= 0) return EquipSlot.Gloves;
+        }
+
+        EquipSlot[] defaultOrder =
+        {
+            EquipSlot.Weapon, EquipSlot.Armor, EquipSlot.Helmet,
+            EquipSlot.Boots, EquipSlot.Accessory, EquipSlot.Gloves
+        };
+        return fallbackIndex >= 0 && fallbackIndex < defaultOrder.Length
+            ? defaultOrder[fallbackIndex]
+            : EquipSlot.None;
+    }
+
+    private void ToggleEquipSlotFilter(EquipSlot slot)
+    {
+        activeEquipSlot = activeEquipSlot == slot ? EquipSlot.None : slot;
+        if (OnEquipSlotFilterToggled != null)
+        {
+            OnEquipSlotFilterToggled.Invoke(activeEquipSlot);
+        }
+        else
+        {
+            OnRefreshRequested?.Invoke();
+        }
+    }
+
+    private void UpdateEquipTabVisuals()
+    {
+        for (int i = 0; i < equipTabBindings.Count; i++)
+        {
+            var tab = equipTabBindings[i];
+            if (tab == null || tab.Image == null) continue;
+
+            Color c = tab.BaseImageColor;
+            if (activeEquipSlot == EquipSlot.None)
+            {
+                tab.Image.color = c;
+                tab.Button.transform.localScale = Vector3.one;
+            }
+            else
+            {
+                bool selected = tab.Slot == activeEquipSlot;
+                tab.Image.color = selected
+                    ? c
+                    : new Color(c.r * 0.55f, c.g * 0.55f, c.b * 0.55f, c.a * 0.85f);
+                tab.Button.transform.localScale = selected ? new Vector3(1.08f, 1.08f, 1f) : Vector3.one;
+            }
+        }
+    }
+
     /// <summary>
     /// Chuyển bộ lọc hiển thị theo một ItemType cụ thể.
     /// </summary>
@@ -471,7 +606,14 @@ public class InventoryView : MonoBehaviour
     {
         filterByType = true;
         targetItemType = type;
-        RefreshInventory();
+        if (OnFilterTypeRequested != null)
+        {
+            OnFilterTypeRequested.Invoke(type);
+        }
+        else
+        {
+            OnRefreshRequested?.Invoke();
+        }
     }
 
     /// <summary>
@@ -480,30 +622,54 @@ public class InventoryView : MonoBehaviour
     public void SetFilterAll()
     {
         filterByType = false;
-        RefreshInventory();
+        if (OnFilterAllRequested != null)
+        {
+            OnFilterAllRequested.Invoke();
+        }
+        else
+        {
+            OnRefreshRequested?.Invoke();
+        }
     }
 
     /// <summary>
-    /// Nạp và làm mới toàn bộ danh sách vật phẩm lên giao diện.
+    /// Gửi yêu cầu làm mới dữ liệu lên <see cref="InventoryController"/>.
     /// </summary>
     public void RefreshInventory()
+    {
+        EnsureControllerAttached();
+        OnRefreshRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Chuẩn bị container tương ứng với tab đang mở và trả về RectTransform chứa các ô item.
+    /// </summary>
+    private RectTransform PrepareActiveTabContainer(out GameObject activeTemplate)
     {
         AutoFindReferences();
         if (tabBindings.Count == 0 && tabsContainer != null)
         {
             SetupTabs();
         }
+        if (equipTabBindings.Count == 0 && equipmentTabsRoot != null)
+        {
+            SetupEquipSlotTabs();
+        }
         UpdateTabVisuals();
+        UpdateEquipTabVisuals();
 
+        bool isEquipTab = filterByType && targetItemType == ItemType.Equipment;
         bool tabChanged = !hasLastTabState ||
                           lastFilterByType != filterByType ||
-                          lastTargetItemType != targetItemType;
+                          lastTargetItemType != targetItemType ||
+                          (isEquipTab && lastEquipSlot != activeEquipSlot);
         hasLastTabState = true;
         lastFilterByType = filterByType;
         lastTargetItemType = targetItemType;
+        lastEquipSlot = activeEquipSlot;
 
         RectTransform activeContainer = contentContainer;
-        GameObject activeTemplate = itemPrefab;
+        activeTemplate = itemPrefab;
         ScrollRect activeScroll = null;
 
         if (typePanels.Count > 0)
@@ -541,31 +707,28 @@ public class InventoryView : MonoBehaviour
             }
         }
 
+        if (tabChanged && activeScroll != null)
+        {
+            activeScroll.verticalNormalizedPosition = 1f;
+        }
+
+        return activeContainer;
+    }
+
+    /// <summary>
+    /// [Pure View Render] Hiển thị danh sách vật phẩm đã được <see cref="InventoryController"/> lấy từ Service.
+    /// </summary>
+    public void RenderItems(List<ItemDisplayData> items)
+    {
+        items ??= new List<ItemDisplayData>();
+        RectTransform activeContainer = PrepareActiveTabContainer(out GameObject activeTemplate);
+
         if (activeContainer == null || activeTemplate == null)
         {
             Debug.LogWarning("[InventoryView] contentContainer hoặc itemPrefab chưa sẵn sàng.");
             return;
         }
 
-        if (tabChanged && activeScroll != null)
-        {
-            activeScroll.verticalNormalizedPosition = 1f;
-        }
-
-        // 1. Lấy danh sách vật phẩm từ InventoryService
-        List<ItemDisplayData> items;
-        if (filterByType)
-        {
-            items = InventoryService.Instance.GetOwnedItemsByType(targetItemType);
-        }
-        else
-        {
-            items = InventoryService.Instance.GetAllOwnedItems();
-        }
-
-        Debug.Log($"[InventoryView] Nạp {items.Count} vật phẩm (Bộ lọc: {(filterByType ? targetItemType.ToString() : "Tất cả")})");
-
-        // 2. Ẩn template gốc nếu nằm trong activeContainer
         if (activeTemplate.transform.IsChildOf(activeContainer))
         {
             activeTemplate.SetActive(false);
@@ -575,7 +738,6 @@ public class InventoryView : MonoBehaviour
             itemPrefab.SetActive(false);
         }
 
-        // 3. Tái sử dụng hoặc sinh mới các slot
         spawnedSlots.Clear();
         int activeIndex = 0;
 
@@ -609,7 +771,6 @@ public class InventoryView : MonoBehaviour
             }
         }
 
-        // Nếu còn thiếu thì sinh thêm
         while (activeIndex < items.Count)
         {
             var newGo = Instantiate(activeTemplate, activeContainer);
@@ -626,7 +787,6 @@ public class InventoryView : MonoBehaviour
             activeIndex++;
         }
 
-        // 4. Tự động chọn vật phẩm đầu tiên
         if (items.Count > 0)
         {
             if (selectedItem == null || !items.Exists(it => it.ItemId == selectedItem.ItemId))
@@ -642,12 +802,125 @@ public class InventoryView : MonoBehaviour
         }
     }
 
+    /// <summary>
+    /// [Pure View Render] Hiển thị danh sách trang bị động ở tab Trang bị đã được <see cref="InventoryController"/> lấy từ Service.
+    /// </summary>
+    public void RenderEquipments(List<EquipmentDisplayData> equips)
+    {
+        equips ??= new List<EquipmentDisplayData>();
+        RectTransform equipContainer = PrepareActiveTabContainer(out _);
+        equipmentSlotPrefab = EquipmentUiHelper.ResolveItemEquipmentPrefab(equipmentSlotPrefab);
+
+        if (equipContainer == null || equipmentSlotPrefab == null)
+        {
+            Debug.LogWarning("[InventoryView] Chưa sẵn sàng container hoặc ItemEquipment.prefab cho tab Trang bị.");
+            return;
+        }
+
+        if (equips.Count > 0)
+        {
+            var chosen = !string.IsNullOrEmpty(selectedEquipUid)
+                ? equips.Find(e => e != null && e.EquipUid == selectedEquipUid)
+                : null;
+            if (chosen == null) chosen = equips[0];
+            selectedEquipUid = chosen.EquipUid;
+
+            EquipmentUiHelper.PopulateEquipmentGrid(
+                equipContainer,
+                equipmentSlotPrefab,
+                equips,
+                selectedEquipUid,
+                spawnedEquipSlots,
+                HandleSelectEquipment);
+
+            DisplayEquipmentDetail(chosen);
+        }
+        else
+        {
+            selectedEquipUid = null;
+            EquipmentUiHelper.PopulateEquipmentGrid(
+                equipContainer,
+                equipmentSlotPrefab,
+                equips,
+                null,
+                spawnedEquipSlots,
+                HandleSelectEquipment);
+            ClearItemDetail();
+            if (detailNameText != null)
+            {
+                detailNameText.text = activeEquipSlot == EquipSlot.None
+                    ? "Chưa có trang bị"
+                    : $"Chưa có {EquipSlotUtil.GetDisplayName(activeEquipSlot)}";
+            }
+        }
+    }
+
+    private void HandleSelectEquipment(EquipmentDisplayData equip)
+    {
+        selectedEquipUid = equip != null ? equip.EquipUid : null;
+        DisplayEquipmentDetail(equip);
+
+        foreach (var slot in spawnedEquipSlots)
+        {
+            if (slot != null && slot.Data != null)
+            {
+                slot.SetSelected(equip != null && slot.Data.EquipUid == equip.EquipUid);
+            }
+        }
+
+        OnEquipmentSelected?.Invoke(equip);
+    }
+
+    public void DisplayEquipmentDetail(EquipmentDisplayData equip)
+    {
+        if (equip == null)
+        {
+            ClearItemDetail();
+            return;
+        }
+
+        if (detailPanelRoot != null && !detailPanelRoot.activeSelf)
+        {
+            detailPanelRoot.SetActive(true);
+        }
+
+        if (detailIconImage != null)
+        {
+            if (equip.Icon != null)
+            {
+                detailIconImage.sprite = equip.Icon;
+                detailIconImage.preserveAspect = true;
+                detailIconImage.color = Color.white;
+                detailIconImage.enabled = true;
+            }
+            else
+            {
+                detailIconImage.enabled = false;
+            }
+        }
+
+        if (detailQuantityText != null)
+        {
+            detailQuantityText.text = equip.EnhanceLevel > 0 ? equip.FormattedLevel : "+0";
+            detailQuantityText.enabled = true;
+        }
+
+        if (detailNameText != null)
+        {
+            detailNameText.text = equip.Name;
+        }
+
+        if (detailDescText != null)
+        {
+            detailDescText.text = EquipmentUiHelper.BuildDetailMetaAndStatsText(equip, includeDescription: true);
+        }
+    }
+
     private void HandleSelectItem(ItemDisplayData item)
     {
         selectedItem = item;
         DisplayItemDetail(item);
 
-        // Cập nhật trạng thái viền chọn cho các ô
         foreach (var slot in spawnedSlots)
         {
             if (slot != null && slot.Data != null)
@@ -655,10 +928,12 @@ public class InventoryView : MonoBehaviour
                 slot.SetSelected(item != null && slot.Data.ItemId == item.ItemId);
             }
         }
+
+        OnItemSelected?.Invoke(item);
     }
 
     /// <summary>
-    /// Hiển thị thông tin chi tiết của vật phẩm lên bảng Detail bên phải (khớp mẫu giao diện).
+    /// Hiển thị thông tin chi tiết của vật phẩm lên bảng Detail bên phải.
     /// </summary>
     public void DisplayItemDetail(ItemDisplayData item)
     {
@@ -673,7 +948,6 @@ public class InventoryView : MonoBehaviour
             detailPanelRoot.SetActive(true);
         }
 
-        // 1. Icon vật phẩm
         if (detailIconImage != null)
         {
             if (item.Icon != null)
@@ -689,20 +963,17 @@ public class InventoryView : MonoBehaviour
             }
         }
 
-        // 2. Số lượng trong ô xem trước bên detail
         if (detailQuantityText != null)
         {
             detailQuantityText.text = item.Quantity > 0 ? item.Quantity.ToString("N0") : "0";
             detailQuantityText.enabled = true;
         }
 
-        // 3. Tên vật phẩm (hiển thị thuần túy trong nút/banner tím)
         if (detailNameText != null)
         {
             detailNameText.text = item.ItemName;
         }
 
-        // 4. Mô tả công dụng trong Scroll View
         if (detailDescText != null)
         {
             detailDescText.text = item.Description;

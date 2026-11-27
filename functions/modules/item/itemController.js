@@ -76,6 +76,26 @@ function applyExp(level, exp, gained, maxLevel) {
 }
 
 /**
+ * Tính tổng lượng EXP còn thiếu để đạt tới trần cấp độ (maxLevel).
+ * @param {number} level Cấp hiện tại
+ * @param {number} exp EXP hiện tại
+ * @param {number} maxLevel Giới hạn cấp tối đa theo phẩm chất
+ * @return {number} Lượng EXP cần thêm để chạm trần
+ */
+function expNeededToReachCap(level, exp, maxLevel) {
+  const cap = Math.max(
+      1,
+      Math.min(MAX_HERO_LEVEL, Number(maxLevel) || MAX_HERO_LEVEL),
+  );
+  if (level >= cap) return 0;
+  let needed = -Math.max(0, Number(exp) || 0);
+  for (let lv = level; lv < cap; lv++) {
+    needed += expRequiredForLevel(lv);
+  }
+  return Math.max(0, needed);
+}
+
+/**
  * Kiểm tra xem Tướng có còn dư địa lên cấp theo Phẩm chất hiện tại hay không.
  * @param {object} hero Dữ liệu Tướng trong UserData/Heroes
  * @return {number} Giới hạn cấp độ hiện tại của Tướng
@@ -473,9 +493,8 @@ exports.useHeroExpBatch = onCall(async (request) => {
       const oldLevel = Number(hero.Level) || 1;
       const oldExp = Number(hero.Exp) || 0;
       const maxLevel = assertHeroCanLevelUp(hero);
+      const neededToCap = expNeededToReachCap(oldLevel, oldExp, maxLevel);
 
-      let totalExpGained = 0;
-      const invUpdates = {};
       for (const [id, qty] of Object.entries(items)) {
         const currentQty = Number(invData[id]) || 0;
         if (currentQty < qty) {
@@ -484,14 +503,37 @@ exports.useHeroExpBatch = onCall(async (request) => {
               `Không đủ thẻ ${id} (Có: ${currentQty}, Cần: ${qty}).`,
           );
         }
-        totalExpGained += expPerItem[id] * qty;
-        const remain = currentQty - qty;
+      }
+
+      // Sắp xếp thẻ theo giá trị EXP giảm dần và chỉ trừ đúng số thẻ cần thiết để đạt maxLevel
+      const sortedEntries = Object.entries(items).sort(
+          (a, b) => (expPerItem[b[0]] || 0) - (expPerItem[a[0]] || 0),
+      );
+
+      let totalExpGained = 0;
+      const invUpdates = {};
+      const usedItems = {};
+      for (const [id, qty] of sortedEntries) {
+        const stillNeeded = neededToCap - totalExpGained;
+        if (stillNeeded <= 0) continue;
+
+        const unitExp = expPerItem[id];
+        const maxNeededQty = Math.ceil(stillNeeded / unitExp);
+        const usedQty = Math.min(qty, maxNeededQty);
+        if (usedQty <= 0) continue;
+
+        const currentQty = Number(invData[id]) || 0;
+        totalExpGained += unitExp * usedQty;
+        usedItems[id] = usedQty;
+        const remain = currentQty - usedQty;
         invUpdates[id] = remain > 0 ? remain : FieldValue.delete();
       }
 
       const res = applyExp(oldLevel, oldExp, totalExpGained, maxLevel);
 
-      transaction.update(invRef, invUpdates);
+      if (Object.keys(invUpdates).length > 0) {
+        transaction.update(invRef, invUpdates);
+      }
       transaction.update(heroesRef, {
         [`${targetHeroId}.Level`]: res.level,
         [`${targetHeroId}.Exp`]: res.exp,
@@ -505,6 +547,7 @@ exports.useHeroExpBatch = onCall(async (request) => {
         newExp: res.exp,
         maxExpForNewLevel: res.required,
         totalExpGained,
+        usedItems,
       };
     });
 

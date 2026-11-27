@@ -80,8 +80,8 @@ public class HeroRosterService
         if (stats == null)
         {
             string cleanName = heroId.Replace("hero_", "");
-            stats = Resources.Load<HeroStats>($"Hero/{cleanName}") 
-                 ?? Resources.Load<HeroStats>($"Hero/{heroId}");
+            stats = CombatResourceCache.GetHeroStats($"Hero/{cleanName}") 
+                 ?? CombatResourceCache.GetHeroStats($"Hero/{heroId}");
 #if UNITY_EDITOR
             if (stats == null)
             {

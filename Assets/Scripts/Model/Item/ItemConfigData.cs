@@ -22,18 +22,27 @@ public class ItemConfigData
     [FirestoreProperty] public int ConsumableType { get; set; } = 0;
     [FirestoreProperty] public int EffectValue { get; set; } = 0;
 
-    // ── Thuộc tính Trang bị (Equipment) ───────────────────────────────────────
+    // ── Thuộc tính Trang bị (Equipment - mẫu Slot & SetId) ────────────────────
     [FirestoreProperty] public int Slot { get; set; } = 0;
-    [FirestoreProperty] public float BonusHp { get; set; } = 0f;
-    [FirestoreProperty] public float BonusAtk { get; set; } = 0f;
-    [FirestoreProperty] public float BonusDef { get; set; } = 0f;
-    [FirestoreProperty] public float BonusSpeed { get; set; } = 0f;
-    [FirestoreProperty] public float BonusCritRate { get; set; } = 0f;
-    [FirestoreProperty] public float BonusCritDamage { get; set; } = 0f;
+    [FirestoreProperty] public string SetId { get; set; } = "";
 
     // ── Thuộc tính Mảnh ghép (Shard) ──────────────────────────────────────────
     [FirestoreProperty] public string TargetHeroId { get; set; } = "";
     [FirestoreProperty] public int RequiredShardsToSummon { get; set; } = 50;
+
+    // ── Trường tương thích ngược do Web Admin / Cloud Function ghi vào document ──
+    // Chỉ để đọc (không ghi lại ở ToFirestoreDictionary, SaveAllItemConfigs dùng MergeAll nên không bị mất dữ liệu).
+    // Khai báo để Firestore không còn cảnh báo "No writable property for Firestore field ...".
+    [FirestoreProperty] public double BonusHp { get; set; } = 0;
+    [FirestoreProperty] public double BonusAtk { get; set; } = 0;
+    [FirestoreProperty] public double BonusDef { get; set; } = 0;
+    [FirestoreProperty] public double BonusSpeed { get; set; } = 0;
+    [FirestoreProperty] public double BonusCritRate { get; set; } = 0;
+    [FirestoreProperty] public double BonusCritDamage { get; set; } = 0;
+    [FirestoreProperty] public double BonusDodgeRate { get; set; } = 0;
+    [FirestoreProperty] public double BonusParryRate { get; set; } = 0;
+    [FirestoreProperty] public object LastUpdated { get; set; }
+    [FirestoreProperty] public string UpdatedBy { get; set; } = "";
 
     public ItemConfigData() { }
 
@@ -58,12 +67,7 @@ public class ItemConfigData
             EffectValue = config.EffectValue,
 
             Slot = (int)config.Slot,
-            BonusHp = config.BonusHp,
-            BonusAtk = config.BonusAtk,
-            BonusDef = config.BonusDef,
-            BonusSpeed = config.BonusSpeed,
-            BonusCritRate = config.BonusCritRate,
-            BonusCritDamage = config.BonusCritDamage,
+            SetId = config.SetId,
 
             TargetHeroId = config.TargetHeroId,
             RequiredShardsToSummon = config.RequiredShardsToSummon
@@ -89,12 +93,7 @@ public class ItemConfigData
             { "EffectValue", EffectValue },
 
             { "Slot", Slot },
-            { "BonusHp", BonusHp },
-            { "BonusAtk", BonusAtk },
-            { "BonusDef", BonusDef },
-            { "BonusSpeed", BonusSpeed },
-            { "BonusCritRate", BonusCritRate },
-            { "BonusCritDamage", BonusCritDamage },
+            { "SetId", SetId ?? "" },
 
             { "TargetHeroId", TargetHeroId },
             { "RequiredShardsToSummon", RequiredShardsToSummon }

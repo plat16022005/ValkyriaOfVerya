@@ -3,14 +3,14 @@ using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 using TMPro;
 
 /// <summary>
 /// [View] Quản lý toàn bộ giao diện Nâng Cấp Tướng (PanelLevelUpHero).
 /// <para>
 /// Kiến trúc & Luồng hoạt động chuẩn Clean Architecture / MVC:
-/// 1. Single Source of Truth: Dữ liệu thật nằm ở Singleton (PlayerDataManager.Instance.Inventory & Heroes)
-///    và đồng bộ với Cloud Firestore qua Realtime Listener. View chỉ đọc và render dữ liệu, không tự biến đổi.
+/// 1. Pure View (MVC 5 Lớp): View chỉ hiển thị dữ liệu do <see cref="HeroLevelUpController"/> truyền xuống và phát sự kiện thao tác người dùng.
 /// 2. Pre-Selection & Batch Upgrade: Bấm các thẻ EXP (item_01, item_02, item_03) để chọn số lượng muốn dùng.
 /// 3. Simulation Preview: Mô phỏng tức thời cấp độ, EXP và chỉ số dự kiến trước khi bấm Xác Nhận.
 /// 4. Confirm Button [ NÂNG CẤP ]: Gửi lệnh batch upgrade xuống Service -> Cloud Function, trừ thẻ 1 lần duy nhất.
@@ -216,118 +216,81 @@ public class HeroLevelUpView : MonoBehaviour
     private Vector2 levelTextBaseAnchoredPos;
     private TextMeshProUGUI cachedLevelTextRef;
 
+    private readonly Dictionary<string, int> cachedOwnedExpCounts = new Dictionary<string, int>();
+    private Coroutine holdAddExpCoroutine;
+    private string activeHoldExpItemId;
+    private string suppressedClickExpItemId;
+
     public Button BackButton => backButton;
     public Button ConfirmButton => confirmButton;
     public GameObject PanelRoot => panelRoot != null ? panelRoot : gameObject;
+    public HeroDisplayData CurrentHeroData => currentHeroData;
+    public bool IsUpgrading => isUpgrading;
 
     public event Action OnBackClicked;
     public event Action<HeroDisplayData> OnHeroSelected;
+    public event Action<bool> OnRefreshDataRequested;
+    public event Action<string, Dictionary<string, int>> OnConfirmExpUpgradeRequested;
+    public event Action<string> OnConfirmQualityPromoteRequested;
+    public event Action<string> OnConfirmStarPromoteRequested;
+
+    public Dictionary<string, int> GetPendingSelectedItemsSnapshot()
+    {
+        return new Dictionary<string, int>(pendingSelectedItems);
+    }
+
+    public void RefreshQualityFrameColor()
+    {
+        if (currentHeroData != null)
+        {
+            ApplyQualityFrameColor(currentHeroData.Quality);
+        }
+    }
 
     private void Awake()
     {
         AutoFindReferences();
         BindButtons();
         EnsureSuccessPanelReady(hideOnInit: true);
+        EnsureControllerAttached();
     }
 
     private void OnEnable()
     {
         AutoFindReferences();
         BindButtons();
-
-        // Lắng nghe sự kiện từ Service & Singleton DataManager
-        if (InventoryService.Instance != null)
-        {
-            InventoryService.Instance.OnInventoryChanged -= RefreshExpDisplay;
-            InventoryService.Instance.OnInventoryChanged += RefreshExpDisplay;
-        }
-
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
-            PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
-            PlayerDataManager.Instance.OnInventoryUpdated -= HandleInventoryUpdated;
-            PlayerDataManager.Instance.OnInventoryUpdated += HandleInventoryUpdated;
-        }
-
-        if (SystemConfigManager.HasInstance)
-        {
-            SystemConfigManager.Instance.OnSkillConfigsLoaded -= HandleSkillConfigsLoaded;
-            SystemConfigManager.Instance.OnSkillConfigsLoaded += HandleSkillConfigsLoaded;
-            SystemConfigManager.Instance.OnConfigsLoaded -= HandleSkillConfigsLoaded;
-            SystemConfigManager.Instance.OnConfigsLoaded += HandleSkillConfigsLoaded;
-        }
+        EnsureControllerAttached();
 
         ApplyActiveTabState();
-        RefreshAllUpgradeDisplays();
+        RequestRefreshAll(resetScroll: false);
     }
 
     private void OnDisable()
     {
-        if (InventoryService.Instance != null)
-        {
-            InventoryService.Instance.OnInventoryChanged -= RefreshExpDisplay;
-        }
-
-        if (PlayerDataManager.Instance != null)
-        {
-            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
-            PlayerDataManager.Instance.OnInventoryUpdated -= HandleInventoryUpdated;
-        }
-
-        if (SystemConfigManager.HasInstance)
-        {
-            SystemConfigManager.Instance.OnSkillConfigsLoaded -= HandleSkillConfigsLoaded;
-            SystemConfigManager.Instance.OnConfigsLoaded -= HandleSkillConfigsLoaded;
-        }
-
+        StopHoldAddExp();
         pendingSelectedItems.Clear();
         isUpgrading = false;
         StopLevelPulseImmediate();
     }
 
-    private void HandleSkillConfigsLoaded()
+    private void EnsureControllerAttached()
     {
-        if (!isUpgrading)
+        if (!Application.isPlaying) return;
+        if (GetComponent<HeroLevelUpController>() == null)
         {
-            RefreshSkillDisplay(resetScroll: false);
-            RefreshInformationDisplay(resetScroll: false);
+            gameObject.AddComponent<HeroLevelUpController>();
         }
     }
 
-    private void HandleHeroesUpdated(PlayerHeroesDocument heroesDoc)
+    private void RequestRefreshAll(bool resetScroll = false)
     {
-        if (currentHeroData == null || heroesDoc == null) return;
-        var entry = heroesDoc.GetHero(currentHeroData.HeroId);
-        if (entry != null)
-        {
-            currentHeroData.PlayerEntry = entry;
-            currentHeroData.Level = entry.Level;
-            currentHeroData.Star = Mathf.Max(1, entry.Star);
-            currentHeroData.Quality = HeroQualityConfig.ClampQuality(entry.Quality);
-        }
-        if (!isUpgrading)
-        {
-            ApplyQualityFrameColor(currentHeroData.Quality);
-            RefreshAllUpgradeDisplays();
-        }
-    }
-
-    private void HandleInventoryUpdated(PlayerInventoryDocument invDoc)
-    {
-        if (!isUpgrading)
-        {
-            RefreshAllUpgradeDisplays();
-        }
+        EnsureControllerAttached();
+        OnRefreshDataRequested?.Invoke(resetScroll);
     }
 
     private void RefreshAllUpgradeDisplays()
     {
-        RefreshExpDisplay();
-        RefreshQualityDisplay();
-        RefreshStarDisplay();
-        RefreshSkillDisplay(resetScroll: false);
-        RefreshInformationDisplay(resetScroll: false);
+        RequestRefreshAll(resetScroll: false);
     }
 
     private void BindButtons()
@@ -368,16 +331,19 @@ public class HeroLevelUpView : MonoBehaviour
         {
             exp1Button.onClick.RemoveListener(HandleClickExp1);
             exp1Button.onClick.AddListener(HandleClickExp1);
+            BindExpButtonHoldEvents(exp1Button, "item_01");
         }
         if (exp2Button != null)
         {
             exp2Button.onClick.RemoveListener(HandleClickExp2);
             exp2Button.onClick.AddListener(HandleClickExp2);
+            BindExpButtonHoldEvents(exp2Button, "item_02");
         }
         if (exp3Button != null)
         {
             exp3Button.onClick.RemoveListener(HandleClickExp3);
             exp3Button.onClick.AddListener(HandleClickExp3);
+            BindExpButtonHoldEvents(exp3Button, "item_03");
         }
 
         if (confirmButton != null)
@@ -410,25 +376,8 @@ public class HeroLevelUpView : MonoBehaviour
         if (isUpgrading) return;
         activeTab = tab;
         ApplyActiveTabState();
-
-        switch (tab)
-        {
-            case UpgradeTab.Level:
-                RefreshExpDisplay();
-                break;
-            case UpgradeTab.Quality:
-                RefreshQualityDisplay();
-                break;
-            case UpgradeTab.Star:
-                RefreshStarDisplay();
-                break;
-            case UpgradeTab.Skill:
-                RefreshSkillDisplay(resetScroll: true);
-                break;
-            case UpgradeTab.Information:
-                RefreshInformationDisplay(resetScroll: true);
-                break;
-        }
+        bool resetScroll = tab == UpgradeTab.Skill || tab == UpgradeTab.Information;
+        RequestRefreshAll(resetScroll);
     }
 
     private void ApplyActiveTabState()
@@ -461,70 +410,303 @@ public class HeroLevelUpView : MonoBehaviour
         OnBackClicked?.Invoke();
     }
 
-    // ── XỬ LÝ CHỌN THẺ EXP (PRE-SELECTION & SIMULATION) ──────────────────────
+    // ── XỬ LÝ CHỌN THẺ EXP (PRE-SELECTION, GIỮ ĐÈ THÊM NHANH & GIỚI HẠN CẤP) ──
 
-    private void HandleClickExp1() => HandleToggleSelectExp("item_01");
-    private void HandleClickExp2() => HandleToggleSelectExp("item_02");
-    private void HandleClickExp3() => HandleToggleSelectExp("item_03");
+    private void HandleClickExp1() => HandleExpButtonClick("item_01");
+    private void HandleClickExp2() => HandleExpButtonClick("item_02");
+    private void HandleClickExp3() => HandleExpButtonClick("item_03");
 
-    /// <summary>
-    /// Bấm vào ô thẻ EXP để chọn số lượng muốn sử dụng.
-    /// - Click bình thường: +1 thẻ.
-    /// - Giữ Shift khi click: +5 thẻ.
-    /// - Giữ Ctrl khi click: Chọn Tối đa (Max).
-    /// - Giữ Alt khi click (hoặc click khi đã đạt Max): Reset về 0 (Bỏ chọn).
-    /// </summary>
-    private void HandleToggleSelectExp(string itemId)
+    private void BindExpButtonHoldEvents(Button btn, string itemId)
     {
+        if (btn == null) return;
+        var listener = btn.GetComponent<ExpButtonHoldListener>();
+        if (listener == null)
+        {
+            listener = btn.gameObject.AddComponent<ExpButtonHoldListener>();
+        }
+        listener.Bind(this, itemId);
+    }
+
+    private void HandleExpButtonClick(string itemId)
+    {
+        if (suppressedClickExpItemId == itemId)
+        {
+            suppressedClickExpItemId = null;
+            return;
+        }
+        HandleToggleSelectExp(itemId);
+    }
+
+    private void StartHoldAddExp(string itemId)
+    {
+        StopHoldAddExp();
         if (isUpgrading || currentHeroData == null) return;
 
+        suppressedClickExpItemId = itemId;
+        activeHoldExpItemId = itemId;
+
+        // Nhịp nhấn đầu tiên thực hiện ngay lập tức
+        bool addedFirst = HandleToggleSelectExp(itemId);
+        if (!addedFirst)
+        {
+            return;
+        }
+
+        if (isActiveAndEnabled)
+        {
+            holdAddExpCoroutine = StartCoroutine(HoldAddExpRoutine(itemId));
+        }
+    }
+
+    private void StopHoldAddExp(string itemId = null, bool clearSuppressClick = false)
+    {
+        if (!string.IsNullOrEmpty(itemId) && activeHoldExpItemId != itemId)
+        {
+            return;
+        }
+
+        if (holdAddExpCoroutine != null)
+        {
+            StopCoroutine(holdAddExpCoroutine);
+            holdAddExpCoroutine = null;
+        }
+        activeHoldExpItemId = null;
+
+        if (clearSuppressClick)
+        {
+            suppressedClickExpItemId = null;
+        }
+    }
+
+    private IEnumerator HoldAddExpRoutine(string itemId)
+    {
+        const float initialDelay = 0.28f;
+        yield return new WaitForSecondsRealtime(initialDelay);
+
+        float holdElapsed = 0f;
+        while (activeHoldExpItemId == itemId && !isUpgrading && currentHeroData != null)
+        {
+            int stepCount = 1;
+            float interval = 0.075f;
+
+            if (holdElapsed >= 1.8f)
+            {
+                stepCount = 5;
+                interval = 0.04f;
+            }
+            else if (holdElapsed >= 0.8f)
+            {
+                stepCount = 2;
+                interval = 0.055f;
+            }
+
+            bool added = TryAddExpCardCount(itemId, stepCount);
+            if (!added)
+            {
+                break;
+            }
+
+            yield return new WaitForSecondsRealtime(interval);
+            holdElapsed += interval;
+        }
+
+        holdAddExpCoroutine = null;
+    }
+
+    /// <summary>
+    /// Bấm hoặc nhấn giữ vào ô thẻ EXP để chọn số lượng muốn sử dụng.
+    /// - Click bình thường: +1 thẻ.
+    /// - Nhấn giữ (Hold): Tự động cộng tăng tốc liên tục cho đến khi đạt giới hạn cấp hoặc hết thẻ.
+    /// - Giữ Shift khi click: +5 thẻ.
+    /// - Giữ Ctrl khi click: Chọn Tối đa cần thiết (Max).
+    /// - Giữ Alt khi click: Reset về 0 (Bỏ chọn).
+    /// - Khi đã đạt số lượng tối đa (theo kho hoặc theo giới hạn cấp), giữ nguyên ở mức tối đa và KHÔNG quay về 0.
+    /// </summary>
+    private bool HandleToggleSelectExp(string itemId)
+    {
+        if (isUpgrading || currentHeroData == null) return false;
+
         int curLevel = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Level : currentHeroData.Level;
-        int curQuality = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Quality : currentHeroData.Quality;
+        int curQuality = currentHeroData.PlayerEntry != null
+            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
+            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
         int maxLevel = HeroQualityConfig.GetMaxLevel(curQuality);
         if (curLevel >= maxLevel)
         {
             Debug.LogWarning($"[HeroLevelUpView] Tướng đã đạt giới hạn Lv.{maxLevel}. Hãy tăng phẩm chất để mở giới hạn cấp!");
-            return;
+            return false;
         }
 
-        int owned = InventoryService.Instance.GetItemCount(itemId);
+        int owned = cachedOwnedExpCounts.TryGetValue(itemId, out int count) ? count : 0;
         if (owned <= 0)
         {
             Debug.LogWarning($"[HeroLevelUpView] Bạn không sở hữu thẻ {itemId} trong túi đồ.");
-            return;
+            return false;
         }
-
-        int currentSelected = GetPendingSelectedCount(itemId);
 
         // Hỗ trợ phím tắt tiện lợi khi kiểm thử trong Editor / PC
         if (Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt))
         {
-            pendingSelectedItems[itemId] = 0;
-        }
-        else if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
-        {
-            pendingSelectedItems[itemId] = owned;
-        }
-        else
-        {
-            int add = 1;
-            if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+            if (GetPendingSelectedCount(itemId) > 0)
             {
-                add = 5;
-            }
-
-            if (currentSelected < owned)
-            {
-                pendingSelectedItems[itemId] = Mathf.Min(owned, currentSelected + add);
-            }
-            else
-            {
-                // Nếu đã chọn tối đa -> Click lần nữa để reset về 0 (Toggle unselect)
                 pendingSelectedItems[itemId] = 0;
+                RequestRefreshAll(resetScroll: false);
             }
+            return false;
         }
 
-        RefreshExpDisplay();
+        int requestedAdd = 1;
+        if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl))
+        {
+            requestedAdd = owned;
+        }
+        else if (Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift))
+        {
+            requestedAdd = 5;
+        }
+
+        return TryAddExpCardCount(itemId, requestedAdd);
+    }
+
+    private bool TryAddExpCardCount(string itemId, int requestedAdd)
+    {
+        if (isUpgrading || currentHeroData == null || requestedAdd <= 0) return false;
+
+        int owned = cachedOwnedExpCounts.TryGetValue(itemId, out int count) ? count : 0;
+        int currentSelected = GetPendingSelectedCount(itemId);
+        int remainingOwned = Mathf.Max(0, owned - currentSelected);
+        if (remainingOwned <= 0)
+        {
+            // Đã chọn tối đa số thẻ đang sở hữu -> giữ nguyên, không quay về 0
+            return false;
+        }
+
+        int totalNeededToCap = GetTotalExpNeededToReachMaxLevel();
+        int currentTotalSelectedExp = GetCurrentSelectedTotalExp();
+        int remainingExpToCap = totalNeededToCap - currentTotalSelectedExp;
+        if (remainingExpToCap <= 0)
+        {
+            // Đã đủ EXP đạt giới hạn cấp tối đa -> chặn không cho truyền thêm thẻ EXP và không quay về 0
+            return false;
+        }
+
+        int expPerCard = GetExpPerCard(itemId);
+        int maxCardsNeededForCap = (remainingExpToCap + expPerCard - 1) / expPerCard;
+        int maxAllowedAdd = Mathf.Min(remainingOwned, maxCardsNeededForCap);
+        if (maxAllowedAdd <= 0)
+        {
+            return false;
+        }
+
+        int actualAdd = Mathf.Clamp(requestedAdd, 1, maxAllowedAdd);
+        pendingSelectedItems[itemId] = currentSelected + actualAdd;
+
+        // Nếu vừa chọn thêm thẻ lớn khiến các thẻ nhỏ đã chọn trước đó trở nên dư thừa so với trần cấp độ, tự động hoàn trả bớt thẻ nhỏ
+        TrimRedundantSmallerCards(totalNeededToCap);
+
+        RequestRefreshAll(resetScroll: false);
+        return true;
+    }
+
+    private int GetTotalExpNeededToReachMaxLevel()
+    {
+        if (currentHeroData == null) return 0;
+        int curLevel = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Level : currentHeroData.Level;
+        int curExp = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Exp : 0;
+        int curQuality = currentHeroData.PlayerEntry != null
+            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
+            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
+        int maxLevel = HeroQualityConfig.GetMaxLevel(curQuality);
+
+        if (InventoryService.Instance != null)
+        {
+            return InventoryService.Instance.GetRemainingExpToMaxLevel(curLevel, curExp, maxLevel);
+        }
+
+        if (curLevel >= maxLevel) return 0;
+        long needed = -Mathf.Max(0, curExp);
+        for (int lv = curLevel; lv < maxLevel; lv++)
+        {
+            needed += (long)lv * 1000L;
+        }
+        return (int)Mathf.Max(0L, Math.Min(int.MaxValue, needed));
+    }
+
+    private int GetCurrentSelectedTotalExp()
+    {
+        long total = 0;
+        foreach (var kvp in pendingSelectedItems)
+        {
+            if (kvp.Value <= 0) continue;
+            total += (long)kvp.Value * GetExpPerCard(kvp.Key);
+        }
+        return (int)Math.Min(int.MaxValue, total);
+    }
+
+    private static int GetExpPerCard(string itemId)
+    {
+        if (InventoryService.Instance != null)
+        {
+            return Mathf.Max(1, InventoryService.Instance.GetExpValueForItem(itemId));
+        }
+        if (itemId == "item_01") return 200;
+        if (itemId == "item_02") return 2000;
+        if (itemId == "item_03") return 20000;
+        return 200;
+    }
+
+    private void TrimRedundantSmallerCards(int totalNeededToCap)
+    {
+        int totalSelectedExp = GetCurrentSelectedTotalExp();
+        if (totalSelectedExp <= totalNeededToCap) return;
+
+        string[] tierOrder = { "item_01", "item_02", "item_03" };
+        foreach (var id in tierOrder)
+        {
+            int excessExp = totalSelectedExp - totalNeededToCap;
+            int selectedCount = GetPendingSelectedCount(id);
+            int expPerCard = GetExpPerCard(id);
+            if (selectedCount > 0 && excessExp >= expPerCard)
+            {
+                int removable = Mathf.Min(selectedCount, excessExp / expPerCard);
+                if (removable > 0)
+                {
+                    pendingSelectedItems[id] = selectedCount - removable;
+                    totalSelectedExp -= removable * expPerCard;
+                }
+            }
+        }
+    }
+
+    private sealed class ExpButtonHoldListener : MonoBehaviour, IPointerDownHandler, IPointerUpHandler, IPointerExitHandler
+    {
+        private HeroLevelUpView owner;
+        private string itemId;
+
+        public void Bind(HeroLevelUpView viewOwner, string expItemId)
+        {
+            owner = viewOwner;
+            itemId = expItemId;
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (owner == null || string.IsNullOrEmpty(itemId)) return;
+            if (eventData != null && eventData.button != PointerEventData.InputButton.Left) return;
+            owner.StartHoldAddExp(itemId);
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            if (owner == null) return;
+            owner.StopHoldAddExp(itemId, clearSuppressClick: false);
+        }
+
+        public void OnPointerExit(PointerEventData eventData)
+        {
+            if (owner == null) return;
+            owner.StopHoldAddExp(itemId, clearSuppressClick: true);
+        }
     }
 
     private int GetPendingSelectedCount(string itemId)
@@ -554,22 +736,24 @@ public class HeroLevelUpView : MonoBehaviour
         var itemsToUse = new Dictionary<string, int>(pendingSelectedItems);
         pendingSelectedItems.Clear();
 
-        Debug.Log($"<color=cyan>[HeroLevelUpView] Bắt đầu nâng cấp Tướng: {currentHeroData.HeroName} với {totalSelectedCount} thẻ EXP...</color>");
+        Debug.Log($"<color=cyan>[HeroLevelUpView] Gửi yêu cầu nâng cấp Tướng: {currentHeroData.HeroName} với {totalSelectedCount} thẻ EXP...</color>");
+        EnsureControllerAttached();
+        OnConfirmExpUpgradeRequested?.Invoke(currentHeroData.HeroId, itemsToUse);
+    }
 
-        InventoryService.Instance.UseHeroExpBatch(currentHeroData.HeroId, itemsToUse, (success, result, message) =>
+    public void PlayExpUpgradeSuccess(HeroLevelUpResult result)
+    {
+        if (result == null)
         {
-            if (success && result != null)
-            {
-                Debug.Log($"<color=green><b>[HeroLevelUpView] {message} -> Bắt đầu hiệu ứng thanh EXP!</b></color>");
-                StartCoroutine(AnimateExpBarAndShowResult(result));
-            }
-            else
-            {
-                isUpgrading = false;
-                Debug.LogError($"[HeroLevelUpView] Nâng cấp thất bại: {message}");
-                RefreshExpDisplay();
-            }
-        });
+            HandleExpUpgradeFailed();
+            return;
+        }
+        StartCoroutine(AnimateExpBarAndShowResult(result));
+    }
+
+    public void HandleExpUpgradeFailed()
+    {
+        isUpgrading = false;
     }
 
     // ── ANIMATION THANH KINH NGHIỆM CHẠY NGANG (EXP BAR SMOOTH TWEEN) ─────────
@@ -725,7 +909,7 @@ public class HeroLevelUpView : MonoBehaviour
         ShowLevelUpSuccessPopup(result);
 
         isUpgrading = false;
-        RefreshExpDisplay();
+        RequestRefreshAll(resetScroll: false);
     }
 
     private void StartLevelPulse()
@@ -864,19 +1048,24 @@ public class HeroLevelUpView : MonoBehaviour
         target.localScale = orig;
     }
 
-    // ── CẬP NHẬT GIAO DIỆN & MÔ PHỎNG (REFRESH & SIMULATION) ──────────────────
+    // ── CẬP NHẬT GIAO DIỆN & MÔ PHỎNG (PURE VIEW RENDER) ──────────────────────
 
     /// <summary>
-    /// Làm mới giao diện thẻ EXP, thanh Slider và hiển thị chế độ Mô Phỏng (Preview).
+    /// [Pure View Render] Cập nhật giao diện thẻ EXP, thanh Slider và chế độ Mô Phỏng (Preview) từ dữ liệu của <see cref="HeroLevelUpController"/>.
     /// </summary>
-    public void RefreshExpDisplay()
+    public void RenderExpState(
+        int exp1Owned,
+        int exp2Owned,
+        int exp3Owned,
+        int targetLevel,
+        int targetExp,
+        int targetMaxExp)
     {
         if (currentHeroData == null) return;
 
-        // 1. Cập nhật số lượng hiển thị trên 3 nút thẻ
-        int exp1Owned = InventoryService.Instance.GetItemCount("item_01");
-        int exp2Owned = InventoryService.Instance.GetItemCount("item_02");
-        int exp3Owned = InventoryService.Instance.GetItemCount("item_03");
+        cachedOwnedExpCounts["item_01"] = exp1Owned;
+        cachedOwnedExpCounts["item_02"] = exp2Owned;
+        cachedOwnedExpCounts["item_03"] = exp3Owned;
 
         int exp1Selected = GetPendingSelectedCount("item_01");
         int exp2Selected = GetPendingSelectedCount("item_02");
@@ -886,16 +1075,16 @@ public class HeroLevelUpView : MonoBehaviour
         UpdateExpSlotDisplay(exp2CountText, exp2Owned, exp2Selected);
         UpdateExpSlotDisplay(exp3CountText, exp3Owned, exp3Selected);
 
-        // 2. Dữ liệu cấp độ và EXP hiện tại từ Singleton
         int curExp = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Exp : 0;
         int level = currentHeroData.PlayerEntry != null ? currentHeroData.PlayerEntry.Level : currentHeroData.Level;
-        int quality = currentHeroData.PlayerEntry != null ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality) : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
+        int quality = currentHeroData.PlayerEntry != null
+            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
+            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
         int maxLevel = HeroQualityConfig.GetMaxLevel(quality);
         int maxExp = Mathf.Max(500, level * 1000);
 
         int totalSelectedCount = exp1Selected + exp2Selected + exp3Selected;
 
-        // Nếu đang trong quá trình chạy Animation thì không can thiệp vào Slider/Text
         if (isUpgrading) return;
 
         if (level >= maxLevel)
@@ -910,7 +1099,7 @@ public class HeroLevelUpView : MonoBehaviour
             if (currentExpText != null)
             {
                 currentExpText.text = quality < HeroQualityConfig.MAX_QUALITY
-                    ? $"<color=#FFB733>Đạt giới hạn (Cần tăng phẩm)</color>"
+                    ? "<color=#FFB733>Đạt giới hạn (Cần tăng phẩm)</color>"
                     : "<color=#FFB733>Đã đạt cấp tối đa</color>";
             }
 
@@ -931,11 +1120,8 @@ public class HeroLevelUpView : MonoBehaviour
             return;
         }
 
-        // 3. Chế độ Mô Phỏng (Simulation Preview) khi người chơi đã chọn ít nhất 1 thẻ
         if (totalSelectedCount > 0)
         {
-            InventoryService.Instance.SimulateLevelUp(currentHeroData.HeroId, pendingSelectedItems, out int targetLevel, out int targetExp, out int targetMaxExp);
-
             int totalExpGained = (exp1Selected * 200) + (exp2Selected * 2000) + (exp3Selected * 20000);
 
             if (levelText != null)
@@ -953,12 +1139,21 @@ public class HeroLevelUpView : MonoBehaviour
 
             if (currentExpText != null)
             {
-                currentExpText.text = $"<color=#4EFC85>+{totalExpGained:N0} EXP</color>  ({targetExp:N0}/{targetMaxExp:N0})";
+                if (targetLevel >= maxLevel)
+                {
+                    currentExpText.text = $"<color=#4EFC85>+{totalExpGained:N0} EXP</color>  <color=#FFB733>(Đạt giới hạn Lv.{maxLevel})</color>";
+                }
+                else
+                {
+                    currentExpText.text = $"<color=#4EFC85>+{totalExpGained:N0} EXP</color>  ({targetExp:N0}/{targetMaxExp:N0})";
+                }
             }
 
             if (expSlider != null)
             {
-                expSlider.value = Mathf.Clamp01((float)targetExp / targetMaxExp);
+                expSlider.value = targetLevel >= maxLevel
+                    ? 1f
+                    : Mathf.Clamp01((float)targetExp / Mathf.Max(1, targetMaxExp));
             }
 
             if (confirmButton != null)
@@ -973,7 +1168,6 @@ public class HeroLevelUpView : MonoBehaviour
         }
         else
         {
-            // Trạng thái bình thường khi chưa chọn thẻ nào
             if (levelText != null)
             {
                 levelText.text = $"Lv.{level}/{maxLevel}";
@@ -1002,30 +1196,16 @@ public class HeroLevelUpView : MonoBehaviour
     }
 
     /// <summary>
-    /// Làm mới giao diện Tab Phẩm chất (Lõi thăng hoa sở hữu/yêu cầu và nút Xác nhận).
+    /// [Pure View Render] Hiển thị trạng thái Tab Phẩm chất do <see cref="HeroLevelUpController"/> truyền xuống.
     /// </summary>
-    public void RefreshQualityDisplay()
+    public void RenderQualityState(Sprite materialIcon, int ownedCores, int requiredCores, bool isMaxed)
     {
-        if (currentHeroData == null) return;
-
-        int quality = currentHeroData.PlayerEntry != null
-            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
-            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
-
-        int ownedCores = InventoryService.Instance.GetItemCount(HeroQualityConfig.QUALITY_CORE_ITEM_ID);
-        ItemConfigSO coreConfig = ItemDatabaseSO.Instance != null
-            ? ItemDatabaseSO.Instance.GetItem(HeroQualityConfig.QUALITY_CORE_ITEM_ID)
-            : null;
-        Sprite icon = coreConfig != null ? coreConfig.Icon : null;
-        bool isMaxed = quality >= HeroQualityConfig.MAX_QUALITY;
-        int requiredCores = isMaxed ? 0 : HeroQualityConfig.GetCoreCostToNext(quality);
-
         ApplyPromoteMaterialSlotUI(
             qualityMaterialIconImage,
             qualityMaterialCountText,
             qualityConfirmButton,
             qualityConfirmButtonText,
-            icon,
+            materialIcon,
             ownedCores,
             requiredCores,
             isMaxed,
@@ -1033,39 +1213,16 @@ public class HeroLevelUpView : MonoBehaviour
     }
 
     /// <summary>
-    /// Làm mới giao diện Tab Cấp sao (Mảnh Tướng sở hữu/yêu cầu và nút Xác nhận).
+    /// [Pure View Render] Hiển thị trạng thái Tab Cấp sao do <see cref="HeroLevelUpController"/> truyền xuống.
     /// </summary>
-    public void RefreshStarDisplay()
+    public void RenderStarState(Sprite materialIcon, int ownedShards, int requiredShards, bool isMaxed)
     {
-        if (currentHeroData == null) return;
-
-        int star = currentHeroData.PlayerEntry != null
-            ? HeroStarConfig.ClampStar(currentHeroData.PlayerEntry.Star)
-            : HeroStarConfig.ClampStar(currentHeroData.Star);
-
-        var baseConfig = PlayerDataManager.Instance != null
-            ? PlayerDataManager.Instance.ResolveHeroStats(currentHeroData.HeroId)
-            : null;
-        ItemConfigSO shardConfig = HeroStarConfig.FindShardConfigForHero(currentHeroData.HeroId);
-        string shardItemId = HeroStarConfig.ResolveShardItemId(currentHeroData.HeroId, shardConfig);
-        int ownedShards = !string.IsNullOrEmpty(shardItemId)
-            ? InventoryService.Instance.GetItemCount(shardItemId)
-            : 0;
-        Sprite icon = (shardConfig != null && shardConfig.Icon != null)
-            ? shardConfig.Icon
-            : currentHeroData.Avatar;
-
-        bool isMaxed = star >= HeroStarConfig.MAX_STAR;
-        int requiredShards = isMaxed
-            ? 0
-            : HeroStarConfig.GetShardCostToNext(star, baseConfig, shardConfig);
-
         ApplyPromoteMaterialSlotUI(
             starMaterialIconImage,
             starMaterialCountText,
             starConfirmButton,
             starConfirmButtonText,
-            icon,
+            materialIcon,
             ownedShards,
             requiredShards,
             isMaxed,
@@ -1073,9 +1230,9 @@ public class HeroLevelUpView : MonoBehaviour
     }
 
     /// <summary>
-    /// Làm mới giao diện Tab Kỹ năng (Đánh thường, Chiến kỹ, Tuyệt kỹ, Nội tại) của Tướng đang chọn.
+    /// [Pure View Render] Hiển thị danh sách Kỹ năng của Tướng do <see cref="HeroLevelUpController"/> truyền xuống.
     /// </summary>
-    public void RefreshSkillDisplay(bool resetScroll = false)
+    public void RenderSkillState(HeroSkillConfig skillConfig, HeroSkillConfigData remoteProfileInfo, bool resetScroll = false)
     {
         if (currentHeroData == null) return;
 
@@ -1084,22 +1241,8 @@ public class HeroLevelUpView : MonoBehaviour
             AutoFindSkillSubPanelReferences();
         }
 
-        // Nếu chạy trực tiếp từ LobbyScene mà SystemConfigManager chưa kịp tải HeroConfigs/{heroId}/Profile/info, kích hoạt tải ngay
-        if (SystemConfigManager.HasInstance)
-        {
-            SystemConfigManager.Instance.EnsureHeroProfileLoaded(currentHeroData.HeroId);
-        }
-
-        HeroSkillConfig skillConfig = ResolveHeroSkillConfig(currentHeroData);
-
         if (skillSlots != null && skillSlots.Count > 0)
         {
-            // Kiểm tra xem có dữ liệu thô "HeroConfigs/{heroId}/Profile/info" (mảng Skills) từ Firestore hay không
-            HeroSkillConfigData remoteProfileInfo = SystemConfigManager.HasInstance
-                ? SystemConfigManager.Instance.GetRawHeroSkillConfig(currentHeroData.HeroId)
-                : null;
-
-            // Ô 0: Đòn Đánh Thường (Normal Attack / Skills[0])
             if (skillSlots.Count > 0)
             {
                 BindActiveSkillSlot(
@@ -1109,7 +1252,6 @@ public class HeroLevelUpView : MonoBehaviour
                     "Đòn Đánh Thường");
             }
 
-            // Ô 1: Chiến Kỹ / Kỹ năng đặc biệt (Active Skill / Skills[1])
             if (skillSlots.Count > 1)
             {
                 BindActiveSkillSlot(
@@ -1119,7 +1261,6 @@ public class HeroLevelUpView : MonoBehaviour
                     "Chiến Kỹ");
             }
 
-            // Ô 2: Tuyệt Kỹ (Ultimate Skill / Skills[2])
             if (skillSlots.Count > 2)
             {
                 BindActiveSkillSlot(
@@ -1129,7 +1270,6 @@ public class HeroLevelUpView : MonoBehaviour
                     "Tuyệt Kỹ");
             }
 
-            // Ô 3: Nội Tại (Passive Skill / Skills[3])
             if (skillSlots.Count > 3)
             {
                 BindPassiveSkillSlot(
@@ -1167,7 +1307,6 @@ public class HeroLevelUpView : MonoBehaviour
             return;
         }
 
-        // Ưu tiên: Dữ liệu mảng Skills[i] từ "HeroConfigs/{heroId}/Profile/info" trên Firestore -> sau đó mới fallback về ScriptableObject
         string displayName = (remoteItem != null && !string.IsNullOrWhiteSpace(remoteItem.name))
             ? remoteItem.name
             : (entry != null && !string.IsNullOrWhiteSpace(entry.skillName) && entry.skillName != "Tên Kỹ Năng"
@@ -1275,63 +1414,10 @@ public class HeroLevelUpView : MonoBehaviour
         }
     }
 
-    private HeroSkillConfig ResolveHeroSkillConfig(HeroDisplayData data)
-    {
-        if (data == null) return null;
-
-        string heroId = data.HeroId;
-
-        // 1. Ưu tiên tra cứu từ SystemConfigManager Cache (đã nạp từ Cloud Firestore HeroSkillConfigs & ghép Icon cục bộ)
-        if (!string.IsNullOrEmpty(heroId) && SystemConfigManager.HasInstance)
-        {
-            var syncedSkill = SystemConfigManager.Instance.GetHeroSkillConfig(heroId);
-            if (syncedSkill != null)
-            {
-                return syncedSkill;
-            }
-        }
-
-        // 2. Fallback về HeroSkillConfig gắn trong ConfigStats của HeroDisplayData
-        if (data.ConfigStats != null && data.ConfigStats.HeroSkillConfig != null)
-        {
-            return data.ConfigStats.HeroSkillConfig;
-        }
-
-        if (string.IsNullOrEmpty(heroId)) return null;
-
-        // 3. Fallback qua PlayerDataManager
-        if (PlayerDataManager.Instance != null)
-        {
-            var resolvedStats = PlayerDataManager.Instance.ResolveHeroStats(heroId);
-            if (resolvedStats != null && resolvedStats.HeroSkillConfig != null)
-            {
-                return resolvedStats.HeroSkillConfig;
-            }
-        }
-
-        // 4. Fallback trực tiếp từ Resources hoặc AssetDatabase (Editor)
-        string cleanName = heroId.Replace("hero_", "").Trim();
-        if (string.IsNullOrEmpty(cleanName)) return null;
-        string capName = char.ToUpper(cleanName[0]) + cleanName.Substring(1);
-
-        var resSkill = Resources.Load<HeroSkillConfig>($"Skill/{capName}Skill")
-                    ?? Resources.Load<HeroSkillConfig>($"Skill/{cleanName}Skill");
-        if (resSkill != null) return resSkill;
-
-#if UNITY_EDITOR
-        var editorSkill = UnityEditor.AssetDatabase.LoadAssetAtPath<HeroSkillConfig>($"Assets/DataObject/Skill/{capName}Skill.asset")
-                       ?? UnityEditor.AssetDatabase.LoadAssetAtPath<HeroSkillConfig>($"Assets/DataObject/Skill/{cleanName}Skill.asset");
-        if (editorSkill != null) return editorSkill;
-#endif
-
-        return null;
-    }
-
     /// <summary>
-    /// Làm mới giao diện Tab Thông tin chi tiết (Information) của Tướng đang chọn.
-    /// Đọc dữ liệu hồ sơ từ Firestore "HeroConfigs/{heroId}/Profile/info" kết hợp thông số chỉ số chiến đấu hiện tại (bỏ qua CV).
+    /// [Pure View Render] Hiển thị văn bản hồ sơ & chỉ số chiến đấu của Tướng do <see cref="HeroLevelUpController"/> truyền xuống.
     /// </summary>
-    public void RefreshInformationDisplay(bool resetScroll = false)
+    public void RenderInformationState(string formattedInfoText, bool resetScroll = false)
     {
         if (currentHeroData == null) return;
 
@@ -1340,18 +1426,9 @@ public class HeroLevelUpView : MonoBehaviour
             AutoFindInformationSubPanelReferences();
         }
 
-        if (SystemConfigManager.HasInstance)
-        {
-            SystemConfigManager.Instance.EnsureHeroProfileLoaded(currentHeroData.HeroId);
-        }
-
         if (infoBodyText == null) return;
 
-        HeroSkillConfigData remoteProfile = SystemConfigManager.HasInstance
-            ? SystemConfigManager.Instance.GetRawHeroSkillConfig(currentHeroData.HeroId)
-            : null;
-
-        infoBodyText.text = BuildHeroInformationText(currentHeroData, remoteProfile);
+        infoBodyText.text = formattedInfoText ?? "";
         UpdateInformationContentSize();
 
         if (resetScroll && infoScrollRect != null)
@@ -1359,120 +1436,6 @@ public class HeroLevelUpView : MonoBehaviour
             Canvas.ForceUpdateCanvases();
             infoScrollRect.verticalNormalizedPosition = 1f;
         }
-    }
-
-    private string BuildHeroInformationText(HeroDisplayData data, HeroSkillConfigData remoteProfile)
-    {
-        int level = data.PlayerEntry != null ? Mathf.Max(1, data.PlayerEntry.Level) : Mathf.Max(1, data.Level);
-        int star = data.PlayerEntry != null ? HeroStarConfig.ClampStar(data.PlayerEntry.Star) : HeroStarConfig.ClampStar(data.Star);
-        int quality = data.PlayerEntry != null ? HeroQualityConfig.ClampQuality(data.PlayerEntry.Quality) : HeroQualityConfig.ClampQuality(data.Quality);
-        int maxLevel = HeroQualityConfig.GetMaxLevel(quality);
-        string qualityName = HeroQualityConfig.GetQualityName(quality);
-
-        HeroStats baseStats = ResolveHeroStats(data);
-        HeroRuntimeStats runtime = null;
-        if (baseStats != null)
-        {
-            UserHeroData effectiveEntry = data.PlayerEntry ?? new UserHeroData(data.HeroId, level, star, 0, quality);
-            runtime = HeroStatService.CreateRuntimeStats(baseStats, effectiveEntry);
-        }
-
-        long combatPower = data.CombatPower;
-        if (PlayerDataManager.Instance != null && data.PlayerEntry != null)
-        {
-            combatPower = PlayerDataManager.Instance.GetHeroCombatPower(data.HeroId);
-        }
-        else if (runtime != null)
-        {
-            combatPower = (long)(runtime.MaxHp * 0.2f + runtime.Atk * 5f + runtime.Def * 3f + runtime.Speed * 15f);
-        }
-
-        var sb = new System.Text.StringBuilder(512);
-
-        // 1. Tổng quan chiến binh
-        sb.AppendLine("<color=#FFD76A><b>THÔNG TIN CHIẾN BINH</b></color>");
-        if (remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Title))
-        {
-            sb.AppendLine($"<b>Danh hiệu:</b> {remoteProfile.Title.Trim()}");
-        }
-        sb.AppendLine($"<b>Chức nghiệp:</b> {data.Role}   |   <b>Độ hiếm:</b> {data.Rarity}");
-        sb.AppendLine($"<b>Cấp độ:</b> Lv.{level}/{maxLevel}   |   <b>Phẩm chất:</b> {qualityName}   |   <b>Sao:</b> {star}/5");
-        sb.AppendLine($"<b>Lực chiến:</b> <color=#FFD76A>{combatPower:N0}</color>");
-        sb.AppendLine();
-
-        // 2. Hồ sơ nhân vật từ Firestore HeroConfigs/{heroId}/Profile/info (không hiển thị CV)
-        sb.AppendLine("<color=#FFD76A><b>HỒ SƠ NHÂN VẬT</b></color>");
-        string birthday = FormatProfileField(remoteProfile != null ? remoteProfile.Birthday : null);
-        string height = FormatProfileField(remoteProfile != null ? remoteProfile.GetFormattedHeight() : null);
-        string weight = FormatProfileField(remoteProfile != null ? remoteProfile.GetFormattedWeight() : null);
-        string releaseVer = FormatProfileField(remoteProfile != null ? remoteProfile.ReleaseVersion : null);
-        string status = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Status) ? remoteProfile.Status.Trim() : "";
-
-        sb.AppendLine($"<b>Ngày sinh:</b> {birthday}");
-        sb.AppendLine($"<b>Chiều cao:</b> {height}   |   <b>Cân nặng:</b> {weight}");
-        if (!string.IsNullOrEmpty(status))
-        {
-            sb.AppendLine($"<b>Phiên bản:</b> {releaseVer}   |   <b>Trạng thái:</b> {status}");
-        }
-        else
-        {
-            sb.AppendLine($"<b>Phiên bản:</b> {releaseVer}");
-        }
-
-        if (remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Quote))
-        {
-            sb.AppendLine($"<b>Châm ngôn:</b> <i>\"{remoteProfile.Quote.Trim()}\"</i>");
-        }
-
-        string lore = remoteProfile != null && !string.IsNullOrWhiteSpace(remoteProfile.Lore)
-            ? remoteProfile.Lore.Trim()
-            : "Chưa cập nhật tiểu sử nhân vật.";
-        sb.AppendLine($"<b>Tiểu sử:</b> {lore}");
-
-        // 3. Chỉ số chiến đấu chi tiết
-        if (runtime != null && baseStats != null)
-        {
-            sb.AppendLine();
-            sb.AppendLine("<color=#FFD76A><b>CHỈ SỐ CHIẾN ĐẤU</b></color>");
-            sb.AppendLine($"<b>Sinh lực (HP):</b> {Mathf.RoundToInt(runtime.MaxHp):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseHp:N0}, +{baseStats.HpGrowthPerLevel:0.#}/cấp)</color>");
-            sb.AppendLine($"<b>Tấn công (ATK):</b> {Mathf.RoundToInt(runtime.Atk):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseAtk:N0}, +{baseStats.AtkGrowthPerLevel:0.#}/cấp)</color>");
-            sb.AppendLine($"<b>Phòng thủ (DEF):</b> {Mathf.RoundToInt(runtime.Def):N0}  <color=#B8C4D0>(Gốc: {baseStats.BaseDef:N0}, +{baseStats.DefGrowthPerLevel:0.#}/cấp)</color>");
-            sb.AppendLine($"<b>Tốc độ (SPD):</b> {runtime.Speed:0.#}   |   <b>Nộ tối đa:</b> {runtime.MaxRage:0.#}");
-            sb.AppendLine($"<b>Bạo kích:</b> {runtime.CritRate:0.#}%   |   <b>ST Bạo kích:</b> {runtime.CritDamage:0.#}%");
-            sb.AppendLine($"<b>Né đòn:</b> {runtime.DodgeRate:0.#}%   |   <b>Đỡ đòn:</b> {runtime.ParryRate:0.#}%");
-        }
-
-        return sb.ToString().TrimEnd();
-    }
-
-    private static string FormatProfileField(string raw)
-    {
-        return string.IsNullOrWhiteSpace(raw) ? "Chưa cập nhật" : raw.Trim();
-    }
-
-    private HeroStats ResolveHeroStats(HeroDisplayData data)
-    {
-        if (data == null) return null;
-        if (data.ConfigStats != null) return data.ConfigStats;
-
-        string heroId = data.HeroId;
-        if (string.IsNullOrEmpty(heroId)) return null;
-
-        if (PlayerDataManager.Instance != null)
-        {
-            var resolved = PlayerDataManager.Instance.ResolveHeroStats(heroId);
-            if (resolved != null) return resolved;
-        }
-
-        if (SystemConfigManager.HasInstance)
-        {
-            var cached = SystemConfigManager.Instance.GetHeroStats(heroId);
-            if (cached != null) return cached;
-        }
-
-        string cleanName = heroId.Replace("hero_", "").Trim();
-        if (string.IsNullOrEmpty(cleanName)) return null;
-        return Resources.Load<HeroStats>($"Hero/{cleanName}") ?? Resources.Load<HeroStats>($"Hero/{heroId}");
     }
 
     private void UpdateInformationContentSize()
@@ -1551,117 +1514,67 @@ public class HeroLevelUpView : MonoBehaviour
     private void HandleConfirmQualityPromote()
     {
         if (isUpgrading || currentHeroData == null) return;
-
-        int quality = currentHeroData.PlayerEntry != null
-            ? HeroQualityConfig.ClampQuality(currentHeroData.PlayerEntry.Quality)
-            : HeroQualityConfig.ClampQuality(currentHeroData.Quality);
-
-        if (quality >= HeroQualityConfig.MAX_QUALITY)
-        {
-            RefreshQualityDisplay();
-            return;
-        }
-
-        int required = HeroQualityConfig.GetCoreCostToNext(quality);
-        int owned = InventoryService.Instance.GetItemCount(HeroQualityConfig.QUALITY_CORE_ITEM_ID);
-        if (owned < required)
-        {
-            Debug.LogWarning($"[HeroLevelUpView] Không đủ Lõi thăng hoa ({owned}/{required}).");
-            RefreshQualityDisplay();
-            return;
-        }
-
         isUpgrading = true;
         if (qualityConfirmButton != null) qualityConfirmButton.interactable = false;
-
-        InventoryService.Instance.PromoteHeroQuality(currentHeroData.HeroId, (success, result, message) =>
-        {
-            isUpgrading = false;
-
-            if (success && result != null)
-            {
-                currentHeroData.Quality = result.NewQuality;
-                if (currentHeroData.PlayerEntry != null)
-                {
-                    currentHeroData.PlayerEntry.Quality = result.NewQuality;
-                }
-
-                ApplyQualityFrameColor(result.NewQuality);
-                if (currentRosterView != null)
-                {
-                    currentRosterView.DisplayHeroDetail(currentHeroData);
-                }
-
-                ShowQualityPromoteSuccessPopup(result);
-            }
-            else
-            {
-                Debug.LogError($"[HeroLevelUpView] Tăng phẩm thất bại: {message}");
-            }
-
-            RefreshAllUpgradeDisplays();
-        });
+        EnsureControllerAttached();
+        OnConfirmQualityPromoteRequested?.Invoke(currentHeroData.HeroId);
     }
 
     private void HandleConfirmStarPromote()
     {
         if (isUpgrading || currentHeroData == null) return;
-
-        int star = currentHeroData.PlayerEntry != null
-            ? HeroStarConfig.ClampStar(currentHeroData.PlayerEntry.Star)
-            : HeroStarConfig.ClampStar(currentHeroData.Star);
-
-        if (star >= HeroStarConfig.MAX_STAR)
-        {
-            RefreshStarDisplay();
-            return;
-        }
-
-        var baseConfig = PlayerDataManager.Instance != null
-            ? PlayerDataManager.Instance.ResolveHeroStats(currentHeroData.HeroId)
-            : null;
-        var shardConfig = HeroStarConfig.FindShardConfigForHero(currentHeroData.HeroId);
-        string shardItemId = HeroStarConfig.ResolveShardItemId(currentHeroData.HeroId, shardConfig);
-        int required = HeroStarConfig.GetShardCostToNext(star, baseConfig, shardConfig);
-        int owned = !string.IsNullOrEmpty(shardItemId)
-            ? InventoryService.Instance.GetItemCount(shardItemId)
-            : 0;
-        if (owned < required)
-        {
-            Debug.LogWarning($"[HeroLevelUpView] Không đủ Mảnh Tướng ({owned}/{required}).");
-            RefreshStarDisplay();
-            return;
-        }
-
         isUpgrading = true;
         if (starConfirmButton != null) starConfirmButton.interactable = false;
+        EnsureControllerAttached();
+        OnConfirmStarPromoteRequested?.Invoke(currentHeroData.HeroId);
+    }
 
-        InventoryService.Instance.PromoteHeroStar(currentHeroData.HeroId, (success, result, message) =>
+    public void HandlePromoteComplete()
+    {
+        isUpgrading = false;
+    }
+
+    public void ApplyQualityPromoteSuccess(HeroQualityPromoteResult result)
+    {
+        isUpgrading = false;
+        if (result == null) return;
+
+        if (currentHeroData != null)
         {
-            isUpgrading = false;
-
-            if (success && result != null)
+            currentHeroData.Quality = result.NewQuality;
+            if (currentHeroData.PlayerEntry != null)
             {
-                currentHeroData.Star = result.NewStar;
-                if (currentHeroData.PlayerEntry != null)
-                {
-                    currentHeroData.PlayerEntry.Star = result.NewStar;
-                }
-
-                if (currentRosterView != null)
-                {
-                    currentRosterView.DisplayHeroDetail(currentHeroData);
-                }
-
-                ShowStarPromoteSuccessPopup(result);
+                currentHeroData.PlayerEntry.Quality = result.NewQuality;
             }
-            else
+            ApplyQualityFrameColor(result.NewQuality);
+            if (currentRosterView != null)
             {
-                Debug.LogError($"[HeroLevelUpView] Tăng sao thất bại: {message}");
+                currentRosterView.DisplayHeroDetail(currentHeroData);
             }
+        }
 
-            RefreshAllUpgradeDisplays();
-        });
+        ShowQualityPromoteSuccessPopup(result);
+    }
+
+    public void ApplyStarPromoteSuccess(HeroStarPromoteResult result)
+    {
+        isUpgrading = false;
+        if (result == null) return;
+
+        if (currentHeroData != null)
+        {
+            currentHeroData.Star = result.NewStar;
+            if (currentHeroData.PlayerEntry != null)
+            {
+                currentHeroData.PlayerEntry.Star = result.NewStar;
+            }
+            if (currentRosterView != null)
+            {
+                currentRosterView.DisplayHeroDetail(currentHeroData);
+            }
+        }
+
+        ShowStarPromoteSuccessPopup(result);
     }
 
     private void ShowQualityPromoteSuccessPopup(HeroQualityPromoteResult result)
@@ -1815,18 +1728,17 @@ public class HeroLevelUpView : MonoBehaviour
 
     private Sprite ResolveResultHeroAvatar(string heroId)
     {
-        if (currentHeroData != null && currentHeroData.Avatar != null)
+        if (currentHeroData != null)
         {
-            return currentHeroData.Avatar;
+            if (currentHeroData.Avatar != null) return currentHeroData.Avatar;
+            if (currentHeroData.ConfigStats != null)
+            {
+                return currentHeroData.ConfigStats.AvatarImage != null
+                    ? currentHeroData.ConfigStats.AvatarImage
+                    : currentHeroData.ConfigStats.Avatar;
+            }
         }
-
-        if (string.IsNullOrEmpty(heroId)) return null;
-
-        HeroStats stats = PlayerDataManager.Instance != null
-            ? PlayerDataManager.Instance.ResolveHeroStats(heroId)
-            : (SystemConfigManager.Instance != null ? SystemConfigManager.Instance.GetHeroStats(heroId) : null);
-
-        return stats != null ? (stats.AvatarImage != null ? stats.AvatarImage : stats.Avatar) : null;
+        return null;
     }
 
     // ── TỰ ĐỘNG TÌM KIẾM THAM CHIẾU (AUTO FIND REFERENCES) ────────────────────

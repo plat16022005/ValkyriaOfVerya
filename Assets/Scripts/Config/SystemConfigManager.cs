@@ -969,8 +969,8 @@ public class SystemConfigManager : MonoBehaviour
         if (!string.IsNullOrEmpty(stripped))
         {
             string capName = char.ToUpper(stripped[0]) + stripped.Substring(1);
-            var resSkill = Resources.Load<HeroSkillConfig>($"Skill/{capName}Skill")
-                        ?? Resources.Load<HeroSkillConfig>($"Skill/{stripped}Skill");
+            var resSkill = CombatResourceCache.GetHeroSkillConfig($"Skill/{capName}Skill")
+                        ?? CombatResourceCache.GetHeroSkillConfig($"Skill/{stripped}Skill");
             if (resSkill != null) return resSkill;
 
 #if UNITY_EDITOR
