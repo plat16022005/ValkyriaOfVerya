@@ -69,6 +69,18 @@ service cloud.firestore {
       allow write: if false; // Chỉ Cloud Function được phép ghi lịch sử
     }
 
+    // 1.4. Nhật ký hoạt động người chơi (ActivityLogs):
+    // Phục vụ Manager/Admin tra cứu lịch sử hành động, biến động tài sản khi xử lý Support Ticket
+    match /{path=**}/ActivityLogs/{logId} {
+      allow read: if isAdminOrManager();
+    }
+
+    match /Users/{userId}/ActivityLogs/{logId} {
+      allow read: if isOwner(userId) || isAdminOrManager();
+      allow create: if isAdminOrManager(); // Cho phép Admin/Manager ghi nhận nhật ký thu hồi vật phẩm từ Backend; Cloud Function ghi qua Admin SDK
+      allow update, delete: if false; // Nhật ký bất biến, không cho phép chỉnh sửa hoặc xóa
+    }
+
     // (Lưu ý: Subcollection Users/{userId}/Mailbox/{mailId} cho thư cá nhân được định nghĩa
     //  tập trung cùng kiến trúc Hòm Thư Lai — Hybrid Mailbox Architecture ở Mục 3 bên dưới.)
 
@@ -123,7 +135,8 @@ service cloud.firestore {
     //      - ReceiverPlayerCode: string (required, 0..32 chars)
     //      - HasRewards: bool (required, must equal whether Rewards contains any currency or item)
     //      - Rewards: map (required, exact keys: Gold int 0..1000000000, Gems int 0..10000000,
-    //                      Energy int 0..100000, Items list size 0..30)
+    //                      Energy int 0..100000, Items list size 0..30; each entry in Items may
+    //                      optionally include CustomEquipment map for custom forged compensation equipment)
     //      - ReferenceTicketId: string (required, 0..64 chars)
     //      - Status: string (required, enum ['SENT', 'REVOKED']; must be 'SENT' on create)
     //      - ExpiresAt: string (required, 0..64 chars)
@@ -152,11 +165,12 @@ service cloud.firestore {
     function isValidSystemMailRewardItem(item) {
       return item is map
         && item.keys().hasAll(['ItemId', 'Quantity'])
-        && item.keys().hasOnly(['ItemId', 'ItemName', 'Quantity', 'Rarity'])
+        && item.keys().hasOnly(['ItemId', 'ItemName', 'Quantity', 'Rarity', 'CustomEquipment'])
         && item.ItemId is string && item.ItemId.size() >= 1 && item.ItemId.size() <= 80
         && item.Quantity is int && item.Quantity >= 1 && item.Quantity <= 999999
         && (!('ItemName' in item) || (item.ItemName is string && item.ItemName.size() <= 120))
-        && (!('Rarity' in item) || (item.Rarity is int && item.Rarity >= 0 && item.Rarity <= 4));
+        && (!('Rarity' in item) || (item.Rarity is int && item.Rarity >= 0 && item.Rarity <= 4))
+        && (!('CustomEquipment' in item) || item.CustomEquipment is map);
     }
 
     // Kiểm tra cấu trúc bản đồ phần thưởng (Rewards) của thư hệ thống
@@ -279,19 +293,27 @@ service cloud.firestore {
 
     // 3.3. Hòm thư Cá Nhân Người Chơi (Users/{userId}/Mailbox/{mailId} — CHỈ chứa Type == 'personal'):
     // - ĐỌC: Admin/Manager đọc toàn bộ; chính chủ (isOwner(userId)) CHỈ đọc được thư đang ở trạng thái 'SENT'
-    // - TẠO: Chỉ Admin/Manager, chuẩn hóa schema 24 trường gắn chặt với {userId} và shard database,
-    //        Status == 'SENT', IsRead == false, IsClaimed == false, ClaimedAt == ''
+    // - TẠO: Cho phép Admin/Manager hoặc chính chủ (isOwner(userId)) khi rút quà Kho Đồ Sự Kiện Web
+    //        (Category == 'EVENT' và ReferenceTicketId không rỗng), chuẩn hóa schema 24 trường gắn chặt
+    //        với {userId} và shard database, Status == 'SENT', IsRead == false, IsClaimed == false, ClaimedAt == ''
     // - CẬP NHẬT: Chỉ Admin/Manager, chuẩn hóa schema 24 trường, khóa cứng các trường bất biến và
     //             trạng thái nhận quà của người chơi (IsRead, IsClaimed, ClaimedAt chỉ Cloud Function cập nhật)
     // - XÓA: Chỉ Admin/Manager
-    // - Người chơi: TUYỆT ĐỐI chỉ đọc (đánh dấu đã đọc / nhận quà xử lý qua Cloud Function)
+    // - Người chơi: Chỉ đọc và tạo thư rút quà sự kiện Web (đánh dấu đã đọc / nhận quà trong game xử lý qua Cloud Function)
     match /Users/{userId}/Mailbox/{mailId} {
       allow read: if isAdminOrManager()
         || (
           isOwner(userId)
           && resource.data.Status == 'SENT'
         );
-      allow create: if isAdminOrManager()
+      allow create: if (
+          isAdminOrManager()
+          || (
+            isOwner(userId)
+            && request.resource.data.Category == 'EVENT'
+            && request.resource.data.ReferenceTicketId.size() >= 1
+          )
+        )
         && isValidPersonalMail(request.resource.data, mailId, userId, database)
         && request.resource.data.Status == 'SENT'
         && request.resource.data.IsRead == false

@@ -5,6 +5,7 @@ const admin = require("firebase-admin");
 const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 const {assertValidServerId} = require("../shared/serverGuard");
 const {getDuplicateShardAmount} = require("../shared/heroStar");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 const TIER_ORDER = ["UR", "SSR", "SR", "R"];
 const HIGH_TIERS = ["UR", "SSR"];
@@ -633,7 +634,8 @@ exports.rollHeroGacha = onCall(async (request) => {
       });
 
       const walletData = walletSnap.exists ? (walletSnap.data() || {}) : {};
-      let currentGems = Math.max(0, Math.floor(Number(walletData.Gems) || 0));
+      const initialGems = Math.max(0, Math.floor(Number(walletData.Gems) || 0));
+      let currentGems = initialGems;
 
       const heroesData = heroesSnap.exists ? (heroesSnap.data() || {}) : {};
       const ownedHeroSet = new Set();
@@ -890,6 +892,66 @@ exports.rollHeroGacha = onCall(async (request) => {
         CreatedAt: nowIso,
       };
       transaction.set(historyRef, historyDoc);
+
+      const rewardedShardsMap = {};
+      for (let i = 0; i < results.length; i++) {
+        const r = results[i];
+        if (r.ConvertedShardItemId && r.ConvertedShardAmount > 0) {
+          rewardedShardsMap[r.ConvertedShardItemId] =
+            (rewardedShardsMap[r.ConvertedShardItemId] || 0) +
+            r.ConvertedShardAmount;
+        }
+        if (r.ConvertedBonusItemId && r.ConvertedBonusQty > 0) {
+          rewardedShardsMap[r.ConvertedBonusItemId] =
+            (rewardedShardsMap[r.ConvertedBonusItemId] || 0) +
+            r.ConvertedBonusQty;
+        }
+      }
+      const newHeroIds = Object.keys(newHeroesAdded);
+      const costSummary = costType === "gems" ?
+        `${costAmount} Ngọc` :
+        `${costAmount}x ${costItemId}`;
+
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "GACHA",
+        action: "ROLL_HERO_GACHA",
+        summary:
+          `Triệu hồi x${rollCount} Banner '${banner.Title || bannerId}' ` +
+          `(Tiêu hao: ${costSummary}) -> ` +
+          `Tướng mới: ${newHeroIds.length}, ` +
+          `Loại mảnh nhận: ${Object.keys(rewardedShardsMap).length}`,
+        walletBefore: {
+          Gold: Number(walletData.Gold) || 0,
+          Gems: initialGems,
+          Energy: Number(walletData.Energy) || 0,
+        },
+        walletAfter: {
+          Gold: Number(walletData.Gold) || 0,
+          Gems: currentGems,
+          Energy: Number(walletData.Energy) || 0,
+        },
+        itemsDelta: {
+          Consumed: costType === "ticket" && costItemId ?
+            [{ItemId: costItemId, ItemName: costItemId, Quantity: costAmount}] :
+            [],
+          Rewarded: rewardedShardsMap,
+        },
+        metadata: {
+          historyId: historyRef.id,
+          seasonId: season.SeasonId,
+          bannerId,
+          bannerTitle: banner.Title || bannerId,
+          rollCount,
+          costType,
+          costItemId,
+          costAmount,
+          newHeroIds,
+          ssrPityAfter: groupState.SsrPityCounter,
+          srPityAfter: groupState.SrPityCounter,
+        },
+        createdAt: nowIso,
+      });
 
       return {
         seasonId: season.SeasonId,

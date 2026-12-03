@@ -19,6 +19,7 @@ const {
   stripHeroPrefix,
   getShardCostToNextStar,
 } = require("../shared/heroStar");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 /**
  * Kiểm tra đăng nhập, tách heroId và resolve Shard DB từ request onCall.
@@ -222,6 +223,38 @@ exports.promoteHeroQuality = onCall(async (request) => {
         );
       }
 
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "HERO",
+        action: "PROMOTE_HERO_QUALITY",
+        summary:
+          `Thăng phẩm chất tướng ${heroId}: ` +
+          `${oldTier.displayName} -> ${newTier.displayName} ` +
+          `(-${requiredCores} ${QUALITY_CORE_ITEM_ID})`,
+        itemsDelta: {
+          Consumed: [
+            {
+              ItemId: QUALITY_CORE_ITEM_ID,
+              ItemName: "Lõi thăng hoa",
+              Quantity: requiredCores,
+            },
+          ],
+          Rewarded: [],
+        },
+        metadata: {
+          heroId,
+          oldQuality,
+          newQuality,
+          oldQualityName: oldTier.displayName,
+          newQualityName: newTier.displayName,
+          oldMaxLevel: oldTier.maxLevel,
+          newMaxLevel: newTier.maxLevel,
+          coresUsed: requiredCores,
+          remainingCoreQty,
+          totalCombatPower,
+        },
+      });
+
       return {
         heroId,
         coreItemId: QUALITY_CORE_ITEM_ID,
@@ -350,6 +383,34 @@ exports.promoteHeroStar = onCall(async (request) => {
             {merge: true},
         );
       }
+
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "HERO",
+        action: "PROMOTE_HERO_STAR",
+        summary:
+          `Nâng sao tướng ${heroId}: ${oldStar} Sao -> ${newStar} Sao ` +
+          `(-${requiredShards} ${shardItemId})`,
+        itemsDelta: {
+          Consumed: [
+            {
+              ItemId: shardItemId,
+              ItemName: (shardCfg && shardCfg.Name) || shardItemId,
+              Quantity: requiredShards,
+            },
+          ],
+          Rewarded: [],
+        },
+        metadata: {
+          heroId,
+          shardItemId,
+          oldStar,
+          newStar,
+          shardsUsed: requiredShards,
+          remainingShardQty,
+          totalCombatPower,
+        },
+      });
 
       return {
         heroId,

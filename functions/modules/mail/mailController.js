@@ -3,6 +3,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
 const E = require("../shared/equipmentConfig");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 const MAIL_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -87,6 +88,9 @@ function normalizeRewards(raw) {
       ItemName: itemName,
       Quantity: quantity,
       Rarity: rarity,
+      ...(it.CustomEquipment && typeof it.CustomEquipment === "object" ?
+        {CustomEquipment: it.CustomEquipment} :
+        {}),
     });
   }
 
@@ -275,30 +279,107 @@ function applyMailRewardsToPlayerState(
       const rarity = clampInt(it.Rarity, 0, 4, 0);
       const cfg = itemConfigsMap ? itemConfigsMap.get(itemId) : null;
 
+      const customSpec =
+        it.CustomEquipment && typeof it.CustomEquipment === "object" ?
+          it.CustomEquipment :
+          null;
+      const customSlot = customSpec ? Number(customSpec.Slot) : 0;
+
       // Nếu là mẫu Trang bị (Type === 2) và có ô Slot hợp lệ (1..6) => sinh thực thể trang bị vào UserData/Equipments
       const isDynamicEquip =
-        cfg &&
-        Number(cfg.Type) === E.ITEM_TYPE_EQUIPMENT &&
-        Number.isInteger(Number(cfg.Slot)) &&
-        Number(cfg.Slot) >= 1 &&
-        Number(cfg.Slot) <= E.EQUIP_SLOT_COUNT;
+        (customSpec &&
+          Number.isInteger(customSlot) &&
+          customSlot >= 1 &&
+          customSlot <= E.EQUIP_SLOT_COUNT) ||
+        (cfg &&
+          Number(cfg.Type) === E.ITEM_TYPE_EQUIPMENT &&
+          Number.isInteger(Number(cfg.Slot)) &&
+          Number(cfg.Slot) >= 1 &&
+          Number(cfg.Slot) <= E.EQUIP_SLOT_COUNT);
 
       if (isDynamicEquip) {
-        const slot = Number(cfg.Slot);
+        const slot =
+          customSlot >= 1 && customSlot <= E.EQUIP_SLOT_COUNT ?
+            customSlot :
+            Number(cfg.Slot);
         const canCreate = Math.max(
             0,
             Math.min(qty, E.MAX_EQUIPMENTS - currentEquipCount),
         );
         for (let k = 0; k < canCreate; k++) {
           const equipUid = E.newEquipUid();
-          createdEquipments[equipUid] = E.rollDynamicEquipment(
-              equipUid,
-              itemId,
-              slot,
-              cfg.SetId,
-              rarity,
-              rarity,
-          );
+          if (
+            customSpec &&
+            customSpec.MainStat &&
+            typeof customSpec.MainStat === "object"
+          ) {
+            const specRarity = E.clampRarity(
+                customSpec.Rarity !== undefined ? customSpec.Rarity : rarity,
+            );
+            const specLv = E.clampEnhanceLevel(
+                customSpec.EnhanceLevel || 0,
+                specRarity,
+            );
+            const mainType = Number(customSpec.MainStat.StatType) || 1;
+            const mainBase = E.formatRollValue(
+                mainType,
+                Number(customSpec.MainStat.BaseValue) || 0,
+            );
+            const mainVal = E.computeMainStatValue(
+                mainType,
+                mainBase,
+                specRarity,
+                specLv,
+            );
+            const rawSubs = Array.isArray(customSpec.SubStats) ?
+              customSpec.SubStats :
+              [];
+            const parsedSubs = [];
+            for (let sIdx = 0; sIdx < rawSubs.length; sIdx++) {
+              const s = rawSubs[sIdx];
+              if (!s || typeof s !== "object") continue;
+              const st = Number(s.StatType) || 0;
+              if (!E.STAT_META[st]) continue;
+              const sb = E.formatRollValue(st, Number(s.BaseValue) || 0);
+              const sv = E.formatRollValue(
+                  st,
+                  s.Value !== undefined ? Number(s.Value) : sb,
+              );
+              parsedSubs.push({
+                StatType: st,
+                BaseValue: sb,
+                Value: sv,
+                UpgradeCount: Math.max(0, Math.trunc(Number(s.UpgradeCount) || 0)),
+              });
+            }
+            createdEquipments[equipUid] = {
+              EquipUid: equipUid,
+              TemplateId: itemId,
+              Slot: slot,
+              Rarity: specRarity,
+              EnhanceLevel: specLv,
+              EquippedHeroId: "",
+              IsLocked: customSpec.IsLocked === true,
+              SetId: String(customSpec.SetId || (cfg && cfg.SetId) || ""),
+              CreatedAt: Date.now(),
+              MainStat: {
+                StatType: mainType,
+                BaseValue: mainBase,
+                Value: mainVal,
+                UpgradeCount: 0,
+              },
+              SubStats: parsedSubs,
+            };
+          } else {
+            createdEquipments[equipUid] = E.rollDynamicEquipment(
+                equipUid,
+                itemId,
+                slot,
+                cfg && cfg.SetId,
+                rarity,
+                rarity,
+            );
+          }
           currentEquipCount++;
         }
         // Nếu kho trang bị đã chạm trần, phần dư vẫn cộng vào Inventory để không bao giờ mất quà của người chơi
@@ -654,6 +735,32 @@ exports.claimMailReward = onCall(async (request) => {
           {merge: true},
       );
 
+      recordPlayerActivityInTx(tx, shardDb, callerUid, {
+        serverId,
+        category: "MAIL",
+        action: "CLAIM_MAIL_REWARD",
+        summary:
+          `Nhận quà thư '${mailRaw.Title || mailId}' (${mailId}) -> ` +
+          `+${applied.totalRewards.Gold} Vàng, ` +
+          `+${applied.totalRewards.Gems} Ngọc, ` +
+          `${applied.totalRewards.Items.length} loại vật phẩm`,
+        walletBefore: walletData,
+        walletAfter: applied.newWallet,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: applied.totalRewards.Items,
+        },
+        metadata: {
+          mailId,
+          title: mailRaw.Title || mailId,
+          mailType: isPersonal ? "personal" : "global",
+          category: mailRaw.Category || "NOTICE",
+          referenceTicketId: mailRaw.ReferenceTicketId || "",
+          createdEquipmentIds: Object.keys(applied.createdEquipments),
+        },
+        createdAt: nowIso,
+      });
+
       return {
         mailId,
         claimedAt: nowIso,
@@ -837,6 +944,29 @@ exports.claimAllMailRewards = onCall(async (request) => {
       }
 
       tx.set(mailStateRef, mailStatePatch, {merge: true});
+
+      recordPlayerActivityInTx(tx, shardDb, callerUid, {
+        serverId,
+        category: "MAIL",
+        action: "CLAIM_ALL_MAIL_REWARDS",
+        summary:
+          `Nhận nhanh tất cả quà từ ${mailsToClaim.length} thư -> ` +
+          `+${applied.totalRewards.Gold} Vàng, ` +
+          `+${applied.totalRewards.Gems} Ngọc, ` +
+          `${applied.totalRewards.Items.length} loại vật phẩm`,
+        walletBefore: walletData,
+        walletAfter: applied.newWallet,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: applied.totalRewards.Items,
+        },
+        metadata: {
+          claimedCount: mailsToClaim.length,
+          claimedMailIds: mailsToClaim.map((m) => m.MailId),
+          createdEquipmentIds: Object.keys(applied.createdEquipments),
+        },
+        createdAt: nowIso,
+      });
 
       return {
         claimedCount: mailsToClaim.length,

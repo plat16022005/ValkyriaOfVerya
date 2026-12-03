@@ -4,6 +4,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
 const {computeTeamCombatPower} = require("../shared/combatPower");
+const {recordPlayerActivityInBatch} = require("../shared/playerLogger");
 
 const VALID_ROLES = [
   "player", "tester", "whitelist", "developer", "manager", "admin",
@@ -583,6 +584,28 @@ exports.getInitialUserData = onCall(async (request) => {
       batch.set(userDataCol.doc("Progress"), defaultProgress);
       batch.set(userDataCol.doc("Equipments"), defaultEquipments);
 
+      recordPlayerActivityInBatch(batch, shardDb, targetUid, {
+        serverId,
+        category: "AUTH",
+        action: "INIT_NEWBIE_DATA",
+        summary:
+          `Khởi tạo nhân vật tân thủ '${inGameName}' tại ${serverId} ` +
+          `(+${defaultWallet.Gold} Vàng, +${defaultWallet.Gems} Ngọc, ` +
+          `Tướng hero_hitomi)`,
+        walletBefore: {Gold: 0, Gems: 0, Energy: 0},
+        walletAfter: defaultWallet,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: defaultInventory,
+        },
+        metadata: {
+          inGameName,
+          starterHeroId: "hero_hitomi",
+          totalCombatPower: defaultProfile.TotalCombatPower,
+        },
+        createdAt: now,
+      });
+
       await batch.commit();
 
       // Cập nhật ServerCharacters ở database (default) để hiển thị tóm tắt
@@ -804,6 +827,21 @@ exports.saveUserFormation = onCall(async (request) => {
         {TotalCombatPower: totalCombatPower},
         {merge: true},
     );
+
+    recordPlayerActivityInBatch(batch, shardDb, targetUid, {
+      serverId,
+      category: "HERO",
+      action: "SAVE_FORMATION",
+      summary:
+        `Lưu đội hình xuất chiến (${activeTeamKey}: ` +
+        `${activeHeroIds.join(", ")}) - Lực chiến: ${totalCombatPower}`,
+      metadata: {
+        activeTeamIndex: formationDoc.ActiveTeamIndex,
+        activeHeroIds,
+        totalCombatPower,
+      },
+    });
+
     await batch.commit();
 
     logger.info(

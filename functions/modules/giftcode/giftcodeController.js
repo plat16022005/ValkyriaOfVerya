@@ -2,6 +2,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 const GIFTCODE_RE = /^[A-Z0-9_-]{4,32}$/;
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -413,6 +414,28 @@ exports.redeemGiftcode = onCall(async (request) => {
             },
             {merge: true},
         );
+
+        recordPlayerActivityInTx(tx, shardDb, callerUid, {
+          serverId,
+          category: "GIFTCODE",
+          action: "REDEEM_GIFTCODE",
+          summary:
+            `Nhập mã Giftcode '${rawCode}' (${reservedInfo.title}) -> ` +
+            `Đã gửi quà qua Hộp thư (${mailId})`,
+          itemsDelta: {
+            Consumed: [],
+            Rewarded: reservedInfo.rewards.Items,
+          },
+          metadata: {
+            code: rawCode,
+            title: reservedInfo.title,
+            codeType: reservedInfo.codeType,
+            mailId,
+            redeemCount: reservedInfo.nextUserRedeemCount,
+            rewards: reservedInfo.rewards,
+          },
+          createdAt: nowIso,
+        });
 
         return {
           code: rawCode,

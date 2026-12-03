@@ -218,6 +218,7 @@ public class CombatBattleController : MonoBehaviour
         EnsureSkillPanelAttached();
         EnsureAutoBattleToggleControllerAttached();
         EnsureBattleSkipControllerAttached();
+        EnsureBattleResultControllerAttached();
 
         // Tự động kết nối TurnIndicatorManager để hiển thị VFX chỉ định lượt
         if (TurnIndicatorManager.Instance != null)
@@ -330,6 +331,24 @@ public class CombatBattleController : MonoBehaviour
                 break;
             }
         }
+    }
+
+    public void EnsureBattleResultControllerAttached()
+    {
+        var existing = BattleResultController.Instance
+                    ?? FindFirstObjectByType<BattleResultController>(FindObjectsInactive.Include);
+        if (existing != null)
+        {
+            existing.EnsureView();
+            existing.ConnectToBattleController(this);
+            return;
+        }
+
+        GameObject targetHost = GameObject.Find("ViewUI") ?? gameObject;
+        var resultCtrl = targetHost.GetComponent<BattleResultController>() ?? targetHost.AddComponent<BattleResultController>();
+        resultCtrl.EnsureView();
+        resultCtrl.ConnectToBattleController(this);
+        Debug.Log($"🏆 [CombatBattleController] Đã tự động kết nối BattleResultController trên '{targetHost.name}'!");
     }
 
     // ── BƯỚC 1: ĐỌC ĐỘI HÌNH & XẾP LÊN SÂN ĐẤU ──────────────────────────────
@@ -987,6 +1006,14 @@ public class CombatBattleController : MonoBehaviour
         if (finalState != BattleState.Victory && finalState != BattleState.Defeat) return;
 
         hasProcessedCampaignCompletion = true;
+
+        // Giao quyền hiển thị PanelVictory / PanelDefeat và đồng bộ thưởng cho BattleResultController
+        EnsureBattleResultControllerAttached();
+        if (BattleResultController.Instance != null)
+        {
+            return;
+        }
+
         StartCoroutine(CompleteCampaignAndReturnToLobbyRoutine(finalState));
     }
 
@@ -1427,6 +1454,7 @@ public class CombatBattleController : MonoBehaviour
     private void OnGUI()
     {
         if (!showDebugGui) return;
+        if (BattleResultController.Instance != null && BattleResultController.Instance.IsResultPanelOpen) return;
 
         // Bảng điều khiển góc trên bên trái
         GUILayout.BeginArea(new Rect(15, 15, 340, 360), GUI.skin.box);

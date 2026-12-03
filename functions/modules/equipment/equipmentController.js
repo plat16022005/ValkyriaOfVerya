@@ -10,6 +10,7 @@ const {
 } = require("../shared/combatPower");
 const E = require("../shared/equipmentConfig");
 const {buildSeedConfigs} = require("../shared/equipmentSeed");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 const UID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SLOT_KEYS = [1, 2, 3, 4, 5, 6];
@@ -317,6 +318,21 @@ exports.equipHeroEquipment = onCall(async (request) => {
 
     const cp = await computeActiveCp(formationSnap, state.heroes, state.equips);
     writeState(tx, refs, state, cp);
+
+    recordPlayerActivityInTx(tx, shardDb, uid, {
+      serverId,
+      category: "EQUIPMENT",
+      action: "EQUIP_HERO_EQUIPMENT",
+      summary: `Mặc trang bị ${equipUid} (Ô ${slot}) cho tướng ${heroId}`,
+      metadata: {
+        heroId,
+        equipUid,
+        slot,
+        templateId: equip.TemplateId || "",
+        totalCombatPower: cp,
+      },
+    });
+
     return {slot, ...buildDelta(state, cp)};
   });
 
@@ -538,6 +554,42 @@ exports.enhanceEquipment = onCall(async (request) => {
         remainStones : FieldValue.delete(),
     }, {merge: true});
 
+    recordPlayerActivityInTx(tx, shardDb, uid, {
+      serverId,
+      category: "EQUIPMENT",
+      action: "ENHANCE_EQUIPMENT",
+      summary:
+        `Cường hóa trang bị ${equipUid} (${equip.TemplateId || ""}): ` +
+        `+${oldLevel} -> +${newLevel} ` +
+        `(-${cost.gold} Vàng, -${cost.stones} Đá cường hóa)`,
+      walletBefore: wallet,
+      walletAfter: {
+        ...wallet,
+        Gold: newGold,
+      },
+      itemsDelta: {
+        Consumed: cost.stones > 0 ? [
+          {
+            ItemId: E.ENHANCE_STONE_ITEM_ID,
+            ItemName: "Đá cường hóa",
+            Quantity: cost.stones,
+          },
+        ] : [],
+        Rewarded: [],
+      },
+      metadata: {
+        equipUid,
+        templateId: equip.TemplateId || "",
+        rarity,
+        oldLevel,
+        newLevel,
+        goldSpent: cost.gold,
+        stonesSpent: cost.stones,
+        upgradedMilestones,
+        totalCombatPower: cp,
+      },
+    });
+
     return {
       ...buildDelta(state, cp),
       oldLevel,
@@ -658,6 +710,36 @@ exports.salvageEquipments = onCall(async (request) => {
     tx.set(refs.walletRef, {Gold: newGold}, {merge: true});
     tx.set(refs.invRef, {[E.ENHANCE_STONE_ITEM_ID]: newStones}, {merge: true});
 
+    recordPlayerActivityInTx(tx, shardDb, uid, {
+      serverId,
+      category: "EQUIPMENT",
+      action: "SALVAGE_EQUIPMENTS",
+      summary:
+        `Phân giải ${equipUids.length} trang bị -> ` +
+        `Nhận +${gold} Vàng, +${stones} Đá cường hóa`,
+      walletBefore: wallet,
+      walletAfter: {
+        ...wallet,
+        Gold: newGold,
+      },
+      itemsDelta: {
+        Consumed: [],
+        Rewarded: stones > 0 ? [
+          {
+            ItemId: E.ENHANCE_STONE_ITEM_ID,
+            ItemName: "Đá cường hóa",
+            Quantity: stones,
+          },
+        ] : [],
+      },
+      metadata: {
+        salvagedCount: equipUids.length,
+        salvagedEquipUids: equipUids,
+        goldGained: gold,
+        stonesGained: stones,
+      },
+    });
+
     return {
       ...buildDelta(state, null),
       goldGained: gold,
@@ -775,7 +857,7 @@ exports.grantEquipments = onCall(async (request) => {
     }
   }
 
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
 
   const result = await runEquipTx("grantEquipments", shardDb, async (tx) => {
@@ -799,6 +881,20 @@ exports.grantEquipments = onCall(async (request) => {
           maxRarity);
     }
     tx.set(refs.equipRef, created, {merge: true});
+
+    recordPlayerActivityInTx(tx, shardDb, uid, {
+      serverId,
+      category: "ADMIN",
+      action: "ADMIN_GRANT_EQUIPMENTS",
+      summary:
+        `Quản trị viên [${role}] cấp ${chosenTemplates.length} trang bị động`,
+      metadata: {
+        grantedByRole: role,
+        createdCount: chosenTemplates.length,
+        createdEquipUids: Object.keys(created),
+      },
+    });
+
     return {equipments: created};
   });
 

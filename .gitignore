@@ -31,3 +31,7 @@
 # OS / System generated
 .DS_Store
 Thumbs.db
+
+# Large Blender source archive not required by Unity
+Assets/LoafbrrAssets/ModularArena/ModularArenas_blend.zip
+Assets/LoafbrrAssets/ModularArena/ModularArenas_blend.zip.meta

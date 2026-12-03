@@ -8,6 +8,7 @@ const {
   clampQuality,
   getMaxLevelForQuality,
 } = require("../shared/heroQuality");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 // ── Hằng số cấu hình logic game (nguồn sự thật nằm ở Server) ─────────────────
 const ITEM_TYPE_CONSUMABLE = 0;
@@ -294,6 +295,43 @@ exports.useItem = onCall(async (request) => {
         [itemId]: newQty > 0 ? newQty : FieldValue.delete(),
       });
 
+      const afterWallet = {
+        Gold: effects.newGold !== undefined ?
+          effects.newGold : (Number(wallet.Gold) || 0),
+        Gems: effects.newGems !== undefined ?
+          effects.newGems : (Number(wallet.Gems) || 0),
+        Energy: effects.newEnergy !== undefined ?
+          effects.newEnergy : (Number(wallet.Energy) || 0),
+      };
+
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "ITEM",
+        action: "USE_CONSUMABLE_ITEM",
+        summary:
+          `Sử dụng ${amount}x vật phẩm ${itemConfig.Name || itemId}` +
+          (targetHeroId ? ` cho tướng ${targetHeroId}` : ""),
+        walletBefore: wallet,
+        walletAfter: afterWallet,
+        itemsDelta: {
+          Consumed: [
+            {
+              ItemId: itemId,
+              ItemName: itemConfig.Name || itemId,
+              Quantity: amount,
+            },
+          ],
+          Rewarded: [],
+        },
+        metadata: {
+          itemId,
+          amountUsed: amount,
+          remainingQty: newQty,
+          targetHeroId: targetHeroId || "",
+          effects,
+        },
+      });
+
       return {itemId, amountUsed: amount, remainingQty: newQty, effects};
     });
 
@@ -539,6 +577,28 @@ exports.useHeroExpBatch = onCall(async (request) => {
         [`${targetHeroId}.Exp`]: res.exp,
       });
 
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "HERO",
+        action: "LEVEL_UP_HERO_BATCH",
+        summary:
+          `Nâng cấp tướng ${targetHeroId}: ` +
+          `Lv.${oldLevel} -> Lv.${res.level} (+${totalExpGained} EXP)`,
+        itemsDelta: {
+          Consumed: usedItems,
+          Rewarded: [],
+        },
+        metadata: {
+          heroId: targetHeroId,
+          oldLevel,
+          newLevel: res.level,
+          oldExp,
+          newExp: res.exp,
+          totalExpGained,
+          usedItems,
+        },
+      });
+
       return {
         heroId: targetHeroId,
         oldLevel,
@@ -619,6 +679,24 @@ exports.addInventoryItems = onCall(async (request) => {
       }
 
       transaction.set(invRef, updates, {merge: true});
+
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "ADMIN",
+        action: "ADMIN_GRANT_ITEMS",
+        summary:
+          `Quản trị viên [${role}] cấp vật phẩm vào túi đồ ` +
+          `(${Object.keys(items).length} loại vật phẩm)`,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: items,
+        },
+        metadata: {
+          grantedByRole: role,
+          items,
+        },
+      });
+
       return resultQuantities;
     });
 

@@ -28,6 +28,7 @@ const hero = require("./modules/hero/heroController");
 const equipment = require("./modules/equipment/equipmentController");
 const mail = require("./modules/mail/mailController");
 const giftcode = require("./modules/giftcode/giftcodeController");
+const activityLog = require("./modules/log/logController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -97,5 +98,8 @@ exports.claimAllMailRewards = mail.claimAllMailRewards;
 
 // [Tính năng Nhập Mã Quà Tặng: Giftcode Redemption]
 exports.redeemGiftcode = giftcode.redeemGiftcode;
+
+// [Tính năng Nhật Ký Hoạt Động Người Chơi: Player Activity Logs cho Manager]
+exports.getPlayerActivityLogs = activityLog.getPlayerActivityLogs;
 
 

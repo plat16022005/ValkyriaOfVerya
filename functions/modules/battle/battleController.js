@@ -1,6 +1,7 @@
 const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
 
 const STAGE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const CHEST_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -232,6 +233,27 @@ exports.startCampaignStage = onCall(async (request) => {
           {merge: true},
       );
 
+      recordPlayerActivityInTx(tx, shardDb, callerUid, {
+        serverId,
+        category: "BATTLE",
+        action: "START_STAGE",
+        summary:
+          `Bắt đầu ải Chiến dịch ${stageId} ` +
+          `(Tiêu hao: ${energyCost} Năng lượng)`,
+        walletBefore: {
+          Gold: newWallet.Gold,
+          Gems: newWallet.Gems,
+          Energy: curEnergy,
+        },
+        walletAfter: newWallet,
+        metadata: {
+          stageId,
+          energyCost,
+          maxStage,
+        },
+        createdAt: nowIso,
+      });
+
       return {
         stageId,
         serverId,
@@ -321,7 +343,8 @@ exports.claimBattleReward = onCall(async (request) => {
         Number(lastActive.EnergyPaid) > 0;
 
       let energyDeductedNow = 0;
-      let curEnergy = clampInt(walletData.Energy, 0, 999999, 120);
+      const energyBefore = clampInt(walletData.Energy, 0, 999999, 120);
+      let curEnergy = energyBefore;
       if (!alreadyPaidOnServer && !clientPaidFlag && energyCost > 0) {
         curEnergy = Math.max(0, curEnergy - energyCost);
         energyDeductedNow = energyCost;
@@ -384,6 +407,35 @@ exports.claimBattleReward = onCall(async (request) => {
           },
           {merge: true},
       );
+
+      recordPlayerActivityInTx(tx, shardDb, callerUid, {
+        serverId,
+        category: "BATTLE",
+        action: "CLAIM_STAGE_REWARD",
+        summary:
+          `Vượt ải ${stageId} đạt ${starsWon} Sao ` +
+          `(${isFirstClear ? "Lần đầu" : "Cày lại"}) -> ` +
+          `+${normalizedRewards.Gold} Vàng, +${normalizedRewards.Gems} Ngọc`,
+        walletBefore: {
+          Gold: curGold,
+          Gems: curGems,
+          Energy: energyBefore,
+        },
+        walletAfter: newWallet,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: normalizedRewards.Items,
+        },
+        metadata: {
+          stageId,
+          starsWon,
+          bestStars: updatedStars,
+          isFirstClear,
+          nextStageId: newMaxStage,
+          energyDeducted: energyDeductedNow,
+        },
+        createdAt: nowIso,
+      });
 
       return {
         stageId,
@@ -547,6 +599,33 @@ exports.claimCampaignChest = onCall(async (request) => {
       };
 
       tx.set(progressRef, newProgress, {merge: true});
+
+      recordPlayerActivityInTx(tx, shardDb, callerUid, {
+        serverId,
+        category: "BATTLE",
+        action: "CLAIM_CHAPTER_CHEST",
+        summary:
+          `Mở rương mốc ${requiredStars} Sao Chương ${chapterNumber} ` +
+          `(${rawChestId}) -> +${normalizedRewards.Gold} Vàng, ` +
+          `+${normalizedRewards.Gems} Ngọc`,
+        walletBefore: {
+          Gold: curGold,
+          Gems: curGems,
+          Energy: curEnergy,
+        },
+        walletAfter: newWallet,
+        itemsDelta: {
+          Consumed: [],
+          Rewarded: normalizedRewards.Items,
+        },
+        metadata: {
+          chestId: rawChestId,
+          chapterNumber,
+          requiredStars,
+          chapterStars,
+        },
+        createdAt: nowIso,
+      });
 
       return {
         chestId: rawChestId,

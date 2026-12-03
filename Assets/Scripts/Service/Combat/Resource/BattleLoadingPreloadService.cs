@@ -228,6 +228,7 @@ public class BattleLoadingPreloadService
             battleController.EnsureSkillPanelAttached();
             battleController.EnsureAutoBattleToggleControllerAttached();
             battleController.EnsureBattleSkipControllerAttached();
+            battleController.EnsureBattleResultControllerAttached();
             battleController.StartBattle();
         }
 
