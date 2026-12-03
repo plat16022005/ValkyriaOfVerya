@@ -125,6 +125,11 @@ public class CombatBattleController : MonoBehaviour
     /// </summary>
     public void SetAutoBattle(bool enabled)
     {
+        if (ArenaBattleContext.HasActiveArenaMatch && !enabled)
+        {
+            enabled = true;
+        }
+
         manualPlayerTurns = !enabled;
         Debug.Log($"🤖 [CombatBattleController] Chế độ Tự Động (Auto Battle): {(enabled ? "<color=yellow>BẬT (Allies tự động đánh & xả nộ như quái)</color>" : "<color=white>TẮT (Điều khiển tay)</color>")}");
 
@@ -360,6 +365,7 @@ public class CombatBattleController : MonoBehaviour
     public void SetupBattlefieldFromSavedFormation()
     {
         ResetBattlefield();
+        ApplyBattleEnvironmentMode();
 
         Debug.Log("╔════════════════════════════════════════════════════════════════════════╗");
         Debug.Log("║          🚀 KHỞI TẠO CHIẾN TRƯỜNG DỰA TRÊN ĐỘI HÌNH NGƯỜI CHƠI         ║");
@@ -413,6 +419,37 @@ public class CombatBattleController : MonoBehaviour
         Debug.Log("✅ [CombatBattleController] Đã chuẩn bị xong chiến trường! Sẵn sàng bấm Bắt Đầu Trận Đấu.");
 
         OnBattlefieldPrepared?.Invoke();
+    }
+
+    private void ApplyBattleEnvironmentMode()
+    {
+        if (!gameObject.scene.IsValid()) return;
+
+        bool isArena = ArenaBattleContext.HasActiveArenaMatch;
+        GameObject[] roots = gameObject.scene.GetRootGameObjects();
+        for (int i = 0; i < roots.Length; i++)
+        {
+            GameObject root = roots[i];
+            if (root == null) continue;
+
+            if (root.name.Equals("Arena", StringComparison.OrdinalIgnoreCase))
+            {
+                if (root.activeSelf != isArena) root.SetActive(isArena);
+            }
+            else if (root.name.Equals("Story", StringComparison.OrdinalIgnoreCase))
+            {
+                if (root.activeSelf == isArena) root.SetActive(!isArena);
+            }
+            else if (root.name.Equals("Raid", StringComparison.OrdinalIgnoreCase))
+            {
+                if (root.activeSelf) root.SetActive(false);
+            }
+        }
+
+        if (isArena)
+        {
+            SetAutoBattle(true);
+        }
     }
 
     // ── BƯỚC 2: BẮT ĐẦU TRẬN ĐẤU ─────────────────────────────────────────────
@@ -586,12 +623,18 @@ public class CombatBattleController : MonoBehaviour
         if (BattleManager == null || BattleManager.State == BattleState.NotStarted)
         {
             yield return PlayCombatStartRoutine();
-            yield return new WaitForSeconds(turnIntervalSeconds);
+            if (!CheckAndFinalizeBattleEnd(verboseLog: true))
+            {
+                yield return new WaitForSeconds(turnIntervalSeconds);
+            }
         }
         else if (IsCombatStarting)
         {
             while (IsCombatStarting) yield return null;
-            yield return new WaitForSeconds(turnIntervalSeconds);
+            if (!CheckAndFinalizeBattleEnd(verboseLog: true))
+            {
+                yield return new WaitForSeconds(turnIntervalSeconds);
+            }
         }
 
         while (BattleManager != null && BattleManager.State == BattleState.InProgress)
@@ -617,6 +660,8 @@ public class CombatBattleController : MonoBehaviour
                 float wait = EffectPresentationQueue.RemainingSeconds + turnStartEffectSettleSeconds;
                 if (wait > 0f) yield return new WaitForSeconds(wait);
             }
+
+            if (CheckAndFinalizeBattleEnd(verboseLog: true)) break;
 
             // Chờ nếu có Ultimate được bấm trong lúc đang diễn hoạt đầu lượt
             while (IsExecutingUltimate || HasPendingUltimates)
@@ -737,6 +782,8 @@ public class CombatBattleController : MonoBehaviour
                 // Chờ mọi Tướng (kể cả bên bị đánh) kết thúc hoạt ảnh, rồi để hiệu ứng lắng xuống
                 yield return WaitForAllHeroesIdle();
 
+                if (CheckAndFinalizeBattleEnd(verboseLog: true)) break;
+
                 if (effectEventSinceMark && postActionEffectSettleSeconds > 0f)
                 {
                     yield return new WaitForSeconds(postActionEffectSettleSeconds);
@@ -749,7 +796,7 @@ public class CombatBattleController : MonoBehaviour
                 yield return null;
             }
 
-            if (BattleManager.State != BattleState.InProgress) break;
+            if (CheckAndFinalizeBattleEnd(verboseLog: true)) break;
 
             // Chờ giữa các lượt (nếu có bấm Ultimate trong lúc chờ thì ngắt chờ ngay lập tức để thi triển)
             float intervalTimer = 0f;
@@ -762,6 +809,35 @@ public class CombatBattleController : MonoBehaviour
 
         autoBattleCoroutine = null;
         Debug.Log($"🏁 [CombatBattleController] Trận đấu tự động kết thúc với kết quả: {CurrentBattleState}");
+    }
+
+    private bool HasAliveUnitsOnBothSides()
+    {
+        if (BattleGrid != null)
+        {
+            return BattleGrid.GetHeroes(TeamSide.Ally, aliveOnly: true).Count > 0
+                && BattleGrid.GetHeroes(TeamSide.Enemy, aliveOnly: true).Count > 0;
+        }
+
+        return Allies.Exists(h => h != null && !h.IsDead)
+            && Enemies.Exists(h => h != null && !h.IsDead);
+    }
+
+    private bool CheckAndFinalizeBattleEnd(bool verboseLog = true)
+    {
+        if (BattleGrid != null) BattleGrid.CleanDeadUnits();
+        if (BattleManager != null)
+        {
+            if (BattleManager.Grid != null) BattleManager.Grid.CleanDeadUnits();
+            BattleManager.CheckBattleEnd(verboseLog);
+            if (BattleManager.State != BattleState.InProgress)
+            {
+                ultimateQueue.Clear();
+                BattleManager.TurnQueue?.ClearUltimates();
+                return true;
+            }
+        }
+        return false;
     }
 
     private IEnumerator WaitForAllHeroesIdle()
@@ -1154,6 +1230,9 @@ public class CombatBattleController : MonoBehaviour
     /// </summary>
     public bool RequestUltimate(HeroCombatController hero)
     {
+        if (BattleManager != null && BattleManager.State != BattleState.InProgress && !IsCombatStarting) return false;
+        if (!HasAliveUnitsOnBothSides()) return false;
+
         if (hero == null || hero.IsDead)
         {
             Debug.LogWarning("⚠️ [CombatBattleController] Không thể dùng Tuyệt Kỹ: Tướng không tồn tại hoặc đã tử trận!");
@@ -1209,6 +1288,8 @@ public class CombatBattleController : MonoBehaviour
                 // 1. Chờ cho bất kỳ nhân vật nào đang ra đòn / di chuyển / diễn hoạt kết thúc hoàn toàn
                 yield return WaitForAllHeroesIdle();
 
+                if (CheckAndFinalizeBattleEnd(verboseLog: true)) break;
+
                 // Chờ hiệu ứng kết toán lắng xuống nếu có
                 if (effectEventSinceMark && postActionEffectSettleSeconds > 0f)
                 {
@@ -1249,7 +1330,7 @@ public class CombatBattleController : MonoBehaviour
                 // 3. Chờ cho hoạt ảnh Tuyệt Kỹ này kết thúc hoàn toàn (MoveUp -> Attack -> MoveDown -> Idle)
                 yield return WaitForAllHeroesIdle();
 
-                if (effectEventSinceMark && postActionEffectSettleSeconds > 0f)
+                if (effectEventSinceMark && postActionEffectSettleSeconds > 0f && HasAliveUnitsOnBothSides())
                 {
                     yield return new WaitForSeconds(postActionEffectSettleSeconds);
                 }
@@ -1268,16 +1349,8 @@ public class CombatBattleController : MonoBehaviour
                 OnUltimateEnded?.Invoke(finishedCaster);
 
                 // 4. Dọn dẹp xác chết và kiểm tra kết thúc trận đấu
-                if (BattleGrid != null) BattleGrid.CleanDeadUnits();
-                if (BattleManager != null)
+                if (CheckAndFinalizeBattleEnd(verboseLog: true))
                 {
-                    if (BattleManager.Grid != null) BattleManager.Grid.CleanDeadUnits();
-                    BattleManager.CheckBattleEnd(verboseLog: true);
-                }
-
-                if (BattleManager != null && BattleManager.State != BattleState.InProgress)
-                {
-                    ultimateQueue.Clear();
                     break;
                 }
             }
@@ -1434,6 +1507,7 @@ public class CombatBattleController : MonoBehaviour
         if (!unit.CanAct || unit.IsStunned) return;
         if (!unit.CanUnleashUltimate) return;
         if (BattleManager != null && BattleManager.State != BattleState.InProgress && !IsCombatStarting) return;
+        if (!HasAliveUnitsOnBothSides()) return;
 
         // 1. Kẻ địch chen lượt ngay lập tức khi đầy 100 Nộ (Cơ chế 2 - Chuẩn Honkai Star Rail)
         if (unit.Team == TeamSide.Enemy && allowEnemyCutInUltimate)

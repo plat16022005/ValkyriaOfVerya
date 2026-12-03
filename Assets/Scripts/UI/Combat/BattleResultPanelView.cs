@@ -29,6 +29,15 @@ public class BattleResultPanelView : MonoBehaviour
     [SerializeField] private GameObject panelDefeatRoot;
 
     [Header("── 2. Thành Phần Bên Trong PanelVictory ─────────")]
+    [Tooltip("Nhóm chứa 3 ngôi sao trên PanelVictory (ẩn trong chế độ Đấu trường)")]
+    [SerializeField] private GameObject victoryStarGroup;
+
+    [Tooltip("Text hiển thị thứ hạng Đấu trường trên PanelVictory (VD: Hạng 123 -> Hạng 100)")]
+    [SerializeField] private TextMeshProUGUI victoryArenaRankText;
+
+    [Tooltip("Khung Level & thanh EXP trên PanelVictory (ẩn trong chế độ Đấu trường)")]
+    [SerializeField] private GameObject victoryLevelSection;
+
     [Tooltip("Danh sách 3 Image ngôi sao trên PanelVictory (theo thứ tự 1, 2, 3 Sao)")]
     [SerializeField] private List<Image> victoryStarImages = new List<Image>();
 
@@ -54,6 +63,12 @@ public class BattleResultPanelView : MonoBehaviour
     [SerializeField] private Button victoryNextButton;
 
     [Header("── 3. Thành Phần Bên Trong PanelDefeat ──────────")]
+    [Tooltip("Hình trang trí chế độ Chiến dịch bên trong khung phụ của PanelDefeat (ẩn khi Đấu trường)")]
+    [SerializeField] private GameObject defeatStoryBannerGraphic;
+
+    [Tooltip("Text hiển thị thứ hạng Đấu trường trên PanelDefeat (VD: Hạng 100)")]
+    [SerializeField] private TextMeshProUGUI defeatArenaRankText;
+
     [Tooltip("Nút Về Sảnh (Home - Trái) trên PanelDefeat")]
     [SerializeField] private Button defeatHomeButton;
 
@@ -135,13 +150,20 @@ public class BattleResultPanelView : MonoBehaviour
     {
         Transform bodyRoot = victoryTr.Find("Image") ?? victoryTr;
 
-        // 1. Tìm 3 ngôi sao trong nhánh Star
+        // 1. Tìm nhóm 3 ngôi sao trong nhánh Star và text Hạng Đấu trường ngang cấp
         if (victoryStarImages == null) victoryStarImages = new List<Image>();
         victoryStarImages.RemoveAll(img => img == null);
-        if (victoryStarImages.Count == 0)
+        Transform starGroupTr = victoryStarGroup != null
+            ? victoryStarGroup.transform
+            : FindDeepChildByName(bodyRoot, "Star");
+        if (starGroupTr != null)
         {
-            Transform starGroupTr = FindDeepChildByName(bodyRoot, "Star");
-            if (starGroupTr != null)
+            if (victoryStarGroup == null)
+            {
+                victoryStarGroup = starGroupTr.gameObject;
+            }
+
+            if (victoryStarImages.Count == 0)
             {
                 for (int i = 0; i < starGroupTr.childCount; i++)
                 {
@@ -149,6 +171,20 @@ public class BattleResultPanelView : MonoBehaviour
                     if (img != null)
                     {
                         victoryStarImages.Add(img);
+                    }
+                }
+            }
+
+            if (victoryArenaRankText == null && starGroupTr.parent != null)
+            {
+                var tmps = starGroupTr.parent.GetComponentsInChildren<TextMeshProUGUI>(true);
+                for (int i = 0; i < tmps.Length; i++)
+                {
+                    var tmp = tmps[i];
+                    if (tmp != null && !tmp.transform.IsChildOf(starGroupTr))
+                    {
+                        victoryArenaRankText = tmp;
+                        break;
                     }
                 }
             }
@@ -185,6 +221,16 @@ public class BattleResultPanelView : MonoBehaviour
             if (victoryLevelText == null && victoryExpSlider.transform.parent != null)
             {
                 victoryLevelText = victoryExpSlider.transform.parent.GetComponentInChildren<TextMeshProUGUI>(true);
+            }
+
+            if (victoryLevelSection == null)
+            {
+                Transform sectionTr = victoryExpSlider.transform;
+                while (sectionTr.parent != null && sectionTr.parent != bodyRoot)
+                {
+                    sectionTr = sectionTr.parent;
+                }
+                victoryLevelSection = sectionTr.gameObject;
             }
         }
 
@@ -223,6 +269,37 @@ public class BattleResultPanelView : MonoBehaviour
     private void BindDefeatChildren(Transform defeatTr)
     {
         Transform bodyRoot = defeatTr.Find("Image") ?? defeatTr;
+
+        if (defeatArenaRankText == null)
+        {
+            var tmps = bodyRoot.GetComponentsInChildren<TextMeshProUGUI>(true);
+            for (int i = 0; i < tmps.Length; i++)
+            {
+                var tmp = tmps[i];
+                if (tmp != null && tmp.GetComponentInParent<Button>(true) == null)
+                {
+                    defeatArenaRankText = tmp;
+                    break;
+                }
+            }
+        }
+
+        if (defeatStoryBannerGraphic == null &&
+            defeatArenaRankText != null &&
+            defeatArenaRankText.transform.parent != null)
+        {
+            Transform bannerParent = defeatArenaRankText.transform.parent;
+            for (int i = 0; i < bannerParent.childCount; i++)
+            {
+                Transform child = bannerParent.GetChild(i);
+                if (child == null || child == defeatArenaRankText.transform) continue;
+                if (child.GetComponent<Image>() != null)
+                {
+                    defeatStoryBannerGraphic = child.gameObject;
+                    break;
+                }
+            }
+        }
 
         if (defeatHomeButton == null || defeatReplayButton == null)
         {
@@ -361,6 +438,8 @@ public class BattleResultPanelView : MonoBehaviour
         panelVictoryRoot.SetActive(true);
         panelVictoryRoot.transform.SetAsLastSibling();
 
+        ApplyVictoryDisplayMode(isArenaMode: false);
+
         int clampedStars = Mathf.Clamp(earnedStars, 1, 3);
         RenderPlayerLevelAndExpImmediate(playerLevel, 0f);
         RenderRewardItems(rewardItems);
@@ -376,6 +455,66 @@ public class BattleResultPanelView : MonoBehaviour
             ApplyStarsImmediate(clampedStars);
             RenderPlayerLevelAndExpImmediate(playerLevel, expNormalized);
         }
+    }
+
+    /// <summary>
+    /// Mở bảng Chiến Thắng Đấu trường (<c>PanelVictory</c>): ẩn Sao và Level/EXP, hiện Hạng và thưởng Vàng.
+    /// </summary>
+    public void ShowArenaVictory(
+        string arenaRankText,
+        IReadOnlyList<CampaignRewardDisplayItem> rewardItems)
+    {
+        if (!isInitialized)
+        {
+            AutoFindReferences();
+            BindUIEvents();
+        }
+
+        if (presentationCoroutine != null)
+        {
+            StopCoroutine(presentationCoroutine);
+            presentationCoroutine = null;
+        }
+
+        HideCombatHudPanelsForResultScreen();
+
+        if (panelDefeatRoot != null && panelDefeatRoot.activeSelf)
+        {
+            panelDefeatRoot.SetActive(false);
+        }
+
+        if (panelVictoryRoot == null)
+        {
+            Debug.LogWarning("[BattleResultPanelView] Không tìm thấy PanelVictory trên BattleScene!");
+            return;
+        }
+
+        panelVictoryRoot.SetActive(true);
+        panelVictoryRoot.transform.SetAsLastSibling();
+
+        ApplyVictoryDisplayMode(isArenaMode: true, arenaRankText);
+        RenderRewardItems(rewardItems);
+        SetButtonsInteractable(true, canGoNextStage: false);
+
+        if (gameObject.activeInHierarchy)
+        {
+            presentationCoroutine = StartCoroutine(
+                PlayPanelPopInRoutine(panelVictoryRoot.transform.Find("Image") ?? panelVictoryRoot.transform));
+        }
+    }
+
+    /// <summary>
+    /// Cập nhật thứ hạng và phần thưởng Đấu trường trên <c>PanelVictory</c> sau khi nhận phản hồi từ Server.
+    /// </summary>
+    public void UpdateArenaVictoryServerData(
+        string arenaRankText,
+        IReadOnlyList<CampaignRewardDisplayItem> rewardItems)
+    {
+        if (panelVictoryRoot == null || !panelVictoryRoot.activeSelf) return;
+
+        ApplyVictoryDisplayMode(isArenaMode: true, arenaRankText);
+        RenderRewardItems(rewardItems);
+        SetButtonsInteractable(true, canGoNextStage: false);
     }
 
     /// <summary>
@@ -439,11 +578,102 @@ public class BattleResultPanelView : MonoBehaviour
 
         panelDefeatRoot.SetActive(true);
         panelDefeatRoot.transform.SetAsLastSibling();
+        ApplyDefeatDisplayMode(isArenaMode: false);
         SetButtonsInteractable(true, canGoNextStage: false);
 
         if (gameObject.activeInHierarchy)
         {
             presentationCoroutine = StartCoroutine(PlayPanelPopInRoutine(panelDefeatRoot.transform.Find("Image") ?? panelDefeatRoot.transform));
+        }
+    }
+
+    /// <summary>
+    /// Mở bảng Thất Bại Đấu trường (<c>PanelDefeat</c>): ẩn ảnh Chiến dịch và hiện Hạng hiện tại.
+    /// </summary>
+    public void ShowArenaDefeat(string arenaRankText)
+    {
+        if (!isInitialized)
+        {
+            AutoFindReferences();
+            BindUIEvents();
+        }
+
+        if (presentationCoroutine != null)
+        {
+            StopCoroutine(presentationCoroutine);
+            presentationCoroutine = null;
+        }
+
+        HideCombatHudPanelsForResultScreen();
+
+        if (panelVictoryRoot != null && panelVictoryRoot.activeSelf)
+        {
+            panelVictoryRoot.SetActive(false);
+        }
+
+        if (panelDefeatRoot == null)
+        {
+            Debug.LogWarning("[BattleResultPanelView] Không tìm thấy PanelDefeat trên BattleScene!");
+            return;
+        }
+
+        panelDefeatRoot.SetActive(true);
+        panelDefeatRoot.transform.SetAsLastSibling();
+        ApplyDefeatDisplayMode(isArenaMode: true, arenaRankText);
+        SetButtonsInteractable(true, canGoNextStage: false);
+
+        if (gameObject.activeInHierarchy)
+        {
+            presentationCoroutine = StartCoroutine(PlayPanelPopInRoutine(panelDefeatRoot.transform.Find("Image") ?? panelDefeatRoot.transform));
+        }
+    }
+
+    /// <summary>
+    /// Cập nhật thứ hạng Đấu trường trên <c>PanelDefeat</c> sau khi nhận phản hồi từ Server.
+    /// </summary>
+    public void UpdateArenaDefeatServerData(string arenaRankText)
+    {
+        if (panelDefeatRoot == null || !panelDefeatRoot.activeSelf) return;
+
+        ApplyDefeatDisplayMode(isArenaMode: true, arenaRankText);
+    }
+
+    private void ApplyVictoryDisplayMode(bool isArenaMode, string arenaRankText = null)
+    {
+        if (victoryStarGroup != null)
+        {
+            victoryStarGroup.SetActive(!isArenaMode);
+        }
+
+        if (victoryLevelSection != null)
+        {
+            victoryLevelSection.SetActive(!isArenaMode);
+        }
+
+        if (victoryArenaRankText != null)
+        {
+            victoryArenaRankText.gameObject.SetActive(isArenaMode);
+            if (isArenaMode)
+            {
+                victoryArenaRankText.text = arenaRankText ?? string.Empty;
+            }
+        }
+    }
+
+    private void ApplyDefeatDisplayMode(bool isArenaMode, string arenaRankText = null)
+    {
+        if (defeatStoryBannerGraphic != null)
+        {
+            defeatStoryBannerGraphic.SetActive(!isArenaMode);
+        }
+
+        if (defeatArenaRankText != null)
+        {
+            defeatArenaRankText.gameObject.SetActive(isArenaMode);
+            if (isArenaMode)
+            {
+                defeatArenaRankText.text = arenaRankText ?? string.Empty;
+            }
         }
     }
 

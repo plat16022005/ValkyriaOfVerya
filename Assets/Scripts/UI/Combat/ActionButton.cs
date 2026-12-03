@@ -77,8 +77,10 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     private Coroutine blinkCoroutine;
     private Button button;
     private int lastToggleFrame = -1;
+    private bool isLocked = false;
 
     public bool IsOn => isOn;
+    public bool IsLocked => isLocked;
     public Color OnColor => onColor;
     public Image IconImage => iconImage;
     public TextMeshProUGUI LabelText => labelText;
@@ -119,9 +121,19 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
 
     private void Update()
     {
-        if (hotkey != KeyCode.None && Input.GetKeyDown(hotkey))
+        if (!isLocked && hotkey != KeyCode.None && Input.GetKeyDown(hotkey))
         {
             Toggle();
+        }
+    }
+
+    public void SetLocked(bool locked)
+    {
+        isLocked = locked;
+        if (button == null) button = GetComponent<Button>();
+        if (button != null)
+        {
+            button.interactable = !locked;
         }
     }
 
@@ -132,6 +144,8 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     [ContextMenu("🔄 Chuyển Đổi Trạng Thái (Toggle ON / OFF)")]
     public void Toggle()
     {
+        if (isLocked) return;
+
         // Chống gọi đúp trong cùng 1 frame khi cả Button.onClick và PointerClick cùng kích hoạt
         if (Time.frameCount == lastToggleFrame && Time.frameCount > 0) return;
         lastToggleFrame = Time.frameCount;
@@ -365,6 +379,8 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
 
     public void OnPointerClick(PointerEventData eventData)
     {
+        if (isLocked) return;
+
         Toggle();
         if (EventSystem.current != null)
         {
@@ -392,6 +408,8 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
 
     private void HandleButtonClick()
     {
+        if (isLocked) return;
+
         Toggle();
         if (EventSystem.current != null)
         {
@@ -452,7 +470,19 @@ public class ActionButton : MonoBehaviour, IPointerClickHandler, IPointerDownHan
                 Image[] allImgs = GetComponentsInChildren<Image>(true);
                 foreach (var img in allImgs)
                 {
-                    if (img.gameObject.name.Contains("Border") || img.gameObject.name.Contains("Shine")) continue;
+                    if (img.gameObject.name.Contains("Border") ||
+                        img.gameObject.name.Contains("Shine") ||
+                        img.gameObject.name.Contains("Panel") ||
+                        img.gameObject.name.Contains("Lock"))
+                    {
+                        continue;
+                    }
+                    if (img.transform.parent != null &&
+                        (img.transform.parent.name.Contains("Panel") ||
+                         img.transform.parent.name.Contains("Lock")))
+                    {
+                        continue;
+                    }
                     if (img.gameObject != gameObject)
                     {
                         iconImage = img;

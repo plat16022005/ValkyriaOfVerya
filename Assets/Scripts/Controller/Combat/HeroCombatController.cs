@@ -282,12 +282,16 @@ public class HeroCombatController : MonoBehaviour
     /// <summary>
     /// Khởi tạo chỉ số thời gian thực và nạp Service kỹ năng cho Tướng.
     /// </summary>
-    public void Initialize(HeroStats stats, UserHeroData userData = null, ISkillPointService pointService = null)
+    public void Initialize(
+        HeroStats stats,
+        UserHeroData userData = null,
+        ISkillPointService pointService = null,
+        PlayerEquipmentsDocument equipmentsOverride = null)
     {
         EnsureAnimationViewAttached();
         EnsureCollider();
         baseStats = stats;
-        RuntimeStats = HeroStatService.CreateRuntimeStats(baseStats, userData);
+        RuntimeStats = HeroStatService.CreateRuntimeStats(baseStats, userData, equipmentsOverride);
         SkillPointService = pointService ?? new SkillPointService();
         SetupEffectService();
 

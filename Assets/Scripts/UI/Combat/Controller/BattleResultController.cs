@@ -36,6 +36,10 @@ public class BattleResultController : MonoBehaviour
     private string activeStageId = "1-1";
     private CampaignStageConfig activeStageConfig;
     private bool wasStageClearedBeforeBattle;
+    private bool activeIsArenaMatch;
+    private ArenaPlayerEntry activeArenaTargetEntry;
+    private string pendingArenaRankText = "";
+    private List<CampaignRewardDisplayItem> pendingArenaRewards = new List<CampaignRewardDisplayItem>();
 
     private bool hasHandledCurrentBattleEnd;
     private bool isNavigatingOrRequestingStage;
@@ -146,6 +150,25 @@ public class BattleResultController : MonoBehaviour
 
     private void CaptureCurrentStageContext()
     {
+        activeIsArenaMatch = ArenaBattleContext.HasActiveArenaMatch;
+        if (activeIsArenaMatch && ArenaBattleContext.Opponent != null)
+        {
+            var opp = ArenaBattleContext.Opponent;
+            activeArenaTargetEntry = new ArenaPlayerEntry
+            {
+                UserId = opp.UserId,
+                InGameName = opp.InGameName,
+                Level = opp.Level,
+                AvatarHeroId = opp.AvatarHeroId,
+                Rank = opp.Rank,
+                ArenaCombatPower = opp.ArenaCombatPower,
+                ArenaTeam = opp.ArenaTeam != null ? new List<FormationSlotData>(opp.ArenaTeam) : new List<FormationSlotData>(),
+            };
+            return;
+        }
+
+        activeArenaTargetEntry = null;
+
         if (CampaignBattleContext.HasActiveCampaignStage && CampaignBattleContext.ActiveStageConfig != null)
         {
             activeChapterNumber = Mathf.Max(1, CampaignBattleContext.ActiveChapterNumber);
@@ -218,6 +241,77 @@ public class BattleResultController : MonoBehaviour
                     fallenAllies++;
                 }
             }
+        }
+
+        if (activeIsArenaMatch)
+        {
+            int previewOldRank = Mathf.Max(1, ArenaBattleContext.MyInitialRank);
+            int oppRank = ArenaBattleContext.Opponent != null
+                ? Mathf.Max(1, ArenaBattleContext.Opponent.Rank)
+                : previewOldRank;
+            int previewNewRank = isVictory ? Mathf.Min(previewOldRank, oppRank) : previewOldRank;
+
+            pendingArenaRankText = FormatArenaRankText(isVictory, previewOldRank, previewNewRank);
+            pendingArenaRewards = isVictory
+                ? BuildArenaVictoryRewards(ArenaService.ArenaVictoryGoldReward)
+                : new List<CampaignRewardDisplayItem>();
+
+            ArenaService.Instance.CompleteArenaBattle(
+                isVictory,
+                onCompleted: outcome =>
+                {
+                    int finalOldRank = outcome != null && outcome.OldRank > 0
+                        ? outcome.OldRank
+                        : previewOldRank;
+                    int finalNewRank = outcome != null && outcome.NewRank > 0
+                        ? outcome.NewRank
+                        : previewNewRank;
+                    long finalGold = isVictory
+                        ? (outcome != null && outcome.GoldReward > 0
+                            ? outcome.GoldReward
+                            : ArenaService.ArenaVictoryGoldReward)
+                        : 0L;
+
+                    pendingArenaRankText = FormatArenaRankText(isVictory, finalOldRank, finalNewRank);
+                    pendingArenaRewards = isVictory
+                        ? BuildArenaVictoryRewards(finalGold)
+                        : new List<CampaignRewardDisplayItem>();
+
+                    if (outcome != null && outcome.Success && outcome.RankClimbed)
+                    {
+                        ArenaBattleContext.LastArenaSummaryMessage =
+                            $"Chúc mừng! Bạn đã thắng và lên Hạng {outcome.NewRank} (từ Hạng {outcome.OldRank})!";
+                    }
+                    else if (isVictory)
+                    {
+                        ArenaBattleContext.LastArenaSummaryMessage =
+                            $"Chiến thắng Đấu trường! Bạn giữ vững Hạng {finalNewRank}.";
+                    }
+
+                    if (view != null && view.IsResultVisible)
+                    {
+                        if (isVictory)
+                        {
+                            view.UpdateArenaVictoryServerData(pendingArenaRankText, pendingArenaRewards);
+                        }
+                        else
+                        {
+                            view.UpdateArenaDefeatServerData(pendingArenaRankText);
+                        }
+                    }
+                });
+
+            if (showResultCoroutine != null)
+            {
+                StopCoroutine(showResultCoroutine);
+            }
+            showResultCoroutine = StartCoroutine(
+                ShowResultPanelAfterDelayRoutine(
+                    isVictory,
+                    0,
+                    pendingArenaRewards,
+                    canGoNextStage: false));
+            return;
         }
 
         int earnedStars = 0;
@@ -299,15 +393,30 @@ public class BattleResultController : MonoBehaviour
         }
 
         EnsureView();
-        GetPlayerLevelAndExp(out int playerLevel, out float expNormalized);
 
-        if (isVictory)
+        if (activeIsArenaMatch)
         {
-            view.ShowVictory(earnedStars, playerLevel, expNormalized, rewardItems, canGoNextStage);
+            if (isVictory)
+            {
+                view.ShowArenaVictory(pendingArenaRankText, pendingArenaRewards);
+            }
+            else
+            {
+                view.ShowArenaDefeat(pendingArenaRankText);
+            }
         }
         else
         {
-            view.ShowDefeat();
+            GetPlayerLevelAndExp(out int playerLevel, out float expNormalized);
+
+            if (isVictory)
+            {
+                view.ShowVictory(earnedStars, playerLevel, expNormalized, rewardItems, canGoNextStage);
+            }
+            else
+            {
+                view.ShowDefeat();
+            }
         }
 
         showResultCoroutine = null;
@@ -323,6 +432,17 @@ public class BattleResultController : MonoBehaviour
         view?.SetButtonsInteractable(false);
         Time.timeScale = 1f;
 
+        if (activeIsArenaMatch)
+        {
+            ArenaBattleContext.ReturnToArenaPanelOnLobbyLoad = true;
+            CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad = false;
+            ArenaBattleContext.ClearActiveArenaMatch();
+
+            Debug.Log("🏠 [BattleResultController] Quay về LobbyScene (Mở lại Đấu trường)...");
+            SceneManager.LoadScene("LobbyScene");
+            return;
+        }
+
         CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad = true;
         CampaignBattleContext.ReturnChapterNumber = Mathf.Max(1, activeChapterNumber);
         CampaignBattleContext.ReturnStageId = activeStageId;
@@ -334,6 +454,34 @@ public class BattleResultController : MonoBehaviour
     private void HandleReplayClicked()
     {
         if (isNavigatingOrRequestingStage) return;
+
+        if (activeIsArenaMatch)
+        {
+            if (activeArenaTargetEntry == null || ArenaService.Instance.RemainingAttempts <= 0)
+            {
+                HandleHomeClicked();
+                return;
+            }
+
+            isNavigatingOrRequestingStage = true;
+            view?.SetButtonsInteractable(false, false);
+
+            ArenaService.Instance.ChallengePlayer(
+                activeArenaTargetEntry,
+                onReadyToEnterBattle: () =>
+                {
+                    isNavigatingOrRequestingStage = false;
+                    RestartBattleInPlace(1, null);
+                },
+                onFailure: err =>
+                {
+                    isNavigatingOrRequestingStage = false;
+                    Debug.LogWarning($"⚠️ [BattleResultController] Không thể tái đấu Đấu trường: {err}");
+                    ArenaBattleContext.LastArenaSummaryMessage = err;
+                    HandleHomeClicked();
+                });
+            return;
+        }
 
         if (activeStageConfig == null)
         {
@@ -519,6 +667,35 @@ public class BattleResultController : MonoBehaviour
         }
 
         return result;
+    }
+
+    private static string FormatArenaRankText(bool isVictory, int oldRank, int newRank)
+    {
+        int safeOld = Mathf.Max(1, oldRank);
+        int safeNew = Mathf.Max(1, newRank);
+        if (isVictory && safeOld != safeNew)
+        {
+            return $"Hạng {safeOld} -> Hạng {safeNew}";
+        }
+        return $"Hạng {safeNew}";
+    }
+
+    private static List<CampaignRewardDisplayItem> BuildArenaVictoryRewards(long goldAmount)
+    {
+        var list = new List<CampaignRewardDisplayItem>();
+        if (goldAmount <= 0) return list;
+
+        list.Add(new CampaignRewardDisplayItem
+        {
+            Kind = CampaignRewardKind.Gold,
+            ItemId = "GOLD",
+            DisplayName = "Vàng",
+            Quantity = (int)Math.Min(int.MaxValue, goldAmount),
+            FirstClearOnly = false,
+            AlreadyClaimedFirstClear = false,
+            Icon = MailService.Instance != null ? MailService.Instance.ResolveCurrencySprite("GOLD") : null
+        });
+        return list;
     }
 
     private static List<CampaignRewardDisplayItem> BuildDisplayRewardsFromServerOutcome(SystemMailRewardsData granted)

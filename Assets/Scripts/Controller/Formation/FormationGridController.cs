@@ -34,6 +34,10 @@ public class FormationGridController : MonoBehaviour
     public List<HeroPrefabMapping> HeroMappings => heroMappings;
     public int MaxHeroes => FormationGrid != null ? FormationGrid.MaxHeroes : 5;
     public int GetOccupiedCount() => FormationGrid != null ? FormationGrid.OccupiedCount : slotOccupantMap.Count;
+    public int SelectedTeamIndex { get; private set; } = 1;
+    public int ActiveTeamIndex => FormationStorageService.GetActiveTeamIndex();
+    public bool IsSelectedTeamActive => SelectedTeamIndex == ActiveTeamIndex;
+    public bool IsArenaMode => ArenaBattleContext.IsEditingArenaFormationInSetupGrid;
 
     public event System.Action OnFormationChanged;
 
@@ -42,6 +46,7 @@ public class FormationGridController : MonoBehaviour
     private readonly Dictionary<int, string> savedSlotSnapshot = new Dictionary<int, string>();
     private bool isLoadingFormation = false;
     private bool hasStarted = false;
+    private bool hasLoadedInitialTeam = false;
 
     public void NotifyFormationChanged()
     {
@@ -96,9 +101,10 @@ public class FormationGridController : MonoBehaviour
         Instance = this;
 
         // Khi SetupGrid được mở lại từ trạng thái ẩn trong RAM (từ lần thứ 2 trở đi),
-        // tự động đồng bộ lại đội hình và chỉ số mới nhất từ PlayerDataManager.
+        // tự động đồng bộ lại đội hình mặc định và chỉ số mới nhất từ PlayerDataManager.
         if (hasStarted && PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
         {
+            SelectedTeamIndex = FormationStorageService.GetActiveTeamIndex();
             LoadSavedFormation();
             CleanupStrayBenchHeroes();
             NotifyFormationChanged();
@@ -118,6 +124,7 @@ public class FormationGridController : MonoBehaviour
                 onProgress: null,
                 onSuccess: () =>
                 {
+                    SelectedTeamIndex = FormationStorageService.GetActiveTeamIndex();
                     LoadSavedFormation();
                     CleanupStrayBenchHeroes();
                     NotifyFormationChanged();
@@ -125,6 +132,7 @@ public class FormationGridController : MonoBehaviour
                 onFailure: err =>
                 {
                     Debug.LogWarning($"[FormationGridController] Không thể nạp từ Server ({err}), dùng dữ liệu hiện có.");
+                    SelectedTeamIndex = FormationStorageService.GetActiveTeamIndex();
                     LoadSavedFormation();
                     CleanupStrayBenchHeroes();
                     NotifyFormationChanged();
@@ -133,7 +141,8 @@ public class FormationGridController : MonoBehaviour
             return;
         }
 
-        // 4. Tự động nạp đội hình từ Singleton PlayerDataManager (Firebase)
+        // 4. Tự động nạp đội hình mặc định từ Singleton PlayerDataManager (Firebase)
+        SelectedTeamIndex = FormationStorageService.GetActiveTeamIndex();
         LoadSavedFormation();
 
         // 5. Dọn dẹp bất kỳ tướng chờ nào còn sót lại trên scene mà chưa vào ô
@@ -613,6 +622,18 @@ public class FormationGridController : MonoBehaviour
     }
 
     /// <summary>
+    /// Chuyển sang xem và chỉnh sửa đội hình số <paramref name="teamIndex"/> (1..3) trên bàn cờ 3x3.
+    /// </summary>
+    public void SelectTeam(int teamIndex)
+    {
+        int clamped = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+        if (hasLoadedInitialTeam && clamped == SelectedTeamIndex) return;
+
+        SelectedTeamIndex = clamped;
+        LoadSavedFormation();
+    }
+
+    /// <summary>
     /// Lưu sơ đồ đội hình hiện tại lên Singleton PlayerDataManager & Firebase kèm callback hoàn tất.
     /// </summary>
     public void SaveCurrentFormation(System.Action onSuccess, System.Action<string> onFailure)
@@ -632,8 +653,40 @@ public class FormationGridController : MonoBehaviour
             return;
         }
 
+        if (IsArenaMode)
+        {
+            var arenaSlots = new List<FormationSlotData>();
+            foreach (var slot in FormationGrid.GetOccupiedSlots())
+            {
+                string id = slot.HeroStats != null ? slot.HeroStats.HeroId : slot.HeroId;
+                if (!string.IsNullOrEmpty(id))
+                {
+                    arenaSlots.Add(new FormationSlotData(id, slot.Row, slot.Column));
+                }
+            }
+
+            ArenaService.Instance.SaveArenaFormation(
+                arenaSlots,
+                onSuccess: () =>
+                {
+                    CaptureSavedSnapshot();
+                    NotifyFormationChanged();
+                    onSuccess?.Invoke();
+                },
+                onFailure: err =>
+                {
+                    Debug.LogError($"❌ [FormationGridController] Không thể lưu đội hình Đấu trường: {err}");
+                    NotifyFormationChanged();
+                    onFailure?.Invoke(err);
+                }
+            );
+            return;
+        }
+
         FormationStorageService.SaveFormation(
             FormationGrid,
+            SelectedTeamIndex,
+            setAsActive: false,
             syncToServer: true,
             onSuccess: () =>
             {
@@ -644,6 +697,52 @@ public class FormationGridController : MonoBehaviour
             onFailure: err =>
             {
                 Debug.LogError($"❌ [FormationGridController] Không thể lưu đội hình lên Firestore: {err}");
+                NotifyFormationChanged();
+                onFailure?.Invoke(err);
+            }
+        );
+    }
+
+    /// <summary>
+    /// Đặt đội hình đang chọn (<see cref="SelectedTeamIndex"/>) làm đội hình xuất trận mặc định (kèm lưu sơ đồ hiện tại trên bàn cờ lên Firebase).
+    /// </summary>
+    public void SetSelectedTeamAsDefault(System.Action onSuccess = null, System.Action<string> onFailure = null)
+    {
+        if (FormationGrid == null)
+        {
+            onFailure?.Invoke("FormationGrid chưa khởi tạo.");
+            return;
+        }
+
+        if (GetOccupiedCount() < 1)
+        {
+            const string msg = "Đội hình phải có ít nhất 1 nhân vật mới có thể đặt làm mặc định!";
+            Debug.LogWarning($"⚠️ [FormationGridController] {msg}");
+            NotifyFormationChanged();
+            onFailure?.Invoke(msg);
+            return;
+        }
+
+        if (IsSelectedTeamActive && !HasUnsavedChanges())
+        {
+            onSuccess?.Invoke();
+            return;
+        }
+
+        FormationStorageService.SaveFormation(
+            FormationGrid,
+            SelectedTeamIndex,
+            setAsActive: true,
+            syncToServer: true,
+            onSuccess: () =>
+            {
+                CaptureSavedSnapshot();
+                NotifyFormationChanged();
+                onSuccess?.Invoke();
+            },
+            onFailure: err =>
+            {
+                Debug.LogError($"❌ [FormationGridController] Không thể đặt Đội {SelectedTeamIndex} làm mặc định: {err}");
                 NotifyFormationChanged();
                 onFailure?.Invoke(err);
             }
@@ -772,28 +871,36 @@ public class FormationGridController : MonoBehaviour
     }
 
     /// <summary>
-    /// Nạp cấu hình đội hình từ Singleton PlayerDataManager (Firebase) và xếp các tướng lên ô tương ứng.
+    /// Nạp cấu hình đội hình <see cref="SelectedTeamIndex"/> từ Singleton PlayerDataManager (Firebase) và xếp các tướng lên ô tương ứng.
     /// Nếu nhân vật chưa có trên Scene, hệ thống tự động sinh (Instantiate) từ Prefab tương ứng.
     /// </summary>
     [ContextMenu("📂 Tải Lại Đội Hình Đã Lưu")]
     public void LoadSavedFormation()
     {
-        if (!FormationStorageService.HasSavedFormation())
+        SavedFormationData savedData;
+        if (IsArenaMode)
         {
-            CaptureSavedSnapshot();
-            NotifyFormationChanged();
-            return;
+            savedData = new SavedFormationData();
+            var arenaSlots = ArenaService.Instance.GetMyArenaTeamOrDefault();
+            if (arenaSlots != null)
+            {
+                foreach (var s in arenaSlots)
+                {
+                    if (s != null && !string.IsNullOrWhiteSpace(s.HeroId))
+                    {
+                        savedData.slots.Add(new SavedFormationSlot(s.HeroId, s.Row, s.Column));
+                    }
+                }
+            }
+        }
+        else
+        {
+            savedData = FormationStorageService.LoadFormation(SelectedTeamIndex);
         }
 
-        SavedFormationData savedData = FormationStorageService.LoadFormation();
-        if (savedData == null || savedData.slots == null || savedData.slots.Count == 0)
-        {
-            CaptureSavedSnapshot();
-            NotifyFormationChanged();
-            return;
-        }
+        int slotCount = savedData != null && savedData.slots != null ? savedData.slots.Count : 0;
 
-        Debug.Log($"📂 [Formation] Đang nạp {savedData.slots.Count} vị trí tướng từ dữ liệu người chơi...");
+        Debug.Log($"📂 [Formation] Đang nạp {(IsArenaMode ? "Đội hình Đấu trường" : $"Đội {SelectedTeamIndex}")} ({slotCount} vị trí tướng)...");
 
         isLoadingFormation = true;
         try
@@ -821,17 +928,20 @@ public class FormationGridController : MonoBehaviour
                 }
             }
 
-            foreach (var savedSlot in savedData.slots)
+            if (slotCount > 0)
             {
-                if (savedSlot == null || string.IsNullOrEmpty(savedSlot.heroId)) continue;
-
-                FormationSlotView targetView = GetSlotView(savedSlot.row, savedSlot.column);
-                if (targetView == null) continue;
-
-                DraggableHero matchingHero = SpawnHero(savedSlot.heroId);
-                if (matchingHero != null)
+                foreach (var savedSlot in savedData.slots)
                 {
-                    PlaceHeroToSlot(matchingHero, targetView);
+                    if (savedSlot == null || string.IsNullOrEmpty(savedSlot.heroId)) continue;
+
+                    FormationSlotView targetView = GetSlotView(savedSlot.row, savedSlot.column);
+                    if (targetView == null) continue;
+
+                    DraggableHero matchingHero = SpawnHero(savedSlot.heroId);
+                    if (matchingHero != null)
+                    {
+                        PlaceHeroToSlot(matchingHero, targetView);
+                    }
                 }
             }
         }
@@ -839,6 +949,8 @@ public class FormationGridController : MonoBehaviour
         {
             isLoadingFormation = false;
         }
+
+        hasLoadedInitialTeam = true;
 
         // Chụp lại trạng thái đội hình gốc vừa tải để nút Lưu đội hình ở trạng thái Disabled ban đầu
         CaptureSavedSnapshot();

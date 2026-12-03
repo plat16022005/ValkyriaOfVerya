@@ -29,6 +29,7 @@ const equipment = require("./modules/equipment/equipmentController");
 const mail = require("./modules/mail/mailController");
 const giftcode = require("./modules/giftcode/giftcodeController");
 const activityLog = require("./modules/log/logController");
+const arena = require("./modules/arena/arenaController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -101,5 +102,11 @@ exports.redeemGiftcode = giftcode.redeemGiftcode;
 
 // [Tính năng Nhật Ký Hoạt Động Người Chơi: Player Activity Logs cho Manager]
 exports.getPlayerActivityLogs = activityLog.getPlayerActivityLogs;
+
+// [Tính năng Đấu Trường (Arena PvP): BXH, Đội Hình Đấu Trường, Khiêu Chiến & Hoán Đổi Hạng]
+exports.enterArenaAndGetRankings = arena.enterArenaAndGetRankings;
+exports.saveArenaFormation = arena.saveArenaFormation;
+exports.startArenaChallenge = arena.startArenaChallenge;
+exports.completeArenaChallenge = arena.completeArenaChallenge;
 
 

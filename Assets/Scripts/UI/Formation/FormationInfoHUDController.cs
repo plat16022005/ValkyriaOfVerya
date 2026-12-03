@@ -23,6 +23,13 @@ public class FormationInfoHUDController : MonoBehaviour
     [SerializeField] private TMP_Text saveButtonText;
     [SerializeField] private Button backButton;
 
+    [Header("── Tham Chiếu Nút Đổi Đội Hình (1, 2, 3) & Đặt Mặc Định ──")]
+    [SerializeField] private Button team1Button;
+    [SerializeField] private Button team2Button;
+    [SerializeField] private Button team3Button;
+    [SerializeField] private Button setDefaultTeamButton;
+    [SerializeField] private TMP_Text setDefaultTeamButtonText;
+
     [Header("── Cấu Hình Điều Hướng ──────────────────────────")]
     [SerializeField] private string lobbySceneName = "LobbyScene";
 
@@ -49,6 +56,8 @@ public class FormationInfoHUDController : MonoBehaviour
         {
             PlayerDataManager.Instance.OnAllDataLoaded -= RefreshHUD;
             PlayerDataManager.Instance.OnAllDataLoaded += RefreshHUD;
+            PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
+            PlayerDataManager.Instance.OnFormationUpdated += HandleFormationUpdated;
         }
 
         RefreshHUD();
@@ -75,6 +84,7 @@ public class FormationInfoHUDController : MonoBehaviour
         if (PlayerDataManager.Instance != null)
         {
             PlayerDataManager.Instance.OnAllDataLoaded -= RefreshHUD;
+            PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
         }
     }
 
@@ -82,6 +92,8 @@ public class FormationInfoHUDController : MonoBehaviour
     {
         UnbindViewEvents();
     }
+
+    private void HandleFormationUpdated(PlayerFormationDocument _) => RefreshHUD();
 
     private void EnsureViewAndReferences()
     {
@@ -102,7 +114,12 @@ public class FormationInfoHUDController : MonoBehaviour
             clearAllButton,
             saveFormationButton,
             saveButtonText,
-            backButton);
+            backButton,
+            team1Button,
+            team2Button,
+            team3Button,
+            setDefaultTeamButton,
+            setDefaultTeamButtonText);
     }
 
     private void BindViewEvents()
@@ -114,6 +131,8 @@ public class FormationInfoHUDController : MonoBehaviour
         view.OnClearAllRequested += OnClearAllClicked;
         view.OnSaveFormationRequested += OnSaveFormationClicked;
         view.OnBackRequested += OnBackClicked;
+        view.OnTeamSelected += OnTeamSelected;
+        view.OnSetDefaultTeamRequested += OnSetDefaultTeamClicked;
     }
 
     private void UnbindViewEvents()
@@ -124,6 +143,8 @@ public class FormationInfoHUDController : MonoBehaviour
         view.OnClearAllRequested -= OnClearAllClicked;
         view.OnSaveFormationRequested -= OnSaveFormationClicked;
         view.OnBackRequested -= OnBackClicked;
+        view.OnTeamSelected -= OnTeamSelected;
+        view.OnSetDefaultTeamRequested -= OnSetDefaultTeamClicked;
     }
 
     public void AutoBindReferences()
@@ -146,8 +167,52 @@ public class FormationInfoHUDController : MonoBehaviour
         int maxHeroes = gridController.MaxHeroes;
         long currentBoardCp = gridController.GetCurrentBoardCombatPower();
         bool hasUnsavedChanges = gridController.HasUnsavedChanges();
+        int selectedTeamIndex = gridController.SelectedTeamIndex;
+        int activeTeamIndex = gridController.ActiveTeamIndex;
+        bool isArenaMode = gridController.IsArenaMode;
 
-        view.RenderHUD(currentBoardCp, occupiedCount, maxHeroes, isSaving, hasUnsavedChanges);
+        view.RenderHUD(currentBoardCp, occupiedCount, maxHeroes, isSaving, hasUnsavedChanges, selectedTeamIndex, activeTeamIndex, isArenaMode);
+    }
+
+    private void OnTeamSelected(int teamIndex)
+    {
+        if (isSaving || gridController == null) return;
+        gridController.SelectTeam(teamIndex);
+    }
+
+    private void OnSetDefaultTeamClicked()
+    {
+        if (isSaving || gridController == null) return;
+        if (gridController.GetOccupiedCount() < 1)
+        {
+            Debug.LogWarning("⚠️ [FormationInfoHUD] Đội hình phải có ít nhất 1 nhân vật mới có thể đặt làm mặc định!");
+            RefreshHUD();
+            return;
+        }
+        if (gridController.IsSelectedTeamActive && !gridController.HasUnsavedChanges())
+        {
+            RefreshHUD();
+            return;
+        }
+
+        isSaving = true;
+        RefreshHUD();
+
+        int targetTeam = gridController.SelectedTeamIndex;
+        gridController.SetSelectedTeamAsDefault(
+            onSuccess: () =>
+            {
+                isSaving = false;
+                RefreshHUD();
+                Debug.Log($"✅ [FormationInfoHUD] Đã đặt Đội {targetTeam} làm đội hình mặc định trên Firebase thành công!");
+            },
+            onFailure: err =>
+            {
+                isSaving = false;
+                RefreshHUD();
+                Debug.LogWarning($"⚠️ [FormationInfoHUD] Đặt Đội {targetTeam} làm mặc định gặp lỗi: {err}");
+            }
+        );
     }
 
     private void OnAutoDeployClicked()
@@ -198,6 +263,7 @@ public class FormationInfoHUDController : MonoBehaviour
 
     private void OnBackClicked()
     {
+        ArenaBattleContext.IsEditingArenaFormationInSetupGrid = false;
         string targetLobby = !string.IsNullOrEmpty(lobbySceneName) ? lobbySceneName : AdditiveSceneNavigator.DEFAULT_HOST_SCENE;
         AdditiveSceneNavigator.Instance.CloseSubScene(gameObject.scene.name, targetLobby);
     }

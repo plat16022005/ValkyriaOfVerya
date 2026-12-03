@@ -474,6 +474,12 @@ public class PlayerDataManager : MonoBehaviour
     /// <summary>Lấy số lượng vật phẩm trong kho theo ItemId</summary>
     public int GetItemQuantity(string itemId) => Inventory != null ? Inventory.GetQuantity(itemId) : 0;
 
+    /// <summary>Chỉ số đội hình đang được đặt làm mặc định (1..3)</summary>
+    public int ActiveTeamIndex => Formation != null ? PlayerFormationDocument.ClampTeamIndex(Formation.ActiveTeamIndex) : 1;
+
+    /// <summary>Lấy danh sách vị trí tướng của một đội hình cụ thể (1..3)</summary>
+    public List<FormationSlotData> GetTeamFormation(int teamIndex) => Formation != null ? Formation.GetTeam(teamIndex) : new List<FormationSlotData>();
+
     /// <summary>Lấy danh sách vị trí tướng trong đội hình đang kích hoạt</summary>
     public List<FormationSlotData> GetActiveTeamFormation() => Formation != null ? Formation.GetActiveTeam() : new List<FormationSlotData>();
 
@@ -505,12 +511,32 @@ public class PlayerDataManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Cập nhật toàn bộ danh sách tướng vào đội hình đang kích hoạt trong Singleton PlayerDataManager và đồng bộ Firebase.
+    /// Cập nhật danh sách tướng cho một đội hình (1..3) trong Singleton PlayerDataManager và đồng bộ Firebase (có rollback nếu lỗi).
     /// </summary>
-    public void SetActiveTeamFormation(List<FormationSlotData> slots, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
+    public void SetTeamFormation(int teamIndex, List<FormationSlotData> slots, bool setAsActive = false, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
     {
         if (Formation == null) Formation = new PlayerFormationDocument();
-        Formation.SetActiveTeam(slots);
+        int clampedIndex = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+
+        int prevActiveIndex = Formation.ActiveTeamIndex;
+        var prevSource = Formation.GetTeam(clampedIndex);
+        var prevTeamSlots = new List<FormationSlotData>();
+        if (prevSource != null)
+        {
+            foreach (var s in prevSource)
+            {
+                if (s != null)
+                {
+                    prevTeamSlots.Add(new FormationSlotData(s.HeroId, s.SlotIndex));
+                }
+            }
+        }
+
+        Formation.SetTeam(clampedIndex, slots);
+        if (setAsActive)
+        {
+            Formation.ActiveTeamIndex = clampedIndex;
+        }
 
         CalculateActiveTeamCombatPower();
         OnFormationUpdated?.Invoke(Formation);
@@ -518,12 +544,46 @@ public class PlayerDataManager : MonoBehaviour
 
         if (syncToServer)
         {
-            SyncFormationToServer(onSuccess, onFailure);
+            SyncFormationToServer(onSuccess, err =>
+            {
+                Formation.ActiveTeamIndex = prevActiveIndex;
+                Formation.SetTeam(clampedIndex, prevTeamSlots);
+                CalculateActiveTeamCombatPower();
+                OnFormationUpdated?.Invoke(Formation);
+                RefreshDebugView();
+                onFailure?.Invoke(err);
+            });
         }
         else
         {
             onSuccess?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Đặt một đội hình (1..3) làm đội hình xuất trận mặc định (ActiveTeamIndex) và đồng bộ lên Firebase.
+    /// </summary>
+    public void SetActiveTeamIndex(int teamIndex, List<FormationSlotData> updatedTeamSlots = null, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
+    {
+        if (Formation == null) Formation = new PlayerFormationDocument();
+        int clampedIndex = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+        var targetSlots = updatedTeamSlots ?? Formation.GetTeam(clampedIndex);
+
+        if (targetSlots == null || targetSlots.Count < 1)
+        {
+            onFailure?.Invoke("Đội hình phải có ít nhất 1 nhân vật mới có thể đặt làm mặc định!");
+            return;
+        }
+
+        SetTeamFormation(clampedIndex, targetSlots, setAsActive: true, syncToServer: syncToServer, onSuccess: onSuccess, onFailure: onFailure);
+    }
+
+    /// <summary>
+    /// Cập nhật toàn bộ danh sách tướng vào đội hình đang kích hoạt trong Singleton PlayerDataManager và đồng bộ Firebase.
+    /// </summary>
+    public void SetActiveTeamFormation(List<FormationSlotData> slots, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
+    {
+        SetTeamFormation(ActiveTeamIndex, slots, setAsActive: false, syncToServer: syncToServer, onSuccess: onSuccess, onFailure: onFailure);
     }
 
     /// <summary>

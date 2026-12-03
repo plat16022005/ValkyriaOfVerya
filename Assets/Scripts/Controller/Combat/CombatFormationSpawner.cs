@@ -94,9 +94,28 @@ public class CombatFormationSpawner : MonoBehaviour
 
         List<HeroCombatController> spawnedAllies = new List<HeroCombatController>();
 
-        // 1. Đọc dữ liệu đã lưu từ FormationStorageService
+        // 1. Đọc dữ liệu đã lưu từ ngữ cảnh Đấu trường (nếu đang PvP) hoặc FormationStorageService (Chiến dịch)
         SavedFormationData savedData = null;
-        if (FormationStorageService.HasSavedFormation())
+        if (ArenaBattleContext.HasActiveArenaMatch)
+        {
+            savedData = new SavedFormationData();
+            var myArenaSlots = ArenaBattleContext.MyArenaTeam;
+            if (myArenaSlots != null && myArenaSlots.Count > 0)
+            {
+                foreach (var s in myArenaSlots)
+                {
+                    if (s != null && !string.IsNullOrWhiteSpace(s.HeroId))
+                    {
+                        savedData.slots.Add(new SavedFormationSlot(s.HeroId, s.Row, s.Column));
+                    }
+                }
+            }
+            else
+            {
+                savedData.slots.Add(new SavedFormationSlot("hero_hitomi", 1, 1));
+            }
+        }
+        else if (FormationStorageService.HasSavedFormation())
         {
             savedData = FormationStorageService.LoadFormation();
         }
@@ -254,6 +273,11 @@ public class CombatFormationSpawner : MonoBehaviour
         List<HeroCombatController> spawnedEnemies = new List<HeroCombatController>();
         ISkillPointService enemySp = new SkillPointService(startPoints: 3, maxPoints: 5);
 
+        if (ArenaBattleContext.HasActiveArenaMatch && ArenaBattleContext.Opponent != null)
+        {
+            return SpawnArenaEnemyFormation(battleGrid, enemySp, parentRoot);
+        }
+
         List<EnemySpawnEntry> waveToSpawn;
         if (CampaignBattleContext.HasActiveCampaignStage &&
             CampaignBattleContext.ActiveStageConfig != null &&
@@ -341,6 +365,100 @@ public class CombatFormationSpawner : MonoBehaviour
             spawnedEnemies.Add(enemyCtrl);
 
             Debug.Log($"   🔴 [Kẻ Địch] 【{entry.enemyName}】 xuất hiện tại [Hàng {entry.row}, Cột {entry.column}] | HP: {eStats.BaseHp:F0}");
+            OnUnitSpawned?.Invoke(enemyCtrl, TeamSide.Enemy);
+        }
+
+        OnEnemyFormationSpawned?.Invoke(spawnedEnemies);
+        return spawnedEnemies;
+    }
+
+    private List<HeroCombatController> SpawnArenaEnemyFormation(
+        BattleGrid battleGrid,
+        ISkillPointService enemySp,
+        Transform parentRoot)
+    {
+        var spawnedEnemies = new List<HeroCombatController>();
+        var opponent = ArenaBattleContext.Opponent;
+        var oppSlots = opponent != null && opponent.ArenaTeam != null && opponent.ArenaTeam.Count > 0
+            ? opponent.ArenaTeam
+            : new List<FormationSlotData> { new FormationSlotData("hero_hitomi", 4) };
+
+        Debug.Log($"⚔️ [CombatFormationSpawner] Đang sinh đội hình Đấu trường của '{opponent?.InGameName}' (Hạng {opponent?.Rank}, {oppSlots.Count} tướng)...");
+
+        for (int i = 0; i < oppSlots.Count; i++)
+        {
+            var slot = oppSlots[i];
+            if (slot == null || string.IsNullOrWhiteSpace(slot.HeroId)) continue;
+
+            HeroPrefabMapping mapping = FindMapping(slot.HeroId);
+            HeroStats eStats = GetHeroStats(slot.HeroId)
+                            ?? mapping?.heroStats
+                            ?? ResolveHeroStats(slot.HeroId)
+                            ?? CreateDefaultEnemyStats(slot.HeroId, slot.HeroId);
+
+            UserHeroData oppHeroData = opponent?.Heroes != null ? opponent.Heroes.GetHero(slot.HeroId) : null;
+            PlayerEquipmentsDocument oppEquips = opponent?.Equipments;
+
+            Vector3 spawnPos = battlefieldLayout != null
+                ? battlefieldLayout.GetSlotWorldPosition(slot.Row, slot.Column, TeamSide.Enemy)
+                : new Vector3(3f - (1 - slot.Row) * 2f, 0f, (1 - slot.Column) * 2f);
+
+            Quaternion spawnRot = battlefieldLayout != null
+                ? battlefieldLayout.GetFacingRotation(TeamSide.Enemy)
+                : Quaternion.LookRotation(Vector3.left);
+
+            GameObject enemyObj;
+            if (mapping != null && mapping.characterPrefab != null)
+            {
+                enemyObj = Instantiate(mapping.characterPrefab, spawnPos, spawnRot, parentRoot);
+            }
+            else
+            {
+                enemyObj = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                enemyObj.transform.position = spawnPos;
+                enemyObj.transform.rotation = spawnRot;
+                if (parentRoot != null) enemyObj.transform.SetParent(parentRoot);
+                var r = enemyObj.GetComponent<Renderer>();
+                if (r != null) r.material.color = new Color(0.9f, 0.2f, 0.2f, 1f);
+            }
+
+            enemyObj.name = $"ArenaEnemy_{eStats.HeroName}_[R{slot.Row}_C{slot.Column}]";
+            spawnedGameObjects.Add(enemyObj);
+
+            var enemyDraggables = enemyObj.GetComponentsInChildren<DraggableHero>(true);
+            foreach (var draggable in enemyDraggables)
+            {
+                if (draggable != null)
+                {
+                    draggable.CancelDrag();
+                    draggable.CanDrag = false;
+                    draggable.enabled = false;
+                }
+            }
+
+            HeroCombatController enemyCtrl = enemyObj.GetComponent<HeroCombatController>()
+                                          ?? enemyObj.AddComponent<HeroCombatController>();
+            enemyCtrl.GridRow = slot.Row;
+            enemyCtrl.GridColumn = slot.Column;
+            enemyCtrl.Team = TeamSide.Enemy;
+            enemyCtrl.Initialize(eStats, oppHeroData, enemySp, oppEquips);
+
+            if (enemyObj.GetComponent<HeroCombatAnimationView>() == null)
+            {
+                enemyObj.AddComponent<HeroCombatAnimationView>();
+            }
+
+            var eSockets = enemyObj.GetComponent<CharacterSockets>();
+            if (eSockets == null)
+            {
+                eSockets = enemyObj.AddComponent<CharacterSockets>();
+                eSockets.AutoFindSockets();
+            }
+
+            battleGrid.PlaceHero(enemyCtrl, slot.Row, slot.Column, TeamSide.Enemy);
+            spawnedEnemies.Add(enemyCtrl);
+
+            Debug.Log($"   🔴 [Đối Thủ Đấu Trường] 【{eStats.HeroName}】 Lv.{(oppHeroData != null ? oppHeroData.Level : 1)} tại [Hàng {slot.Row}, Cột {slot.Column}]");
             OnUnitSpawned?.Invoke(enemyCtrl, TeamSide.Enemy);
         }
 

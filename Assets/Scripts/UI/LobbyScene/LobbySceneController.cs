@@ -291,8 +291,16 @@ public class LobbySceneController : MonoBehaviour
             selectBattleCtrl.OnOpenEquipmentPanelRequested += HandleOpenEquipmentPanelOverlay;
             selectBattleCtrl.OnOpenSetupGridRequested -= HandleGoToSetupGrid;
             selectBattleCtrl.OnOpenSetupGridRequested += HandleGoToSetupGrid;
+            selectBattleCtrl.OnOpenArenaSetupGridRequested -= HandleGoToArenaSetupGrid;
+            selectBattleCtrl.OnOpenArenaSetupGridRequested += HandleGoToArenaSetupGrid;
 
-            if (CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad)
+            if (ArenaBattleContext.ReturnToArenaPanelOnLobbyLoad)
+            {
+                ArenaBattleContext.ReturnToArenaPanelOnLobbyLoad = false;
+                view.HideOtherSubPanels(view.PanelSelectBattle);
+                selectBattleCtrl.OpenPanelForArena();
+            }
+            else if (CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad)
             {
                 int returnChapter = CampaignBattleContext.ReturnChapterNumber;
                 CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad = false;
@@ -389,6 +397,13 @@ public class LobbySceneController : MonoBehaviour
 
     private void HandleGoToSetupGrid()
     {
+        ArenaBattleContext.IsEditingArenaFormationInSetupGrid = false;
+        AdditiveSceneNavigator.Instance.OpenSubScene("SetupGrid", gameObject.scene.name);
+    }
+
+    private void HandleGoToArenaSetupGrid()
+    {
+        ArenaBattleContext.IsEditingArenaFormationInSetupGrid = true;
         AdditiveSceneNavigator.Instance.OpenSubScene("SetupGrid", gameObject.scene.name);
     }
 

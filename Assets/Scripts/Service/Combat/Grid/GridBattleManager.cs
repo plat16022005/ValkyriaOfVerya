@@ -101,6 +101,13 @@ public class GridBattleManager
             return false;
         }
 
+        Grid.CleanDeadUnits();
+        CheckBattleEnd(verboseLog);
+        if (State != BattleState.InProgress)
+        {
+            return false;
+        }
+
         // 1. Lấy Tướng đến lượt tiếp theo
         var aliveHeroes = Grid.GetAllAliveHeroes();
         CurrentActiveHero = TurnQueue.GetNextTurnHero(aliveHeroes);
@@ -242,7 +249,12 @@ public class GridBattleManager
         List<HeroCombatController> allies = Grid.GetHeroes(heroTeam, aliveOnly: true);
         List<HeroCombatController> opponents = Grid.GetHeroes(opponentTeam, aliveOnly: true);
 
-        if (opponents.Count == 0) return false;
+        if (opponents.Count == 0)
+        {
+            Grid.CleanDeadUnits();
+            CheckBattleEnd(verboseLog);
+            return false;
+        }
 
         // Tự động tìm mục tiêu mặc định nếu chưa chỉ định mục tiêu cụ thể
         if (target == null)
@@ -391,6 +403,8 @@ public class GridBattleManager
 
     public void CheckBattleEnd(bool verboseLog = true)
     {
+        if (State != BattleState.InProgress) return;
+
         bool anyAllyAlive = Grid.GetHeroes(TeamSide.Ally, aliveOnly: true).Count > 0;
         bool anyEnemyAlive = Grid.GetHeroes(TeamSide.Enemy, aliveOnly: true).Count > 0;
 

@@ -40,7 +40,11 @@ public class SelectBattlePanelView : MonoBehaviour
     [Tooltip("Panel Chiến dịch Cốt truyện (PanelStory)")]
     [SerializeField] private GameObject panelStory;
 
+    [Tooltip("Panel Đấu trường (PanelBattleArena)")]
+    [SerializeField] private GameObject panelBattleArena;
+
     public GameObject PanelStory => panelStory;
+    public GameObject PanelBattleArena => panelBattleArena;
 
     public event Action OnStoryModeClicked;
     public event Action OnPvpModeClicked;
@@ -114,6 +118,12 @@ public class SelectBattlePanelView : MonoBehaviour
         {
             Transform psTr = transform.Find("PanelStory");
             if (psTr != null) panelStory = psTr.gameObject;
+        }
+
+        if (panelBattleArena == null)
+        {
+            Transform pbaTr = transform.Find("PanelBattleArena");
+            if (pbaTr != null) panelBattleArena = pbaTr.gameObject;
         }
     }
 

@@ -34,6 +34,13 @@ public static class CampaignBattleContext
         ReturnStageId = ActiveStageId;
     }
 
+    public static void ClearActiveStage()
+    {
+        HasActiveCampaignStage = false;
+        ActiveStageConfig = null;
+        EnergyAlreadyDeducted = false;
+    }
+
     public static void ClearActiveStageAndPrepareLobbyReturn(string summaryMessage = "")
     {
         ReturnToCampaignPanelOnLobbyLoad = true;

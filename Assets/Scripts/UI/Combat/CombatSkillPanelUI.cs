@@ -329,6 +329,16 @@ public class CombatSkillPanelUI : MonoBehaviour
     public void ConnectToBattleController(CombatBattleController controller)
     {
         if (controller == null) return;
+
+        if (connectedBattleController != null && connectedBattleController != controller)
+        {
+            connectedBattleController.OnAllyTurnWaitingForInput -= HandleAllyTurnWaiting;
+            connectedBattleController.OnTurnStarted -= HandleAnyTurnStarted;
+            connectedBattleController.OnPlayerSkillSubmitted -= HandlePlayerSkillSubmitted;
+            connectedBattleController.OnBattleEnded -= HandleBattleEnded;
+            connectedBattleController.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+        }
+
         connectedBattleController = controller;
 
         controller.OnAllyTurnWaitingForInput -= HandleAllyTurnWaiting;
@@ -343,15 +353,11 @@ public class CombatSkillPanelUI : MonoBehaviour
         controller.OnBattleEnded -= HandleBattleEnded;
         controller.OnBattleEnded += HandleBattleEnded;
 
+        controller.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+        controller.OnBattlefieldPrepared += HandleBattlefieldPrepared;
+
         // Kết nối Service Điểm Kỹ Năng (Team SP)
-        if (controller.AllySkillPoints != null)
-        {
-            AttachSkillPointService(controller.AllySkillPoints);
-        }
-        else if (controller.BattleManager?.SkillPointService != null)
-        {
-            AttachSkillPointService(controller.BattleManager.SkillPointService);
-        }
+        SyncSkillPointService(controller, forceRefresh: true);
     }
 
     private void ConnectCombatServices()
@@ -371,6 +377,7 @@ public class CombatSkillPanelUI : MonoBehaviour
             connectedBattleController.OnTurnStarted -= HandleAnyTurnStarted;
             connectedBattleController.OnPlayerSkillSubmitted -= HandlePlayerSkillSubmitted;
             connectedBattleController.OnBattleEnded -= HandleBattleEnded;
+            connectedBattleController.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
             connectedBattleController = null;
         }
         else if (CombatBattleController.Instance != null)
@@ -379,6 +386,7 @@ public class CombatSkillPanelUI : MonoBehaviour
             CombatBattleController.Instance.OnTurnStarted -= HandleAnyTurnStarted;
             CombatBattleController.Instance.OnPlayerSkillSubmitted -= HandlePlayerSkillSubmitted;
             CombatBattleController.Instance.OnBattleEnded -= HandleBattleEnded;
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
         }
 
         if (currentSpService != null)
@@ -386,6 +394,33 @@ public class CombatSkillPanelUI : MonoBehaviour
             currentSpService.OnSkillPointsChanged -= HandleSkillPointsChanged;
             currentSpService = null;
         }
+    }
+
+    private void SyncSkillPointService(CombatBattleController controller, bool forceRefresh = false)
+    {
+        if (controller == null) return;
+
+        ISkillPointService latestSp = controller.AllySkillPoints ?? controller.BattleManager?.SkillPointService;
+        if (latestSp == null) return;
+
+        if (latestSp != currentSpService)
+        {
+            AttachSkillPointService(latestSp);
+        }
+        else if (forceRefresh)
+        {
+            RefreshPointsDisplay();
+        }
+    }
+
+    private void HandleBattlefieldPrepared()
+    {
+        currentActingHero = null;
+        CancelPreview();
+        SetPanelVisible(true);
+        SetSkillControlsVisible(false);
+        SetButtonsInteractable(false);
+        SyncSkillPointService(connectedBattleController ?? CombatBattleController.Instance, forceRefresh: true);
     }
 
     private void AttachSkillPointService(ISkillPointService service)
@@ -411,6 +446,7 @@ public class CombatSkillPanelUI : MonoBehaviour
     {
         if (allyHero == null) return;
         currentActingHero = allyHero;
+        SyncSkillPointService(connectedBattleController ?? CombatBattleController.Instance);
 
         Debug.Log($"🎯 [CombatSkillPanelUI] ═══ ĐẾN LƯỢT PHE TA: 【{allyHero.HeroName}】 ═══ -> Hiện toàn bộ nút chiêu thức!");
 
@@ -434,14 +470,8 @@ public class CombatSkillPanelUI : MonoBehaviour
 
     private void HandleAnyTurnStarted(HeroCombatController hero)
     {
-        // Đảm bảo kết nối SP nếu lượt đầu tiên vừa sinh SP service
-        if (currentSpService == null && CombatBattleController.Instance != null)
-        {
-            if (CombatBattleController.Instance.AllySkillPoints != null)
-                AttachSkillPointService(CombatBattleController.Instance.AllySkillPoints);
-            else if (CombatBattleController.Instance.BattleManager?.SkillPointService != null)
-                AttachSkillPointService(CombatBattleController.Instance.BattleManager.SkillPointService);
-        }
+        // Đảm bảo kết nối đúng SP service của trận hiện tại (kể cả sau khi restart trận)
+        SyncSkillPointService(connectedBattleController ?? CombatBattleController.Instance);
 
         // TỚI LƯỢT KẺ ĐỊCH: Ẩn hết chiêu thức, chỉ để lại hộp SP
         if (hero != null && hero.Team == TeamSide.Enemy)

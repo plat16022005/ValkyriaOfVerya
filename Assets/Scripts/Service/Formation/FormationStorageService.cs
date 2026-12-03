@@ -41,11 +41,39 @@ public class SavedFormationData
 public static class FormationStorageService
 {
     private const string PREFS_FORMATION_KEY = "VALKYRIA_SAVED_FORMATION";
+    private const string PREFS_ACTIVE_TEAM_KEY = "VALKYRIA_ACTIVE_TEAM_INDEX";
+
+    private static string GetTeamPrefsKey(int teamIndex)
+    {
+        int idx = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+        return idx == 1 ? PREFS_FORMATION_KEY : $"{PREFS_FORMATION_KEY}_TEAM_{idx}";
+    }
 
     /// <summary>
-    /// Lưu cấu hình đội hình hiện tại từ FormationGrid vào Singleton PlayerDataManager và đồng bộ lên Firebase Firestore.
+    /// Lấy chỉ số đội hình đang được đặt làm mặc định (1..3).
+    /// </summary>
+    public static int GetActiveTeamIndex()
+    {
+        if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.Formation != null)
+        {
+            return PlayerDataManager.Instance.ActiveTeamIndex;
+        }
+
+        return PlayerFormationDocument.ClampTeamIndex(PlayerPrefs.GetInt(PREFS_ACTIVE_TEAM_KEY, 1));
+    }
+
+    /// <summary>
+    /// Lưu cấu hình đội hình hiện tại từ FormationGrid vào đội hình mặc định đang kích hoạt.
     /// </summary>
     public static void SaveFormation(FormationGrid grid, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
+    {
+        SaveFormation(grid, GetActiveTeamIndex(), setAsActive: false, syncToServer: syncToServer, onSuccess: onSuccess, onFailure: onFailure);
+    }
+
+    /// <summary>
+    /// Lưu cấu hình đội hình hiện tại từ FormationGrid vào đội hình chỉ định (1..3) và đồng bộ lên Firebase Firestore.
+    /// </summary>
+    public static void SaveFormation(FormationGrid grid, int teamIndex, bool setAsActive = false, bool syncToServer = true, Action onSuccess = null, Action<string> onFailure = null)
     {
         if (grid == null)
         {
@@ -53,6 +81,8 @@ public static class FormationStorageService
             onFailure?.Invoke("FormationGrid rỗng.");
             return;
         }
+
+        int clampedIndex = PlayerFormationDocument.ClampTeamIndex(teamIndex);
 
         SavedFormationData data = new SavedFormationData();
         List<FormationSlotData> firebaseSlots = new List<FormationSlotData>();
@@ -78,41 +108,60 @@ public static class FormationStorageService
 
         // 1. Lưu bản sao dự phòng xuống PlayerPrefs
         string json = JsonUtility.ToJson(data);
-        PlayerPrefs.SetString(PREFS_FORMATION_KEY, json);
+        PlayerPrefs.SetString(GetTeamPrefsKey(clampedIndex), json);
+        if (setAsActive)
+        {
+            PlayerPrefs.SetInt(PREFS_ACTIVE_TEAM_KEY, clampedIndex);
+        }
         PlayerPrefs.Save();
 
         // 2. Lưu trực tiếp vào Singleton PlayerDataManager & đồng bộ Firebase
         if (PlayerDataManager.Instance != null)
         {
-            PlayerDataManager.Instance.SetActiveTeamFormation(firebaseSlots, syncToServer, onSuccess, onFailure);
+            PlayerDataManager.Instance.SetTeamFormation(clampedIndex, firebaseSlots, setAsActive, syncToServer, onSuccess, onFailure);
         }
         else
         {
             onSuccess?.Invoke();
         }
 
-        Debug.Log($"💾 [FormationStorageService] Đã cập nhật đội hình ({data.slots.Count} tướng) -> PlayerDataManager & Firebase.");
+        Debug.Log($"💾 [FormationStorageService] Đã cập nhật Đội {clampedIndex} ({data.slots.Count} tướng | Active={setAsActive}) -> PlayerDataManager & Firebase.");
     }
 
     /// <summary>
-    /// Nạp cấu hình đội hình từ Singleton PlayerDataManager (dữ liệu Firebase).
+    /// Nạp cấu hình đội hình mặc định đang kích hoạt từ Singleton PlayerDataManager (dữ liệu Firebase).
     /// </summary>
     public static SavedFormationData LoadFormation()
     {
+        return LoadFormation(GetActiveTeamIndex());
+    }
+
+    /// <summary>
+    /// Nạp cấu hình đội hình theo chỉ số đội (1..3) từ Singleton PlayerDataManager (dữ liệu Firebase).
+    /// </summary>
+    public static SavedFormationData LoadFormation(int teamIndex)
+    {
+        int clampedIndex = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+
         // 1. Ưu tiên đọc từ Singleton PlayerDataManager (Firebase)
         if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.Formation != null)
         {
-            var activeSlots = PlayerDataManager.Instance.GetActiveTeamFormation();
-            if (activeSlots != null && activeSlots.Count > 0)
+            var teamSlots = PlayerDataManager.Instance.GetTeamFormation(clampedIndex);
+            SavedFormationData firebaseData = new SavedFormationData();
+            if (teamSlots != null)
             {
-                SavedFormationData firebaseData = new SavedFormationData();
-                foreach (var slot in activeSlots)
+                foreach (var slot in teamSlots)
                 {
                     if (slot != null && !string.IsNullOrEmpty(slot.HeroId))
                     {
                         firebaseData.slots.Add(new SavedFormationSlot(slot.HeroId, slot.Row, slot.Column));
                     }
                 }
+            }
+
+            // Khi dữ liệu server đã tải xong (hoặc đội này đã có dữ liệu), trả về trực tiếp để Team 2/3 trống không bị fallback nhầm PlayerPrefs
+            if (firebaseData.slots.Count > 0 || PlayerDataManager.Instance.IsDataLoaded)
+            {
                 return firebaseData;
             }
         }
@@ -120,9 +169,10 @@ public static class FormationStorageService
         // 2. Fallback: Nếu đang test độc lập chưa nạp dữ liệu Firebase
         if (PlayerDataManager.Instance == null || !PlayerDataManager.Instance.IsDataLoaded)
         {
-            if (PlayerPrefs.HasKey(PREFS_FORMATION_KEY))
+            string prefsKey = GetTeamPrefsKey(clampedIndex);
+            if (PlayerPrefs.HasKey(prefsKey))
             {
-                string json = PlayerPrefs.GetString(PREFS_FORMATION_KEY, string.Empty);
+                string json = PlayerPrefs.GetString(prefsKey, string.Empty);
                 if (!string.IsNullOrEmpty(json))
                 {
                     try
@@ -145,14 +195,24 @@ public static class FormationStorageService
     }
 
     /// <summary>
-    /// Kiểm tra xem người chơi đang có đội hình hợp lệ trong Singleton PlayerDataManager hay chưa.
+    /// Kiểm tra xem người chơi đang có đội hình mặc định hợp lệ hay chưa.
     /// </summary>
     public static bool HasSavedFormation()
     {
+        return HasSavedFormation(GetActiveTeamIndex());
+    }
+
+    /// <summary>
+    /// Kiểm tra xem đội hình chỉ định (1..3) có dữ liệu đã lưu hay chưa.
+    /// </summary>
+    public static bool HasSavedFormation(int teamIndex)
+    {
+        int clampedIndex = PlayerFormationDocument.ClampTeamIndex(teamIndex);
+
         if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.Formation != null)
         {
-            var activeSlots = PlayerDataManager.Instance.GetActiveTeamFormation();
-            if (activeSlots != null && activeSlots.Count > 0)
+            var teamSlots = PlayerDataManager.Instance.GetTeamFormation(clampedIndex);
+            if (teamSlots != null && teamSlots.Count > 0)
             {
                 return true;
             }
@@ -163,8 +223,9 @@ public static class FormationStorageService
             }
         }
 
-        if (!PlayerPrefs.HasKey(PREFS_FORMATION_KEY)) return false;
-        SavedFormationData data = LoadFormation();
+        string prefsKey = GetTeamPrefsKey(clampedIndex);
+        if (!PlayerPrefs.HasKey(prefsKey)) return false;
+        SavedFormationData data = LoadFormation(clampedIndex);
         return data != null && data.slots != null && data.slots.Count > 0;
     }
 

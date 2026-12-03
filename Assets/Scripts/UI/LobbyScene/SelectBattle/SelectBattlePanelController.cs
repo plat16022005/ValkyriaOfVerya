@@ -15,10 +15,14 @@ public class SelectBattlePanelController : MonoBehaviour
     [Tooltip("Controller của PanelStory (để trống sẽ tự tìm trên PanelStory).")]
     [SerializeField] private StoryPanelController storyController;
 
+    [Tooltip("Controller của PanelBattleArena (để trống sẽ tự tìm trên PanelBattleArena).")]
+    [SerializeField] private ArenaPanelController arenaController;
+
     public event Action OnClosePanelRequested;
     public event Action OnOpenHeroPanelRequested;
     public event Action OnOpenEquipmentPanelRequested;
     public event Action OnOpenSetupGridRequested;
+    public event Action OnOpenArenaSetupGridRequested;
 
     private void Awake()
     {
@@ -31,9 +35,20 @@ public class SelectBattlePanelController : MonoBehaviour
         EnsureViewAndSubControllers();
         BindEvents();
 
-        if (CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad)
+        if (ArenaBattleContext.ReturnToArenaPanelOnLobbyLoad)
+        {
+            ArenaBattleContext.ReturnToArenaPanelOnLobbyLoad = false;
+            OpenArenaMode();
+        }
+        else if (CampaignBattleContext.ReturnToCampaignPanelOnLobbyLoad)
         {
             OpenStoryMode(CampaignBattleContext.ReturnChapterNumber);
+        }
+        else if (view != null && view.PanelBattleArena != null && view.PanelBattleArena.activeSelf)
+        {
+            // Giữ nguyên trạng thái đang mở PanelBattleArena khi quay về từ Scene phụ (như SetupGrid)
+            view.SetModeBookVisible(false);
+            arenaController?.RefreshArenaData();
         }
         else if (view != null && view.PanelStory != null && view.PanelStory.activeSelf)
         {
@@ -73,6 +88,19 @@ public class SelectBattlePanelController : MonoBehaviour
                                ?? view.PanelStory.AddComponent<StoryPanelController>();
             }
         }
+
+        if (view.PanelBattleArena != null)
+        {
+            if (view.PanelBattleArena.GetComponent<ArenaPanelView>() == null)
+            {
+                view.PanelBattleArena.AddComponent<ArenaPanelView>();
+            }
+            if (arenaController == null)
+            {
+                arenaController = view.PanelBattleArena.GetComponent<ArenaPanelController>()
+                               ?? view.PanelBattleArena.AddComponent<ArenaPanelController>();
+            }
+        }
     }
 
     private void BindEvents()
@@ -89,10 +117,26 @@ public class SelectBattlePanelController : MonoBehaviour
 
         if (storyController != null)
         {
+            storyController.OnBackToSelectBattleRequested -= HandleBackFromStory;
             storyController.OnBackToSelectBattleRequested += HandleBackFromStory;
+            storyController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
             storyController.OnOpenHeroPanelRequested += HandleStoryOpenHeroRequested;
+            storyController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
             storyController.OnOpenEquipmentPanelRequested += HandleStoryOpenEquipmentRequested;
+            storyController.OnOpenSetupGridRequested -= HandleStoryOpenSetupGridRequested;
             storyController.OnOpenSetupGridRequested += HandleStoryOpenSetupGridRequested;
+        }
+
+        if (arenaController != null)
+        {
+            arenaController.OnBackToSelectBattleRequested -= HandleBackFromArena;
+            arenaController.OnBackToSelectBattleRequested += HandleBackFromArena;
+            arenaController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
+            arenaController.OnOpenHeroPanelRequested += HandleStoryOpenHeroRequested;
+            arenaController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
+            arenaController.OnOpenEquipmentPanelRequested += HandleStoryOpenEquipmentRequested;
+            arenaController.OnOpenArenaSetupGridRequested -= HandleArenaOpenSetupGridRequested;
+            arenaController.OnOpenArenaSetupGridRequested += HandleArenaOpenSetupGridRequested;
         }
     }
 
@@ -112,6 +156,14 @@ public class SelectBattlePanelController : MonoBehaviour
             storyController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
             storyController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
             storyController.OnOpenSetupGridRequested -= HandleStoryOpenSetupGridRequested;
+        }
+
+        if (arenaController != null)
+        {
+            arenaController.OnBackToSelectBattleRequested -= HandleBackFromArena;
+            arenaController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
+            arenaController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
+            arenaController.OnOpenArenaSetupGridRequested -= HandleArenaOpenSetupGridRequested;
         }
     }
 
@@ -133,6 +185,13 @@ public class SelectBattlePanelController : MonoBehaviour
         }
     }
 
+    public void OpenPanelForArena()
+    {
+        EnsureViewAndSubControllers();
+        gameObject.SetActive(true);
+        OpenArenaMode();
+    }
+
     public void ShowModeSelectionBook()
     {
         if (storyController != null)
@@ -142,6 +201,15 @@ public class SelectBattlePanelController : MonoBehaviour
         else if (view != null && view.PanelStory != null)
         {
             view.PanelStory.SetActive(false);
+        }
+
+        if (arenaController != null)
+        {
+            arenaController.CloseArenaPanel();
+        }
+        else if (view != null && view.PanelBattleArena != null)
+        {
+            view.PanelBattleArena.SetActive(false);
         }
 
         if (view != null)
@@ -154,6 +222,15 @@ public class SelectBattlePanelController : MonoBehaviour
     public void OpenStoryMode(int chapterNumber = 1)
     {
         EnsureViewAndSubControllers();
+        if (arenaController != null)
+        {
+            arenaController.CloseArenaPanel();
+        }
+        else if (view != null && view.PanelBattleArena != null)
+        {
+            view.PanelBattleArena.SetActive(false);
+        }
+
         if (view != null)
         {
             view.SetModeBookVisible(false);
@@ -169,6 +246,33 @@ public class SelectBattlePanelController : MonoBehaviour
         }
     }
 
+    public void OpenArenaMode()
+    {
+        EnsureViewAndSubControllers();
+        if (storyController != null)
+        {
+            storyController.CloseStoryPanel();
+        }
+        else if (view != null && view.PanelStory != null)
+        {
+            view.PanelStory.SetActive(false);
+        }
+
+        if (view != null)
+        {
+            view.SetModeBookVisible(false);
+        }
+
+        if (arenaController != null)
+        {
+            arenaController.OpenArenaPanel();
+        }
+        else if (view != null && view.PanelBattleArena != null)
+        {
+            view.PanelBattleArena.SetActive(true);
+        }
+    }
+
     private void HandleStoryModeClicked()
     {
         OpenStoryMode(1);
@@ -176,7 +280,7 @@ public class SelectBattlePanelController : MonoBehaviour
 
     private void HandlePvpModeClicked()
     {
-        Debug.Log("[SelectBattlePanelController] Chế độ Đấu trường hiện đang được phát triển.");
+        OpenArenaMode();
     }
 
     private void HandleRaidModeClicked()
@@ -185,6 +289,11 @@ public class SelectBattlePanelController : MonoBehaviour
     }
 
     private void HandleBackFromStory()
+    {
+        ShowModeSelectionBook();
+    }
+
+    private void HandleBackFromArena()
     {
         ShowModeSelectionBook();
     }
@@ -208,6 +317,13 @@ public class SelectBattlePanelController : MonoBehaviour
 
     private void HandleStoryOpenSetupGridRequested()
     {
+        ArenaBattleContext.IsEditingArenaFormationInSetupGrid = false;
         OnOpenSetupGridRequested?.Invoke();
+    }
+
+    private void HandleArenaOpenSetupGridRequested()
+    {
+        ArenaBattleContext.IsEditingArenaFormationInSetupGrid = true;
+        OnOpenArenaSetupGridRequested?.Invoke();
     }
 }

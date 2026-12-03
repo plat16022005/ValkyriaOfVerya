@@ -21,6 +21,9 @@ public class AutoBattleToggleController : MonoBehaviour
     [Tooltip("Component ActionButton đi kèm trên nút Auto (Tự tìm nếu để trống)")]
     [SerializeField] private ActionButton actionButton;
 
+    [Tooltip("Panel khóa nằm bên trong nút Auto (hiện khi vào Đấu trường để ngăn đổi trạng thái Auto)")]
+    [SerializeField] private GameObject lockPanel;
+
     [Header("── Phím Tắt Bàn Phím (Hotkey) ───────────────────────")]
     [Tooltip("Phím tắt kích hoạt bật/tắt Auto (Tùy chọn, mặc định None để không cản trở)")]
     [SerializeField] private KeyCode toggleHotkey = KeyCode.None;
@@ -33,11 +36,13 @@ public class AutoBattleToggleController : MonoBehaviour
     [SerializeField] private string prefKey = PREF_KEY_DEFAULT;
 
     private bool isAuto = false;
+    private bool isLocked = false;
     private bool isInitialized = false;
 
     public static AutoBattleToggleController Instance { get; private set; }
 
     public bool IsAuto => isAuto;
+    public bool IsLocked => isLocked;
 
     private void Awake()
     {
@@ -68,6 +73,8 @@ public class AutoBattleToggleController : MonoBehaviour
         {
             CombatBattleController.Instance.OnAutoBattleToggled -= HandleExternalAutoToggled;
             CombatBattleController.Instance.OnAutoBattleToggled += HandleExternalAutoToggled;
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+            CombatBattleController.Instance.OnBattlefieldPrepared += HandleBattlefieldPrepared;
         }
 
         if (isInitialized)
@@ -81,12 +88,21 @@ public class AutoBattleToggleController : MonoBehaviour
         isInitialized = true;
         EnsureReferences();
         CleanUnwantedShineBorder();
+
+        if (CombatBattleController.Instance != null)
+        {
+            CombatBattleController.Instance.OnAutoBattleToggled -= HandleExternalAutoToggled;
+            CombatBattleController.Instance.OnAutoBattleToggled += HandleExternalAutoToggled;
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+            CombatBattleController.Instance.OnBattlefieldPrepared += HandleBattlefieldPrepared;
+        }
+
         ApplyInitialState();
     }
 
     private void Update()
     {
-        if (toggleHotkey != KeyCode.None && Input.GetKeyDown(toggleHotkey))
+        if (!isLocked && toggleHotkey != KeyCode.None && Input.GetKeyDown(toggleHotkey))
         {
             Toggle();
         }
@@ -107,6 +123,7 @@ public class AutoBattleToggleController : MonoBehaviour
         if (CombatBattleController.Instance != null)
         {
             CombatBattleController.Instance.OnAutoBattleToggled -= HandleExternalAutoToggled;
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
         }
 
         if (Instance == this)
@@ -125,6 +142,16 @@ public class AutoBattleToggleController : MonoBehaviour
         if (actionButton == null)
         {
             actionButton = GetComponent<ActionButton>() ?? GetComponentInChildren<ActionButton>(true);
+        }
+
+        if (lockPanel == null)
+        {
+            Transform lockTf = transform.Find("Panel")
+                ?? (uiButton != null ? uiButton.transform.Find("Panel") : null);
+            if (lockTf != null)
+            {
+                lockPanel = lockTf.gameObject;
+            }
         }
     }
 
@@ -157,23 +184,55 @@ public class AutoBattleToggleController : MonoBehaviour
         }
     }
 
+    private void HandleBattlefieldPrepared()
+    {
+        ApplyInitialState();
+    }
+
+    private void ApplyLockState(bool locked)
+    {
+        isLocked = locked;
+
+        if (lockPanel != null)
+        {
+            lockPanel.SetActive(locked);
+            if (locked)
+            {
+                lockPanel.transform.SetAsLastSibling();
+            }
+        }
+
+        if (actionButton != null)
+        {
+            actionButton.SetLocked(locked);
+        }
+
+        if (uiButton != null)
+        {
+            uiButton.interactable = !locked;
+        }
+    }
+
     /// <summary>
     /// Áp dụng trạng thái khởi đầu: Mặc định luôn là FALSE (Thủ công), nút không nhấp nháy, chờ người chơi bấm.
+    /// Riêng trong Đấu trường luôn BẬT Auto và khóa nút Auto.
     /// </summary>
     public void ApplyInitialState()
     {
-        bool shouldAuto = false;
+        bool isArena = ArenaBattleContext.HasActiveArenaMatch;
+        bool shouldAuto = isArena;
 
-        if (persistInPlayerPrefs && PlayerPrefs.HasKey(prefKey))
+        if (!shouldAuto && persistInPlayerPrefs && PlayerPrefs.HasKey(prefKey))
         {
             shouldAuto = PlayerPrefs.GetInt(prefKey, 0) == 1;
         }
 
         isAuto = shouldAuto;
+        ApplyLockState(isArena);
 
         if (actionButton != null)
         {
-            actionButton.SetOn(isAuto);
+            actionButton.SetOn(isAuto, notify: false);
         }
 
         if (CombatBattleController.Instance != null)
@@ -181,22 +240,35 @@ public class AutoBattleToggleController : MonoBehaviour
             CombatBattleController.Instance.SetAutoBattle(isAuto);
         }
 
-        Debug.Log($"🤖 [AutoBattleToggleController] Khởi tạo trận đấu: Chế độ Auto {(isAuto ? "<color=yellow>BẬT</color>" : "<color=white>TẮT (Chờ người chơi nhấn)</color>")}");
+        Debug.Log($"🤖 [AutoBattleToggleController] Khởi tạo trận đấu: Chế độ Auto {(isAuto ? "<color=yellow>BẬT</color>" : "<color=white>TẮT (Chờ người chơi nhấn)</color>")}{(isArena ? " [ĐẤU TRƯỜNG - ĐÃ KHÓA]" : "")}");
     }
 
     private void HandleButtonClick()
     {
+        if (isLocked) return;
         Toggle();
     }
 
     private void HandleActionButtonToggleChanged(bool isOn)
     {
+        if (isLocked)
+        {
+            isAuto = true;
+            if (actionButton != null && !actionButton.IsOn)
+            {
+                actionButton.SetOn(true, notify: false);
+            }
+            return;
+        }
+
         if (isAuto == isOn) return;
         ApplyAuto(isOn, saveToPrefs: persistInPlayerPrefs);
     }
 
     public void Toggle()
     {
+        if (isLocked) return;
+
         if (actionButton != null)
         {
             actionButton.SetOn(!isAuto);
@@ -209,6 +281,7 @@ public class AutoBattleToggleController : MonoBehaviour
 
     private void HandleExternalAutoToggled(bool auto)
     {
+        if (isLocked && !auto) return;
         if (isAuto == auto) return;
         isAuto = auto;
 
@@ -226,6 +299,8 @@ public class AutoBattleToggleController : MonoBehaviour
 
     public void ApplyAuto(bool auto, bool saveToPrefs)
     {
+        if (isLocked && !auto) return;
+
         isAuto = auto;
 
         if (actionButton != null && actionButton.IsOn != auto)

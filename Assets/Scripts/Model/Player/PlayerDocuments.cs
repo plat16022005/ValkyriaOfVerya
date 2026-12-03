@@ -239,17 +239,21 @@ public class PlayerFormationDocument
 {
     public const int MAX_TEAM_HEROES = 5;
     public const int GRID_SIZE = 3;
+    public const int MAX_TEAMS = 3;
 
     [FirestoreProperty] public int ActiveTeamIndex { get; set; } = 1;
     [FirestoreProperty] public List<FormationSlotData> Team1 { get; set; } = new List<FormationSlotData>();
     [FirestoreProperty] public List<FormationSlotData> Team2 { get; set; } = new List<FormationSlotData>();
     [FirestoreProperty] public List<FormationSlotData> Team3 { get; set; } = new List<FormationSlotData>();
+    [FirestoreProperty] public List<FormationSlotData> ArenaTeam { get; set; } = new List<FormationSlotData>();
 
     public PlayerFormationDocument() { }
 
-    public List<FormationSlotData> GetActiveTeam()
+    public static int ClampTeamIndex(int teamIndex) => teamIndex < 1 ? 1 : (teamIndex > MAX_TEAMS ? MAX_TEAMS : teamIndex);
+
+    public List<FormationSlotData> GetTeam(int teamIndex)
     {
-        switch (ActiveTeamIndex)
+        switch (ClampTeamIndex(teamIndex))
         {
             case 2: return Team2 ?? (Team2 = new List<FormationSlotData>());
             case 3: return Team3 ?? (Team3 = new List<FormationSlotData>());
@@ -257,16 +261,20 @@ public class PlayerFormationDocument
         }
     }
 
-    public void SetActiveTeam(List<FormationSlotData> slots)
+    public void SetTeam(int teamIndex, List<FormationSlotData> slots)
     {
         var cleanList = slots ?? new List<FormationSlotData>();
-        switch (ActiveTeamIndex)
+        switch (ClampTeamIndex(teamIndex))
         {
             case 2: Team2 = cleanList; break;
             case 3: Team3 = cleanList; break;
             default: Team1 = cleanList; break;
         }
     }
+
+    public List<FormationSlotData> GetActiveTeam() => GetTeam(ActiveTeamIndex);
+
+    public void SetActiveTeam(List<FormationSlotData> slots) => SetTeam(ActiveTeamIndex, slots);
 
     /// <summary>
     /// Thêm mới, thay thế hoặc đổi vị trí một tướng vào ô [row, column] (SlotIndex = row * 3 + column).
@@ -403,6 +411,7 @@ public class PlayerFormationDocument
         doc.Team1 = ParseTeam("Team1", "team1");
         doc.Team2 = ParseTeam("Team2", "team2");
         doc.Team3 = ParseTeam("Team3", "team3");
+        doc.ArenaTeam = ParseTeam("ArenaTeam", "arenaTeam");
         return doc;
     }
 }
