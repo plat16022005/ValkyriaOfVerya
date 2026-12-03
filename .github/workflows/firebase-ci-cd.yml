@@ -1,0 +1,164 @@
+name: Firebase CI/CD
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "functions/**"
+      - "firestore.rules"
+      - "firestore.server.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase-ci-cd.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "functions/**"
+      - "firestore.rules"
+      - "firestore.server.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+      - ".firebaserc"
+      - ".github/workflows/firebase-ci-cd.yml"
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy Cloud Functions & Firestore Rules after CI passes"
+        required: false
+        default: true
+        type: boolean
+
+concurrency:
+  group: firebase-ci-cd-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  ci:
+    name: Firebase Functions & Rules CI
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (skip Unity Git LFS assets)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Cloud Functions dependencies
+        run: npm --prefix functions ci
+
+      - name: Lint Cloud Functions (ESLint)
+        run: npm --prefix functions run lint
+
+      - name: Verify Cloud Functions exports
+        run: |
+          node -e "
+            process.env.GCLOUD_PROJECT = 'valkyria-of-verya';
+            const fns = require('./functions/index.js');
+            const names = Object.keys(fns);
+            if (names.length === 0) {
+              throw new Error('No Cloud Functions exported from functions/index.js');
+            }
+            console.log('Verified ' + names.length + ' Cloud Functions exports:', names.join(', '));
+          "
+
+      - name: Validate Firebase configs and Firestore Rules
+        run: |
+          node -e "
+            const fs = require('fs');
+            for (const cfg of ['firebase.json', '.firebaserc', 'firestore.indexes.json']) {
+              JSON.parse(fs.readFileSync(cfg, 'utf8'));
+              console.log('Valid JSON:', cfg);
+            }
+            const normalize = (s) => s.replace(/\r\n/g, '\n').trim();
+            const defaultRules = normalize(fs.readFileSync('firestore.rules', 'utf8'));
+            const serverRules = normalize(fs.readFileSync('firestore.server.rules', 'utf8'));
+            const fnServerRules = normalize(fs.readFileSync('functions/firestore.server.rules', 'utf8'));
+            for (const [name, content] of [
+              ['firestore.rules', defaultRules],
+              ['firestore.server.rules', serverRules],
+              ['functions/firestore.server.rules', fnServerRules],
+            ]) {
+              if (!content.includes(\"rules_version = '2'\") || !content.includes('service cloud.firestore')) {
+                throw new Error('Invalid Firestore rules header in ' + name);
+              }
+            }
+            if (serverRules !== fnServerRules) {
+              throw new Error('firestore.server.rules and functions/firestore.server.rules are out of sync!');
+            }
+            console.log('All Firestore rules files validated and in sync.');
+          "
+
+  deploy:
+    name: Deploy Firebase Functions & Firestore Rules
+    needs: ci
+    runs-on: ubuntu-latest
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && inputs.deploy == true)
+    steps:
+      - name: Check FIREBASE_SERVICE_ACCOUNT secret
+        id: auth_check
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "has_secret=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Firebase CD skipped (chưa cấu hình secret)"
+              echo ""
+              echo "CI đã chạy thành công, nhưng bước tự động deploy bị bỏ qua vì chưa có GitHub Secret \`FIREBASE_SERVICE_ACCOUNT\`."
+              echo ""
+              echo "**Cách kích hoạt auto-deploy:**"
+              echo "1. Vào Firebase Console -> Project Settings -> Service accounts -> Generate new private key (JSON)."
+              echo "2. Vào GitHub Repository -> Settings -> Secrets and variables -> Actions -> New repository secret."
+              echo "3. Tạo secret tên \`FIREBASE_SERVICE_ACCOUNT\` và dán toàn bộ nội dung file JSON vào."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "has_secret=true" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout repository (skip Unity Git LFS assets)
+        if: steps.auth_check.outputs.has_secret == 'true'
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup Node.js 24
+        if: steps.auth_check.outputs.has_secret == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Cloud Functions dependencies
+        if: steps.auth_check.outputs.has_secret == 'true'
+        run: npm --prefix functions ci
+
+      - name: Configure Service Account credentials
+        if: steps.auth_check.outputs.has_secret == 'true'
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "${{ runner.temp }}/firebase-sa.json"
+          chmod 600 "${{ runner.temp }}/firebase-sa.json"
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${{ runner.temp }}/firebase-sa.json" >> "$GITHUB_ENV"
+
+      - name: Deploy Firestore Rules and Cloud Functions
+        if: steps.auth_check.outputs.has_secret == 'true'
+        run: |
+          npx -y firebase-tools@latest deploy \
+            --only firestore:rules,functions \
+            --project valkyria-of-verya \
+            --non-interactive
+
+      - name: Clean up credentials
+        if: always()
+        run: rm -f "${{ runner.temp }}/firebase-sa.json"
