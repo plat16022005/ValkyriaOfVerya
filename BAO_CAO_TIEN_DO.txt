@@ -1,0 +1,426 @@
+﻿
+BÁO CÁO TIẾN ĐỘ DỰ ÁN VALKYRIA OF VEYRA
+
+Báo cáo gồm hai phần:
+- Phần I: Game Unity (thư mục ValkyriaOfVerya).
+- Phần II: Website và hệ thống quản trị (thư mục VoVWeb).
+
+PHẦN I. GAME UNITY: VALKYRIA OF VERYA
+
+Nền tảng: Unity (C#), Firebase (Auth, Firestore, Cloud Functions)
+Kiến trúc: MVC nhiều lớp (Model, View, Controller, Service, Repository)
+
+1. XÂY DỰNG SẢNH CHÍNH (MAIN LOBBY)
+
+1.1 Mục tiêu
+Sảnh chính là màn hình trung tâm sau khi đăng nhập. Người chơi xem được thông tin tài khoản và đi đến các chức năng khác của game.
+
+1.2 Thông tin hiển thị
+- Thành phần: Avatar; Nguồn dữ liệu: PlayerProfileDocument.AvatarId, FrameId; Ghi chú: Có khung avatar riêng
+- Thành phần: Tên, Level, Exp; Nguồn dữ liệu: PlayerProfileDocument; Ghi chú: Hiển thị cùng Lực chiến của đội hình đang dùng
+- Thành phần: Thể lực (Energy); Nguồn dữ liệu: PlayerWalletDocument.Energy / MaxEnergy; Ghi chú: Mặc định 120, có LastEnergyRecover để tính hồi thể lực
+- Thành phần: Vàng (Gold); Nguồn dữ liệu: PlayerWalletDocument.Gold; Ghi chú: Kiểu long, rút gọn số lớn bằng FormatCurrency
+- Thành phần: Kim Cương (Gems); Nguồn dữ liệu: PlayerWalletDocument.Gems; Ghi chú: Định dạng giống Vàng
+
+1.3 Cách triển khai
+- LobbySceneUI (View): giữ tham chiếu UI (TextMeshProUGUI, Button, các panel). View cung cấp RenderProfile và RenderWallet, và phát event khi người chơi bấm nút. View không chứa logic nghiệp vụ.
+- LobbySceneController (Controller): nhận event từ View, mở hoặc đóng panel, và nạp dữ liệu từ PlayerDataManager.
+- PlayerDataManager (Service): gom dữ liệu người chơi thành các document Profile, Wallet, Heroes, Formation, Inventory và Progress. Dữ liệu được đồng bộ từ Firestore.
+- Cập nhật tức thời: khi ví hoặc profile thay đổi (tiêu thể lực, nhận thưởng, nhận thư), sảnh render lại ngay.
+
+1.4 Các panel và nút điều hướng trong sảnh
+- Tướng (PanelHero): danh sách, nâng cấp, tiến sao và phẩm chất.
+- Túi đồ (PanelInventory).
+- Trang bị (PanelEquipment): lắp, cường hóa, xem chi tiết.
+- Hộp thư (PanelLetter): có chấm đỏ thông báo thư chưa đọc hoặc chưa nhận quà.
+- Giftcode (PanelGiftcode).
+- Chiến dịch / Cốt truyện (PanelSelectBattle).
+- Triệu hồi (Gacha): mở GachaScene ở chế độ Additive.
+- Đội hình (SetupGrid): mở SetupGrid ở chế độ Additive.
+
+2. BẢN ĐỒ VƯỢT ẢI PVE (CAMPAIGN STAGES)
+
+2.1 Cấu trúc dữ liệu
+Dữ liệu cấu hình bằng ScriptableObject nên designer chỉnh trong Editor, không cần sửa code:
+- CampaignDatabaseSO: danh sách chương, thể lực mặc định mỗi trận (DefaultEnergyCostPerBattle).
+- CampaignChapterSO: thông tin chương (số chương, nhãn, tiêu đề, mô tả), danh sách ải và các rương mốc sao.
+- CampaignStageConfig: mỗi ải có stageId (dạng 1-1), tên ải, mục tiêu, energyCost, đội hình quân địch (enemyWave gồm enemyId, hàng, cột), phần thưởng và điều kiện sao.
+
+2.2 Loại ải
+- Ải thường: dùng để cày tiến độ và nhận phần thưởng cơ bản.
+- Ải tinh anh (Elite): địch mạnh hơn, tốn nhiều thể lực hơn và thưởng tốt hơn.
+- Phần thưởng có cờ firstClearOnly để phân biệt thưởng lần đầu thắng và thưởng cày lại.
+
+2.3 Đánh giá 1-3 sao
+Mỗi ải có tối đa 3 điều kiện sao (CampaignStarConditionConfig). CalculateEarnedStars() trả về số sao và kết quả từng điều kiện:
+1. Chiến thắng trận đấu.
+2. Hoàn thành trong giới hạn số lượt (totalRounds).
+3. Không có đồng minh nào bị hạ (fallenAlliesCount).
+
+Sao chỉ được ghi đè khi kết quả mới cao hơn kết quả đã lưu. Tiến độ lưu trong PlayerProgressDocument.StarsWon (dictionary stageId -> sao).
+
+2.4 Mở khóa và tiến trình
+CampaignService xử lý các việc sau:
+- IsStageUnlocked: ải mở khi ải trước đã có sao, hoặc trùng với MaxStage trên server.
+- IsChapterUnlocked, GetHighestUnlockedChapterNumber, GetNextStageId.
+- Tổng sao theo chương và toàn chiến dịch (GetChapterEarnedStars, GetTotalCampaignEarnedStars).
+- BuildStageRewardDisplayItems: dựng danh sách phần thưởng để hiển thị.
+
+2.5 Giao diện bản đồ (`StoryPanelView` / `StoryPanelController`)
+- Mỗi ải là một node trên bản đồ chương. Node hiển thị mã ải, 3 ngôi sao (vàng khi đạt, xám khi chưa) và biểu tượng khóa.
+- Chọn node sẽ mở khung chi tiết ải: mục tiêu, điều kiện sao đã đạt hay chưa, phần thưởng và nút vào ải.
+- Thanh tiến độ sao của chương có các rương mốc sao (CampaignChestDisplayItem). Rương mở khi đủ sao và chỉ nhận một lần (ClaimedChests).
+- Có nút tắt tới Tướng, Trang bị và Đội hình để chuẩn bị trước khi đánh.
+
+2.6 Luồng vào trận và kết toán
+1. Bấm vào ải. Server (Cloud Function) kiểm tra rồi trừ thể lực (mặc định 5).
+2. CampaignBattleContext lưu ải đang đánh và cờ EnergyAlreadyDeducted để không trừ thể lực hai lần, rồi chuyển sang BattleScene.
+3. Kết thúc trận, BattleResultController và BattleResultPanelView hiển thị thắng/thua, số sao và phần thưởng. Kết quả gửi lên server qua CampaignOperationOutcome (StarsWon, IsFirstClear, GrantedRewards).
+4. Quay về Lobby và tự mở lại đúng chương và ải vừa đánh (ReturnToCampaignPanelOnLobbyLoad).
+
+Việc cộng thưởng và ghi sao nằm ở server nên client không tự sửa được dữ liệu.
+
+3. HỆ THỐNG CỐT TRUYỆN (DIALOGUE SYSTEM)
+
+3.1 Khung thoại Visual Novel
+- Khung thoại nằm ở dưới màn hình. Có ảnh chân dung nhân vật (trái/phải), tên người nói và nội dung thoại.
+- Chân dung nhân vật đang nói được làm sáng, nhân vật còn lại làm tối đi.
+- Hỗ trợ thay đổi biểu cảm theo từng câu thoại.
+- Có nút Skip để bỏ qua toàn bộ đoạn thoại và nút Auto để tự sang câu tiếp theo.
+
+3.2 Hiệu ứng Typewriter
+- Chữ hiện dần từng ký tự bằng Coroutine, tốc độ cấu hình được (ký tự mỗi giây).
+- Bấm màn hình khi chữ đang chạy sẽ hiện ngay toàn bộ câu. Bấm lần nữa để sang câu tiếp.
+- Hỗ trợ rich text của TextMeshPro (màu, in đậm). Dùng maxVisibleCharacters nên thẻ định dạng không bị hiển thị lộ ra.
+
+3.3 Dữ liệu kịch bản
+- Mỗi đoạn thoại là một ScriptableObject gồm danh sách dòng: speakerId, portrait, expression, text và side.
+- Mỗi ải gắn hai kịch bản: preBattleDialogue (trước trận) và postBattleDialogue (sau trận).
+
+3.4 Chuyển cảnh trước và sau trận đánh
+- Trước trận: bấm vào ải thì phát thoại mở đầu, sau đó fade-out và vào BattleScene.
+- Sau trận: nếu thắng thì phát thoại kết thúc trước màn kết quả. Nếu thua thì bỏ qua thoại và hiện màn thua.
+- Thoại của một ải chỉ tự phát ở lần đầu. Các lần sau người chơi có thể xem lại từ khung chi tiết ải.
+- Chuyển cảnh dùng hiệu ứng fade và tận dụng LoadingScene có sẵn để tải trước tài nguyên chiến đấu.
+
+4. HỆ THỐNG HƯỚNG DẪN TÂN THỦ (TUTORIAL SYSTEM)
+
+4.1 UI Masking Highlight
+- Một lớp phủ tối toàn màn hình che UI. Phần mục tiêu được khoét lỗ (mask) để người chơi thấy rõ.
+- Lỗ khoét tự lấy kích thước từ RectTransform của mục tiêu, có thể là hình chữ nhật hoặc hình tròn. Có hiệu ứng nhấp nháy viền.
+- Lớp phủ chặn thao tác ở vùng bị che, chỉ cho phép bấm vào vùng được highlight. Người chơi không thể làm sai luồng.
+- Có bàn tay chỉ và hộp thoại gợi ý đặt cạnh mục tiêu.
+
+4.2 Kịch bản 4 bước tân thủ
+- Bước: 1; Nội dung: Chào mừng, giới thiệu sảnh chính và các tài nguyên (Vàng, Kim Cương, Thể lực); Mục tiêu highlight: Khu vực thanh tài nguyên
+- Bước: 2; Nội dung: Triệu hồi tướng đầu tiên; Mục tiêu highlight: Nút Summon
+- Bước: 3; Nội dung: Xếp tướng vào đội hình; Mục tiêu highlight: Nút Đội hình và ô lưới đội hình
+- Bước: 4; Nội dung: Vào ải 1-1 và hoàn thành trận đầu tiên; Mục tiêu highlight: Nút Chiến dịch và ải 1-1
+
+Mỗi bước dùng một điều kiện hoàn thành riêng (người chơi bấm đúng nút, hoặc xếp đúng tướng, hoặc thắng ải 1-1). Đạt điều kiện thì mới sang bước kế.
+
+4.3 Lưu tiến độ `TutorialStep` lên Firestore
+- Trường TutorialStep (kiểu int) nằm trong document người chơi trên Firestore. Giá trị 0 nghĩa là chưa học, 1 đến 4 là bước đang làm, 5 là đã hoàn tất.
+- Mỗi khi hoàn thành một bước, TutorialService ghi giá trị mới qua Repository. Khi người chơi thoát giữa chừng và đăng nhập lại, tutorial tiếp tục từ đúng bước cũ.
+- Tài khoản mới tạo mặc định TutorialStep = 0. Tài khoản đã hoàn tất (TutorialStep >= 5) sẽ không hiện tutorial nữa.
+- Việc ghi dữ liệu theo đúng kiến trúc Service → Repository → Firestore, cùng quy ước với các document khác của người chơi.
+
+5. CÁC TÍNH NĂNG GAME KHÁC ĐÃ LÀM
+
+Đăng nhập Email và Google (giữ phiên đăng nhập), kiểm tra phiên bản game, hộp thư hệ thống, giftcode, gacha banner, túi đồ, trang bị, nâng cấp tướng, chiến đấu theo lượt trên lưới (hệ thống effect, skill, VFX, animation, shader anime toon).
+
+PHẦN II. WEBSITE: VALKYRIA OF VEYRA (VOVWEB)
+
+Thư mục: D:\VoVWeb
+Mục đích: Website giới thiệu game cho người chơi, kèm hệ thống quản trị (Admin, Manager) để vận hành game live: tài khoản, nội dung, sự kiện, gacha, giftcode, thư và hỗ trợ người chơi.
+
+6. KIẾN TRÚC VÀ CÔNG NGHỆ
+
+- Lớp: Frontend; Công nghệ: Next.js (App Router), React 19, TypeScript, Tailwind CSS 4, TipTap (trình soạn thảo), HTML5 Canvas
+- Lớp: Backend; Công nghệ: NestJS 12 (tiền tố /api, cổng 3001), TypeScript, class-validator
+- Lớp: Dữ liệu; Công nghệ: Firebase Authentication, Firestore (nhiều database theo từng server game)
+- Lớp: Lưu trữ file; Công nghệ: Cloudflare R2 (S3 API, presigned URL) cho ảnh banner, icon vật phẩm và bản build Unity WebGL
+- Lớp: Kiểm thử; Công nghệ: Vitest (11 file spec ở backend, 17 file test ở frontend)
+- Lớp: CI/CD; Công nghệ: GitHub Actions: lint, build, test cho cả frontend và backend. Nhánh production tự deploy Firestore Rules
+- Lớp: Triển khai; Công nghệ: Frontend trên Vercel, backend trên Render hoặc Railway
+
+Cấu trúc thư mục:
+- frontend/src/app: các route (trang chủ, blog, events, login, profile, support, admin, manager).
+- frontend/src/components: chia theo nhóm home, modals, admin, manager, profile, events, common.
+- frontend/src/services: lớp gọi API và Firebase, mỗi nghiệp vụ một service.
+- backend/src/modules: auth, players, servers, events, gacha, giftcodes, items, mail, player-data.
+- firestore.rules và firestore.server.rules: luật bảo mật Firestore, áp dụng cho database chính và từng server game.
+
+7. TRANG WEB DÀNH CHO NGƯỜI CHƠI
+
+- Trang chủ gồm các section tách thành component riêng: Navbar, Hero, Milestone, Tin tức, Nhân vật (Valkyria), Thế giới, Bảng xếp hạng, Thư viện media, Cộng đồng và Footer.
+- Phong cách: giao diện dark fantasy tím và đen, điểm nhấn cyan và vàng. Có hiệu ứng sao rơi bằng Canvas, nhạc nền bật tắt được trên Navbar, và thẻ nhân vật hoặc địa điểm có hiệu ứng nghiêng 3D khi rê chuột.
+- Modal: xem trailer, nhập giftcode, và vào chơi game (PlayModal).
+- Bảng xếp hạng lấy dữ liệu người chơi từ backend. Trạng thái máy chủ lấy từ API /health.
+- Blog: trang chi tiết bài viết /blog/[id], nội dung do Manager soạn bằng TipTap.
+- Sự kiện web (/events): người chơi tham gia minigame, nhận vé, làm nhiệm vụ, quay thưởng, nhập mã giới thiệu và nhận quà qua thư trong game.
+- Đăng nhập và hồ sơ: trang /login, trang /profile. Tài khoản bị khóa sẽ hiện thông báo riêng (BannedNotificationModal).
+- Điều khoản: hiển thị điều khoản dịch vụ bằng TermsModal.
+- Giao diện đã tối ưu cho nhiều kích thước màn hình.
+
+8. BACKEND NESTJS
+
+Backend gồm 9 module. Các nhóm API chính:
+
+- Module: auth; Chức năng: Đăng ký, đăng nhập, lấy thông tin tài khoản hiện tại (/auth/me)
+- Module: players; Chức năng: Danh sách và thông tin người chơi (phục vụ bảng xếp hạng)
+- Module: servers; Chức năng: Liệt kê server, tạo server mới, đặt luật từng server, bảo trì toàn cục
+- Module: events; Chức năng: CRUD sự kiện, upload gói Unity WebGL, nhiệm vụ, quay thưởng, giới thiệu bạn, nhận vật phẩm, nhật ký hoạt động
+- Module: gacha; Chức năng: CRUD mùa gacha và banner, nhân bản mùa, bật hoặc tắt, tham chiếu tướng và vật phẩm, upload ảnh, dọn ảnh rác
+- Module: giftcodes; Chức năng: CRUD giftcode, tạo hàng loạt (batch), bật hoặc tắt, danh sách công khai
+- Module: items; Chức năng: CRUD cấu hình vật phẩm, upload icon, dọn file tạm, nạp dữ liệu mẫu
+- Module: mail; Chức năng: Soạn và gửi thư hệ thống, đổi trạng thái, xóa, tra cứu người nhận
+- Module: player-data; Chức năng: Xem dữ liệu game của người chơi theo server, xem nhật ký hoạt động, thu hồi vật phẩm và trang bị
+
+Điểm đáng chú ý:
+- Nhiều server (multi-shard): mỗi server game dùng một database Firestore riêng. Workflow CI đọc danh sách server đang hoạt động rồi tự cập nhật firebase.json trước khi deploy rules.
+- Sự kiện chạy Unity WebGL ngay trên web: backend nhận gói build (loader, data, framework, wasm; hỗ trợ nén gzip hoặc brotli), lưu lên R2 và phục vụ lại. Template HTML (vov-event-layout, vov-event-crimson) và cầu nối VoVBridge.jslib cho phép Unity giao tiếp với trang web.
+- Rèn trang bị tùy chỉnh (equipment-forger): Manager tạo trang bị với chỉ số tự chọn và gửi kèm thư cho người chơi.
+- Ghi nhật ký: mỗi module có endpoint logs/activities để truy vết thao tác.
+
+9. PHÂN HỆ ADMIN (`/ADMIN`)
+
+- Quản lý tài khoản: thêm, sửa, khóa (có lý do và thời hạn) và mở khóa tài khoản. Có thống kê số tài khoản theo cách đăng ký (Email, Google, Khách) và theo ngày (collection Counters).
+- Phân quyền Manager chi tiết (RBAC): 4 nhóm quyền lớn, mỗi nhóm có quyền con:
+  - Quản lý nội dung (CONTENT_OPS): blog, Facebook.
+  - Dữ liệu game (GAME_DATA_OPS): nhân vật, vật phẩm, gacha.
+  - Sự kiện (EVENT_OPS): sự kiện, giftcode.
+  - Hỗ trợ người chơi (SUPPORT_OPS): thư, dữ liệu người chơi, phiếu hỗ trợ.
+
+  Quyền lưu trong Users/{uid}/Permissions/{groupId}. Sidebar, route và nút thao tác của Manager đều kiểm tra quyền.
+- Quản lý máy chủ: tạo server, đặt luật, bảo trì.
+- Nhật ký hoạt động tập trung (/admin/logs): chia tab theo phân hệ (tài khoản, blog, sự kiện, máy chủ, dữ liệu game, gacha, hệ thống). Mỗi loại log có cấu trúc riêng. Nhật ký chỉ Admin xem được, Manager không thấy.
+- Cài đặt hệ thống: điều khoản, chính sách.
+- Bảo mật giao diện: không hiển thị tên hạ tầng (Firestore, Firebase), ID kỹ thuật hay token ra giao diện quản trị.
+
+10. PHÂN HỆ MANAGER (`/MANAGER`)
+
+- Nội dung:
+  - Blog: soạn bằng TipTap (bảng, ảnh, video, màu chữ, highlight), lưu nháp và xuất bản.
+  - Facebook: xem bài đăng và tương tác trên Fanpage, tạo bài đăng, định dạng nội dung (facebookFormatter).
+- Dữ liệu game:
+  - Valkyria: danh sách, thêm, sửa, xem chi tiết, xóa.
+  - Vật phẩm: quản lý cấu hình vật phẩm kèm upload icon.
+  - Thế giới (/manager/gamedata/worlds).
+- Gacha: quản lý mùa và banner, chọn vật phẩm cho pool, upload ảnh banner, xác nhận trước khi kích hoạt.
+- Sự kiện: tạo và sửa sự kiện (nhiệm vụ, phần thưởng kèm tỉ lệ và độ hiếm UR/SSR/SR/R, số vé ban đầu, thời gian), upload bản build Unity.
+- Giftcode: tạo từng mã hoặc hàng loạt, giới hạn lượt dùng, bật hoặc tắt.
+- Hỗ trợ người chơi:
+  - Soạn và gửi thư hệ thống kèm vật phẩm.
+  - Rèn và gửi trang bị tùy chỉnh.
+  - Xem dữ liệu game của người chơi theo từng server.
+  - Thu hồi vật phẩm hoặc trang bị đã cấp nhầm.
+  - Xem nhật ký hoạt động của người chơi để hỗ trợ.
+
+11. BẢO MẬT, KIỂM THỬ VÀ VẬN HÀNH
+
+- Firestore Rules (hai bộ, khoảng 52 KB) kiểm soát quyền đọc ghi theo vai trò Player, Manager, Admin.
+- Unit test: có test cho các service (admin, blogs, characters, events, giftcodes, itemConfig, logs, mail, playerData, players, serverManagement, settings, ticket), tiện ích định dạng, dữ liệu phân quyền ở frontend, và các module auth, events, gacha, giftcodes, items, mail, player-data, servers ở backend.
+- CI: chạy song song cho frontend và backend trên Node 24. Khi merge vào production sẽ tự deploy Firestore Rules.
+- Biến môi trường: có .env.example, file .env thật không đưa lên Git.
+
+12. HẠNG MỤC CHƯA HOÀN THÀNH
+
+- Hệ thống phiếu hỗ trợ (Ticket): đã có khung giao diện (TicketSupportManager, ProcessTicketModal, ticket.service) nhưng các trang /support, /manager/support/tickets, /admin/tickets và module tickets ở backend còn trống.
+- Bảng xếp hạng đang kết hợp dữ liệu mẫu cho một số trường (cảnh giới, tiến độ).
+
+PHẦN III. ỨNG DỤNG AI VÀ AGENT TRONG PHÁT TRIỂN DỰ ÁN
+
+13. CÁCH LÀM VIỆC VỚI AI AGENT
+
+Cả hai dự án đều được phát triển cùng một AI coding agent chạy trong thư mục dự án. Agent đọc code, sửa file, chạy lệnh build và test. Em đóng vai trò đặt yêu cầu, duyệt kết quả và quyết định hướng đi.
+
+Quy trình lặp lại cho mỗi tính năng:
+1. Đặt yêu cầu bằng một prompt nêu rõ mục tiêu, phạm vi và ràng buộc.
+2. Agent khảo sát code hiện có, đề xuất cách làm và thực hiện.
+3. Kiểm tra: em chạy thử, đọc diff, yêu cầu sửa nếu sai.
+4. Ghi lại bài học vào file luật (AGENTS.md, .agents/rules/*.md) để các lần sau agent không lặp lại lỗi.
+5. Commit theo từng tính năng, với thông điệp mô tả tính năng bằng tiếng Việt.
+
+14. BẰNG CHỨNG TRONG REPOSITORY
+
+14.1 Dự án web (`VoVWeb`)
+- Tệp: AGENTS.md (gốc, 9 mục); Nội dung: Tech stack, chuẩn UI/UX, quy tắc chia component, đặt tên route, cấu trúc log, thống kê Counters, phân quyền Manager, bảo mật giao diện; Vai trò: Bộ nhớ dài hạn của agent giữa các phiên. Mỗi mục là một bài học rút ra sau khi agent làm sai
+- Tệp: .agents/rules/project_rules.md; Nội dung: Bản rút gọn của luật: phạm vi công nghệ, căn giữa giao diện, không dồn code vào page.tsx, biến môi trường; Vai trò: Luật tự động nạp cho mọi yêu cầu (globs: /*)
+- Tệp: frontend/AGENTS.md, frontend/CLAUDE.md; Nội dung: Khối luật do Next.js sinh ra, nhắc agent đọc tài liệu phiên bản Next.js đang dùng trước khi viết code; Vai trò: Tránh agent dùng API cũ của Next.js
+- Tệp: .github/workflows/node.js.yml; Nội dung: CI chạy lint, build, test; Vai trò: Kiểm chứng tự động phần code do agent viết
+- Tệp: Lịch sử Git (33 commit); Nội dung: Mỗi commit là một tính năng hoàn chỉnh; Vai trò: Dấu vết các yêu cầu đã giao cho agent
+
+14.2 Dự án game (`ValkyriaOfVerya`)
+Thư mục .agents/rules/ có 7 file luật, mỗi file ghi một nhóm quy tắc:
+- architecture_mvc_service_repository.md: kiến trúc 5 lớp View, Controller, Service, Repository, Firebase. Cấm trộn UI, logic và truy cập dữ liệu trong một MonoBehaviour.
+- firebase_backend_and_role_management.md: client không được tự ghi dữ liệu gameplay (vàng, gem, gacha, exp đều do Cloud Function xử lý), phù hợp với Firestore Rules khóa ghi từ client.
+- combat_architecture_and_summon_system.md: lưới chiến đấu 3x3, các class nhân vật.
+- character_animation_and_vfx_system.md: Animator, sự kiện animation theo frame, điểm neo VFX.
+- character_and_combat_preload_rules.md: nạp trước tài nguyên chiến đấu vào RAM ở LoadingScene, checklist khi thêm nhân vật mới.
+- performance_and_asset_workflow.md: tối ưu mobile. Agent phải nhắc người dùng tự tạo asset trong Unity Editor thay vì tự sinh file.
+- vfx_texture_generation_and_integration.md: quy trình viết prompt tạo ảnh texture VFX theo 4 nhóm hiệu ứng.
+
+Thư mục Docs/ chứa các tài liệu thiết kế do agent soạn từ yêu cầu của em: Firebase_Architecture_Blueprint.md, Gacha_Banner_Architecture_Blueprint.md, Bao_Cao_Tien_Do_Formation_Gacha.md.
+
+14.3 Các prompt thực tế suy ra từ lịch sử commit của web
+Repository không lưu nguyên văn đoạn chat với agent. Thông điệp commit cho thấy yêu cầu em đã giao ở từng giai đoạn:
+
+- Ngày: 05/10; Commit: Khởi tạo dự án; Yêu cầu tương ứng đã giao cho agent: Dựng khung web Next.js và NestJS
+- Ngày: 06/10; Commit: Chức năng đăng nhập, đăng ký tài khoản; Yêu cầu tương ứng đã giao cho agent: Làm luồng đăng nhập và đăng ký
+- Ngày: 04/11; Commit: Chức năng admin, quản lý blog, bài đăng; Yêu cầu tương ứng đã giao cho agent: Làm trang admin và quản lý blog
+- Ngày: 17/11; Commit: Quản lý sự kiện, dữ liệu game cho web; Yêu cầu tương ứng đã giao cho agent: Làm CRUD sự kiện và dữ liệu game
+- Ngày: 17/11; Commit: Logic nhận lượt quay khi nhập mã giới thiệu; Yêu cầu tương ứng đã giao cho agent: Làm luồng thưởng lượt quay hai chiều giữa người mời và người được mời
+- Ngày: 19/11; Commit: Quản lý dữ liệu vật phẩm cho manager; Yêu cầu tương ứng đã giao cho agent: Làm CRUD vật phẩm cho Manager
+- Ngày: 22/11; Commit: Tạo mã quà tặng; Yêu cầu tương ứng đã giao cho agent: Làm quản lý giftcode
+- Ngày: 23/11; Commit: Gửi thư cho manager; Yêu cầu tương ứng đã giao cho agent: Làm tính năng gửi thư hệ thống
+- Ngày: 25/11; Commit: Nhận quà event qua thư; Yêu cầu tương ứng đã giao cho agent: Gửi phần thưởng sự kiện qua hộp thư
+- Ngày: 27/11; Commit: Xem dữ liệu game của người chơi cho manager; Yêu cầu tương ứng đã giao cho agent: Làm màn xem dữ liệu người chơi theo server
+- Ngày: 27/11; Commit: Cấu hình CI, unit test, deploy Firestore Rules; Yêu cầu tương ứng đã giao cho agent: Dựng CI, viết test, tự deploy rules
+- Ngày: 27/11; Commit: Tối ưu giao diện cho mọi kích thước màn hình; Yêu cầu tương ứng đã giao cho agent: Làm giao diện responsive
+- Ngày: 28/11; Commit: Theo dõi log hoạt động người chơi cho manager; Yêu cầu tương ứng đã giao cho agent: Làm màn log hoạt động
+- Ngày: 28/11; Commit: Tặng kèm trang bị tùy chỉnh qua thư; Yêu cầu tương ứng đã giao cho agent: Làm tính năng rèn trang bị gửi qua thư
+
+Các lỗi lặp lại được chuyển thành luật. Ví dụ trong AGENTS.md: "Tuyệt đối KHÔNG dùng" một số từ ngữ sai bối cảnh, "Tuyệt đối KHÔNG hiển thị Logs ở phân hệ Manager", "Tuyệt đối KHÔNG gộp tất cả log vào một bảng", "KHÔNG lưu mảng Permissions trong document cha". Mỗi câu cấm cho thấy agent từng làm sai ở điểm đó và em đã sửa lại bằng một yêu cầu mới.
+
+15. MẪU PROMPT DÙNG ĐỂ LÀM CÁC TÍNH NĂNG TRONG BÁO CÁO
+
+Cấu trúc prompt em dùng gồm 5 phần: Bối cảnh (đã có gì), Mục tiêu (cần làm gì), Ràng buộc (kiến trúc, luật), Tiêu chí hoàn thành (kiểm tra thế nào), Phạm vi (không làm gì). Các prompt dưới đây là bản mẫu theo cấu trúc đó.
+
+15.1 Sảnh chính
+    Bối cảnh: Game Unity, kiến trúc MVC 5 lớp trong .agents/rules. Dữ liệu người chơi
+    nằm ở PlayerDataManager (Profile, Wallet).
+    Mục tiêu: Làm LobbyScene hiển thị Avatar, Level, Thể lực (Energy/MaxEnergy), Vàng,
+    Kim Cương ở thanh trên cùng, và các nút mở panel Tướng, Túi đồ, Trang bị, Thư,
+    Giftcode, Chiến dịch, Gacha, Đội hình.
+    Ràng buộc: View chỉ giữ tham chiếu UI và phát event. Controller xử lý logic. Số lớn
+    rút gọn bằng CurrencyFormatter. Không đọc Firestore trực tiếp từ View.
+    Hoàn thành khi: đổi Wallet thì UI cập nhật ngay, mở lại Lobby không lỗi null.
+
+15.2 Bản đồ vượt ải PVE
+    Bối cảnh: Đã có BattleScene và hệ thống đội hình 3x3.
+    Mục tiêu: Làm chế độ Chiến dịch gồm nhiều chương, mỗi chương nhiều ải. Có ải thường
+    và ải tinh anh. Mỗi ải chấm 1-3 sao theo 3 điều kiện: thắng, số lượt, không ai chết.
+    Có rương thưởng theo mốc sao của chương.
+    Ràng buộc: Cấu hình bằng ScriptableObject để designer chỉnh trong Editor. Trừ thể
+    lực và cộng thưởng chạy ở Cloud Function, client không tự cộng (xem luật Firebase).
+    Sau trận quay lại Lobby và mở đúng ải vừa đánh.
+    Hoàn thành khi: thắng ải 1-1 thì ải 1-2 mở khóa, sao chỉ tăng chứ không giảm.
+
+15.3 Hệ thống cốt truyện
+    Mục tiêu: Làm Dialogue System kiểu Visual Novel: khung thoại, chân dung hai bên,
+    tên người nói, hiệu ứng Typewriter, bấm để hiện hết câu, nút Skip và Auto.
+    Mỗi ải có thoại trước và sau trận. Chuyển cảnh bằng fade.
+    Ràng buộc: Dữ liệu thoại là ScriptableObject. Dùng maxVisibleCharacters để rich text
+    không bị lộ thẻ. Dialogue chỉ phát qua một Controller, không gắn vào BattleScene.
+
+15.4 Hệ thống tân thủ
+    Mục tiêu: Làm Tutorial gồm 4 bước (giới thiệu Lobby, Summon, xếp đội hình, đánh ải
+    1-1). Dùng UI Masking để làm tối màn hình và khoét lỗ highlight đúng nút cần bấm,
+    chặn bấm ra ngoài vùng sáng.
+    Lưu TutorialStep vào document người chơi trên Firestore để thoát game vào lại vẫn
+    tiếp tục đúng bước.
+    Ràng buộc: Ghi TutorialStep qua Repository và Cloud Function, tuân thủ luật khóa
+    ghi từ client. Tài khoản đã hoàn tất thì không hiện lại.
+
+15.5 Web: phân quyền Manager
+    Bối cảnh: Web có Admin và Manager. Cần Admin cấp quyền chi tiết cho từng Manager.
+    Mục tiêu: Khai báo nhóm quyền lớn và quyền con trong src/data/permissions.ts, làm
+    trang /admin/permissions, modal phân quyền, và ẩn menu, chặn route, vô hiệu hóa nút
+    của Manager theo quyền.
+    Ràng buộc: Lưu ở Users/{uid}/Permissions/{groupId}, không lưu mảng quyền trong
+    document cha. Mỗi lần thêm module mới cho Manager phải cập nhật luôn bảng quyền.
+
+15.6 Web: nhật ký hoạt động
+    Mục tiêu: Làm trang /admin/logs có tab riêng cho từng phân hệ (tài khoản, blog,
+    server, gacha...). Mỗi loại log có cấu trúc dữ liệu riêng, lưu theo
+    Logs/{Module}/{SubModule}/{logId}.
+    Ràng buộc: Chỉ Admin xem được. Không hiển thị mã nội bộ như termId. Không gộp mọi
+    log vào một bảng.
+
+15.7 Web: CI/CD
+    Mục tiêu: Tạo GitHub Actions chạy lint, build, test cho frontend và backend song
+    song. Khi push vào nhánh production thì tự deploy Firestore Rules, và tự đọc danh
+    sách server từ Firestore để cập nhật firebase.json.
+
+15.8 Mẫu prompt sửa lỗi và nâng cấp
+    Lỗi: Tạo tài khoản trong trang admin nhưng không thấy ghi nhận ở thống kê.
+    Hành vi mong đợi: Counters/AccountStats tăng đúng loại tài khoản, chỉ đếm Player.
+    Hãy tìm nguyên nhân gốc, sửa, rồi thêm test cho trường hợp này.
+
+    Kiểm tra giao diện manager trên màn hình điện thoại và máy tính bảng, sửa các chỗ
+    bị tràn hoặc lệch, giữ nguyên chức năng.
+
+16. NGUYÊN TẮC VIẾT PROMPT HIỆU QUẢ RÚT RA TỪ DỰ ÁN
+
+1. Nêu bối cảnh bằng file luật, không lặp lại trong từng prompt. Kiến trúc, quy ước đặt tên và các điều cấm nằm sẵn trong AGENTS.md và .agents/rules, agent đọc mỗi phiên. Prompt chỉ cần nói tính năng cần làm.
+2. Một prompt một tính năng. Mỗi commit tương ứng một tính năng nên dễ kiểm tra và dễ hoàn tác.
+3. Nêu rõ điều cấm. Các câu như "không đọc Firestore từ View" hoặc "client không tự cộng vàng" ngăn agent chọn cách làm nhanh nhưng sai kiến trúc.
+4. Có tiêu chí hoàn thành để agent tự chạy test hoặc build kiểm tra trước khi báo xong.
+5. Biến lỗi thành luật. Khi agent làm sai, em sửa rồi ghi quy tắc vào AGENTS.md. Số luật tăng dần theo thời gian và tỉ lệ làm sai lặp lại giảm.
+6. Giữ người quyết định ở các điểm quan trọng: bảo mật, cấu trúc dữ liệu, và các thao tác phải làm tay trong Unity Editor.
+7. Luôn kiểm chứng. Em chạy thử trong Unity hoặc trình duyệt, đọc diff, và dùng CI để bắt lỗi. Không tin kết quả chỉ vì agent báo hoàn thành.
+
+17. HIỆU QUẢ VÀ HẠN CHẾ
+
+Hiệu quả:
+- Dựng nhanh khung tính năng lặp lại nhiều (CRUD cho blog, vật phẩm, giftcode, gacha, sự kiện).
+- Giữ kiến trúc nhất quán nhờ file luật.
+- Viết unit test, dựng CI và soạn tài liệu thiết kế nhanh hơn làm tay.
+
+Hạn chế và cách xử lý:
+- Agent có thể dùng API cũ hoặc làm trái kiến trúc: xử lý bằng file luật và khối nhắc đọc tài liệu Next.js.
+- Agent không thao tác được trong Unity Editor (tạo Prefab, gắn Inspector, cấu hình Material): người dùng tự làm các bước đó theo hướng dẫn của agent.
+- Agent dễ làm đúng cú pháp nhưng sai nghiệp vụ: nên nêu tiêu chí hoàn thành và tự kiểm tra bằng tay.
+- Với tính năng nhạy cảm (tiền tệ, quyền, xóa dữ liệu), em bắt buộc đọc lại code do agent viết.
+
+18. NỘI DUNG DO AI TẠO RA
+
+Phần này liệt kê các loại sản phẩm do AI agent tạo ra hoặc viết theo yêu cầu. Người dùng duyệt, chỉnh sửa và chịu trách nhiệm về kết quả cuối cùng.
+
+18.1 Mã nguồn
+- Nhóm: Game (C#, Unity); Sản phẩm AI tạo ra: Các lớp Model, Repository, Service, Controller, View theo kiến trúc 5 lớp. Logic chiến dịch (CampaignService, CampaignRepository), giao diện chương và ải (StoryPanelView), sảnh chính, hộp thư, giftcode, trang bị, nâng cấp tướng
+- Nhóm: Game (chiến đấu); Sản phẩm AI tạo ra: Lưới 3x3, hàng đợi lượt, hệ thống hiệu ứng trạng thái (StunStatusEffect, DotStatusEffect, ShieldStatusEffect...), kỹ năng từng tướng, nạp trước tài nguyên ở LoadingScene
+- Nhóm: Game (công cụ Editor); Sản phẩm AI tạo ra: Các script trong Assets/Editor giúp dựng scene và đồng bộ cấu hình (ví dụ SetupFormationUIUtility, HeroConfigSyncEditor, ItemConfigSyncEditor)
+- Nhóm: Backend game; Sản phẩm AI tạo ra: Cloud Functions trong functions/modules (battle, equipment, gacha, giftcode, hero, item, mail, server)
+- Nhóm: Web frontend (TypeScript); Sản phẩm AI tạo ra: Trang chủ, trang Admin, trang Manager, trình soạn blog TipTap, quản lý gacha, sự kiện, giftcode, thư và dữ liệu người chơi
+- Nhóm: Web backend (NestJS); Sản phẩm AI tạo ra: 9 module cùng DTO, kiểm tra dữ liệu đầu vào và xử lý tải file lên R2
+- Nhóm: Bảo mật; Sản phẩm AI tạo ra: Hai bộ Firestore Rules (firestore.rules, firestore.server.rules)
+- Nhóm: Kiểm thử và CI; Sản phẩm AI tạo ra: Unit test Vitest (11 file backend, 17 file frontend) và workflow GitHub Actions
+
+18.2 Tài liệu
+- File luật cho agent: AGENTS.md và 7 file trong .agents/rules của game, .agents/rules/project_rules.md của web.
+- Tài liệu thiết kế trong Docs/: Firebase_Architecture_Blueprint, Gacha_Banner_Architecture_Blueprint, Bao_Cao_Tien_Do_Formation_Gacha.
+- File báo cáo này.
+
+18.3 Nội dung và tài nguyên
+- Văn bản trong giao diện, mô tả vật phẩm, nội dung mẫu cho blog và tin tức.
+- Dữ liệu mẫu (mockManagerData.ts, nạp mẫu vật phẩm qua seed-samples).
+- Prompt tạo ảnh texture cho hiệu ứng VFX theo quy trình trong vfx_texture_generation_and_integration.md. Ảnh được tạo bằng công cụ sinh ảnh rồi người dùng đưa vào Unity.
+- Template HTML của sự kiện web (vov-event-layout.html, vov-event-crimson.html) và cầu nối VoVBridge.jslib.
+
+18.4 Phần AI không tạo ra
+- Ý tưởng game, cốt truyện (vùng đất Veyra, nhân vật Chủ Huy), thiết kế tướng và cân bằng chỉ số.
+- Việc cấu hình trong Unity Editor: tạo Prefab, gắn tham chiếu Inspector, Material, Animator. AI chỉ hướng dẫn từng bước.
+- Mô hình 3D, hình ảnh gốc (Assets/Creepy_Cat, ảnh nhân vật và nền trong frontend/public/images) và các SDK bên thứ ba (Firebase, Google Sign-In).
+- Quyết định kiến trúc, quyền hạn, bảo mật, và việc duyệt mã trước khi commit.
+
+18.5 Kiểm soát chất lượng với nội dung AI tạo ra
+- Chạy thử trong Unity và trình duyệt, đọc diff trước khi commit.
+- CI chạy lint, build và test mỗi lần push.
+- Firestore Rules khóa ghi từ client, nên lỗi hoặc gian lận phía client không ghi được vào dữ liệu gameplay.
+- Các lỗi lặp lại được ghi thành luật để AI không tái phạm.
+
+TỔNG KẾT CHUNG
+
+- Hạng mục: Game: Sảnh chính (Avatar, Level, Thể lực, Vàng, Kim Cương); Trạng thái: Hoàn thành
+- Hạng mục: Game: Bản đồ vượt ải PVE (ải thường, tinh anh, 1-3 sao, rương mốc sao); Trạng thái: Hoàn thành
+- Hạng mục: Game: Hệ thống cốt truyện (khung thoại, Typewriter, chuyển cảnh); Trạng thái: Hoàn thành
+- Hạng mục: Game: Hệ thống hướng dẫn tân thủ (Masking, 4 bước, lưu Firestore); Trạng thái: Hoàn thành
+- Hạng mục: Web: Trang chủ và trang người chơi; Trạng thái: Hoàn thành
+- Hạng mục: Web: Backend NestJS (9 module); Trạng thái: Hoàn thành
+- Hạng mục: Web: Admin (tài khoản, phân quyền, server, log); Trạng thái: Hoàn thành
+- Hạng mục: Web: Manager (nội dung, dữ liệu game, gacha, sự kiện, giftcode, hỗ trợ); Trạng thái: Hoàn thành
+- Hạng mục: Web: CI/CD và unit test; Trạng thái: Hoàn thành
+- Hạng mục: Web: Hệ thống phiếu hỗ trợ (Ticket); Trạng thái: Chưa hoàn thành
+- Hạng mục: Ứng dụng AI Agent (file luật, quy trình prompt, tài liệu thiết kế); Trạng thái: Hoàn thành
