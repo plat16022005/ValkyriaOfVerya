@@ -13,6 +13,15 @@ public class ArenaService
     public static ArenaService Instance => instance ?? (instance = new ArenaService());
 
     private readonly ArenaRepository repository;
+    private readonly Dictionary<string, CachedPlayerProfile> profileCache =
+        new Dictionary<string, CachedPlayerProfile>(StringComparer.Ordinal);
+    private const float ProfileCacheTtlSeconds = 20f;
+
+    private struct CachedPlayerProfile
+    {
+        public ArenaPlayerProfileData Data;
+        public float FetchedAtRealtime;
+    }
 
     public ArenaPlayerEntry MyEntry { get; private set; }
     public List<ArenaPlayerEntry> Players { get; private set; } = new List<ArenaPlayerEntry>();
@@ -80,6 +89,7 @@ public class ArenaService
         Action<string> onFailure = null)
     {
         IsBusy = true;
+        profileCache.Clear();
         OnArenaStateChanged?.Invoke();
 
         repository.EnterArenaAndGetRankings(
@@ -117,6 +127,7 @@ public class ArenaService
         }
 
         IsBusy = true;
+        profileCache.Clear();
         OnArenaStateChanged?.Invoke();
 
         repository.SaveArenaFormation(
@@ -168,6 +179,7 @@ public class ArenaService
         }
 
         IsBusy = true;
+        profileCache.Clear();
         OnArenaStateChanged?.Invoke();
 
         repository.StartArenaChallenge(
@@ -237,6 +249,78 @@ public class ArenaService
                     NewRank = ArenaBattleContext.MyInitialRank,
                 });
             });
+    }
+
+    /// <summary>
+    /// Lấy thông tin chi tiết người chơi khác (hoặc chính mình) để hiển thị trong PanelViewPlayer.
+    /// Có cache ngắn 20s trong RAM để tránh gọi Cloud Function lặp lại khi mở đóng liên tiếp.
+    /// </summary>
+    public void GetPlayerProfile(
+        ArenaPlayerEntry entry,
+        Action<ArenaPlayerProfileData> onSuccess,
+        Action<string> onFailure = null)
+    {
+        if (entry == null || string.IsNullOrWhiteSpace(entry.UserId))
+        {
+            onFailure?.Invoke("Thông tin người chơi không hợp lệ.");
+            return;
+        }
+
+        string targetUid = entry.UserId.Trim();
+
+        if (entry.IsSelf && PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
+        {
+            var mgr = PlayerDataManager.Instance;
+            var selfProfile = ArenaPlayerProfileData.FromEntry(entry);
+            selfProfile.IsDetailedLoaded = true;
+            if (mgr.Profile != null)
+            {
+                selfProfile.InGameName = string.IsNullOrWhiteSpace(mgr.Profile.InGameName)
+                    ? selfProfile.InGameName
+                    : mgr.Profile.InGameName;
+                selfProfile.Level = Mathf.Max(1, mgr.Profile.Level);
+                selfProfile.TotalCombatPower = mgr.Profile.TotalCombatPower;
+            }
+            if (mgr.Progress != null && !string.IsNullOrWhiteSpace(mgr.Progress.MaxStage))
+            {
+                selfProfile.MaxStage = mgr.Progress.MaxStage;
+            }
+            selfProfile.Heroes = mgr.Heroes ?? new PlayerHeroesDocument();
+            selfProfile.Equipments = mgr.Equipments ?? new PlayerEquipmentsDocument();
+            selfProfile.OwnedHeroCount = selfProfile.Heroes.Heroes != null ? selfProfile.Heroes.Heroes.Count : 0;
+            if (selfProfile.ArenaTeam == null || selfProfile.ArenaTeam.Count == 0)
+            {
+                selfProfile.ArenaTeam = GetMyArenaTeamOrDefault();
+            }
+            onSuccess?.Invoke(selfProfile);
+            return;
+        }
+
+        if (profileCache.TryGetValue(targetUid, out var cached) &&
+            cached.Data != null &&
+            (Time.realtimeSinceStartup - cached.FetchedAtRealtime) <= ProfileCacheTtlSeconds)
+        {
+            onSuccess?.Invoke(cached.Data);
+            return;
+        }
+
+        repository.GetArenaPlayerProfile(
+            ResolveServerId(),
+            targetUid,
+            ResolveCurrentUserId(),
+            onSuccess: profile =>
+            {
+                if (profile != null)
+                {
+                    profileCache[targetUid] = new CachedPlayerProfile
+                    {
+                        Data = profile,
+                        FetchedAtRealtime = Time.realtimeSinceStartup,
+                    };
+                }
+                onSuccess?.Invoke(profile);
+            },
+            onFailure: err => onFailure?.Invoke(err));
     }
 
     private static void SyncArenaTeamIntoPlayerDataManager(List<FormationSlotData> arenaTeam)

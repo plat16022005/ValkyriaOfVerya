@@ -63,6 +63,17 @@ public class LobbySceneUI : MonoBehaviour
     [Tooltip("Bảng chọn Chương và Ải Chiến dịch / Cốt truyện (PanelSelectBattle)")]
     [SerializeField] private GameObject panelSelectBattle;
 
+    [Header("── Panel Xem Hồ Sơ Người Chơi (PanelPlayerProfile) ──")]
+    [Tooltip("Bảng xem thông tin đầy đủ người chơi bất kỳ (3 đội hình, toàn bộ tướng sở hữu, trang bị)")]
+    [SerializeField] private GameObject panelPlayerProfile;
+
+    [Header("── Panel Cửa Hàng (PanelShop) ────────────────")]
+    [Tooltip("Bảng Cửa hàng (PanelShop)")]
+    [SerializeField] private GameObject panelShop;
+
+    [Tooltip("Nút Cửa hàng (ShopButton) ở sảnh chính để mở PanelShop")]
+    [SerializeField] private Button shopButton;
+
     [Header("── Các Nút Điều Hướng Khác ──────────────────")]
     [Tooltip("Nút Valkyria ở thanh điều hướng dưới để mở Panel Tướng")]
     [SerializeField] private Button valkyriaButton;
@@ -79,6 +90,8 @@ public class LobbySceneUI : MonoBehaviour
     public GameObject PanelLetter => panelLetter;
     public GameObject PanelGiftcode => panelGiftcode;
     public GameObject PanelSelectBattle => panelSelectBattle;
+    public GameObject PanelPlayerProfile => panelPlayerProfile;
+    public GameObject PanelShop => panelShop;
 
     // ── Events phát lên LobbySceneController ─────────────────────────────────
     public event Action OnOpenHeroRequested;
@@ -94,6 +107,8 @@ public class LobbySceneUI : MonoBehaviour
     public event Action OnGoToGachaRequested;
     public event Action OnGoToSetupGridRequested;
     public event Action OnGoToBattleRequested;
+    public event Action OnOpenShopRequested;
+    public event Action OnCloseShopRequested;
 
     private void Awake()
     {
@@ -157,7 +172,9 @@ public class LobbySceneUI : MonoBehaviour
             panelEquipment != null &&
             panelLetter != null &&
             panelGiftcode != null &&
-            panelSelectBattle != null)
+            panelSelectBattle != null &&
+            panelPlayerProfile != null &&
+            panelShop != null)
         {
             return;
         }
@@ -195,6 +212,14 @@ public class LobbySceneUI : MonoBehaviour
                 {
                     panelSelectBattle = t.gameObject;
                 }
+                else if (panelPlayerProfile == null && goName.Equals("PanelPlayerProfile", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelPlayerProfile = t.gameObject;
+                }
+                else if (panelShop == null && goName.Equals("PanelShop", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelShop = t.gameObject;
+                }
             }
         }
     }
@@ -226,6 +251,10 @@ public class LobbySceneUI : MonoBehaviour
             else if (giftcodeButton == null && btnName.Equals("Gift", StringComparison.OrdinalIgnoreCase))
             {
                 giftcodeButton = btn;
+            }
+            else if (shopButton == null && btnName.Equals("ShopButton", StringComparison.OrdinalIgnoreCase))
+            {
+                shopButton = btn;
             }
             else if (inventoryButton == null)
             {
@@ -293,6 +322,12 @@ public class LobbySceneUI : MonoBehaviour
         {
             giftcodeButton.onClick.RemoveListener(OpenGiftcodePanel);
             giftcodeButton.onClick.AddListener(OpenGiftcodePanel);
+        }
+
+        if (shopButton != null)
+        {
+            shopButton.onClick.RemoveListener(OpenShopPanel);
+            shopButton.onClick.AddListener(OpenShopPanel);
         }
 
         if (summonButton != null)
@@ -379,6 +414,14 @@ public class LobbySceneUI : MonoBehaviour
         {
             panelSelectBattle.SetActive(false);
         }
+        if (panelPlayerProfile != null && panelPlayerProfile != activePanel && panelPlayerProfile.activeSelf)
+        {
+            panelPlayerProfile.SetActive(false);
+        }
+        if (panelShop != null && panelShop != activePanel && panelShop.activeSelf)
+        {
+            panelShop.SetActive(false);
+        }
     }
 
     // ── UI Button Relay Callbacks (Bảo toàn Persistent OnClick trong Scene) ──
@@ -396,4 +439,6 @@ public class LobbySceneUI : MonoBehaviour
     public void CloseLetterPanel() => OnCloseLetterRequested?.Invoke();
     public void OpenGiftcodePanel() => OnOpenGiftcodeRequested?.Invoke();
     public void CloseGiftcodePanel() => OnCloseGiftcodeRequested?.Invoke();
+    public void OpenShopPanel() => OnOpenShopRequested?.Invoke();
+    public void CloseShopPanel() => OnCloseShopRequested?.Invoke();
 }

@@ -37,6 +37,11 @@ public class ArenaPanelView : MonoBehaviour
     [SerializeField] private TMP_Text infoDialogMessageText;
     [SerializeField] private Button infoDialogOkButton;
 
+    [Header("── Popup Xem Thông Tin Người Chơi (PanelViewPlayer) ──")]
+    [SerializeField] private GameObject panelViewPlayer;
+
+    public GameObject PanelViewPlayer => panelViewPlayer;
+
     public event Action OnBackClicked;
     public event Action OnQuickHeroClicked;
     public event Action OnQuickGearClicked;
@@ -55,6 +60,10 @@ public class ArenaPanelView : MonoBehaviour
         BindUIEvents();
         HideChallengeConfirm();
         HideInfoDialog();
+        if (panelViewPlayer != null)
+        {
+            panelViewPlayer.SetActive(false);
+        }
     }
 
     public void AutoFindReferences()
@@ -136,6 +145,11 @@ public class ArenaPanelView : MonoBehaviour
                 if (infoDialogMessageText == null) infoDialogMessageText = img.Find("Text (TMP)")?.GetComponent<TMP_Text>();
                 if (infoDialogOkButton == null) infoDialogOkButton = img.Find("Button")?.GetComponent<Button>();
             }
+        }
+
+        if (panelViewPlayer == null)
+        {
+            panelViewPlayer = transform.Find("PanelViewPlayer")?.gameObject;
         }
     }
 

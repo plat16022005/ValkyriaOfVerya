@@ -996,3 +996,161 @@ exports.completeArenaChallenge = onCall(async (request) => {
     );
   }
 });
+
+/**
+ * 5. Lấy hồ sơ chi tiết của một người chơi khác để hiển thị trên UI xem thông tin (LobbyScene).
+ * - Chỉ trả về thông tin công khai (Profile, Rank, Thắng/Thua, Ải cao nhất, Số tướng sở hữu)
+ *   cùng danh sách tướng & trang bị đang dùng trong đội hình Đấu trường.
+ */
+exports.getArenaPlayerProfile = onCall(async (request) => {
+  requireUid(request, "xem thông tin người chơi");
+  const data = request.data || {};
+  const targetUserId = String(data.targetUserId || "").trim();
+
+  if (!targetUserId) {
+    throw new HttpsError("invalid-argument", "Thiếu ID người chơi.");
+  }
+
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+  const rankingsCol = shardDb
+      .collection("Leaderboards")
+      .doc("Arena")
+      .collection("Rankings");
+  const targetRankRef = rankingsCol.doc(targetUserId);
+  const targetUserDataCol = shardDb
+      .collection("Users")
+      .doc(targetUserId)
+      .collection("UserData");
+
+  try {
+    const [
+      targetRankSnap,
+      targetProfileSnap,
+      targetHeroesSnap,
+      targetEquipSnap,
+      targetFormationSnap,
+      targetProgressSnap,
+    ] = await Promise.all([
+      targetRankRef.get(),
+      targetUserDataCol.doc("Profile").get(),
+      targetUserDataCol.doc("Heroes").get(),
+      targetUserDataCol.doc("Equipments").get(),
+      targetUserDataCol.doc("Formation").get(),
+      targetUserDataCol.doc("Progress").get(),
+    ]);
+
+    if (!targetRankSnap.exists && !targetProfileSnap.exists) {
+      throw new HttpsError(
+          "not-found",
+          "Không tìm thấy thông tin người chơi.",
+      );
+    }
+
+    const targetRankData =
+      (targetRankSnap.exists && targetRankSnap.data()) || {};
+    const targetProfile =
+      (targetProfileSnap.exists && targetProfileSnap.data()) || {};
+    const targetHeroes =
+      (targetHeroesSnap.exists && targetHeroesSnap.data()) || {};
+    const targetEquips =
+      (targetEquipSnap.exists && targetEquipSnap.data()) || {};
+    const targetFormation =
+      (targetFormationSnap.exists && targetFormationSnap.data()) || {};
+    const targetProgress =
+      (targetProgressSnap.exists && targetProgressSnap.data()) || {};
+
+    const oppSource =
+      Array.isArray(targetRankData.ArenaTeam) &&
+      targetRankData.ArenaTeam.length > 0 ?
+        targetRankData :
+        targetFormation;
+    const arenaTeam = resolveDefaultArenaTeam(targetHeroes, oppSource);
+
+    // Lọc chỉ lấy Hero & Equipment mà đội hình Đấu trường của người chơi đó đang dùng
+    const filteredHeroes = {};
+    const neededEquipUids = new Set();
+    for (let i = 0; i < arenaTeam.length; i++) {
+      const slot = arenaTeam[i];
+      const ownedKey = findOwnedHeroKey(targetHeroes, slot.HeroId);
+      if (ownedKey && targetHeroes[ownedKey]) {
+        const heroEntry = targetHeroes[ownedKey];
+        filteredHeroes[ownedKey] = heroEntry;
+        if (heroEntry.EquippedSlots &&
+            typeof heroEntry.EquippedSlots === "object") {
+          const eqVals = Object.values(heroEntry.EquippedSlots);
+          for (let j = 0; j < eqVals.length; j++) {
+            const uid = eqVals[j];
+            if (uid && typeof uid === "string") {
+              neededEquipUids.add(uid);
+            }
+          }
+        }
+      }
+    }
+
+    const filteredEquips = {};
+    neededEquipUids.forEach((uid) => {
+      if (targetEquips[uid]) {
+        filteredEquips[uid] = targetEquips[uid];
+      }
+    });
+
+    const cachedCp = Math.round(Number(targetRankData.ArenaCombatPower) || 0);
+    const arenaCombatPower = cachedCp > 0 ?
+      cachedCp :
+      await computeTeamCombatPower(
+          arenaTeam.map((s) => s.HeroId),
+          targetHeroes,
+          targetEquips,
+      );
+
+    const avatarHeroId = String(
+        targetRankData.AvatarHeroId ||
+        (arenaTeam.length > 0 ? arenaTeam[0].HeroId : DEFAULT_HERO_ID),
+    );
+
+    const profile = {
+      userId: targetUserId,
+      inGameName: String(
+          targetRankData.InGameName || targetProfile.InGameName || "Valkyrie",
+      ),
+      level: Math.max(
+          1,
+          Math.trunc(Number(targetProfile.Level || targetRankData.Level) || 1),
+      ),
+      rank: Math.max(0, Math.trunc(Number(targetRankData.Rank) || 0)),
+      avatarHeroId,
+      arenaCombatPower: Math.max(0, Math.round(Number(arenaCombatPower) || 0)),
+      totalCombatPower: Math.max(
+          0,
+          Math.round(Number(targetProfile.TotalCombatPower) || 0),
+      ),
+      wins: Math.max(0, Math.trunc(Number(targetRankData.Wins) || 0)),
+      losses: Math.max(0, Math.trunc(Number(targetRankData.Losses) || 0)),
+      maxStage: String(
+          targetProgress.MaxStage || targetProgress.maxStage || "1-1",
+      ),
+      ownedHeroCount: Object.keys(targetHeroes).length,
+      arenaTeam,
+      heroes: filteredHeroes,
+      equipments: filteredEquips,
+    };
+
+    logger.info(
+        `[getArenaPlayerProfile] (${serverId}) target=${targetUserId} ` +
+        `rank=${profile.rank} team=${arenaTeam.length}`,
+    );
+
+    return {
+      success: true,
+      profile,
+    };
+  } catch (error) {
+    logger.error(`[getArenaPlayerProfile] Lỗi: ${error.message}`);
+    if (error instanceof HttpsError) throw error;
+    throw new HttpsError(
+        "internal",
+        error.message || "Lỗi tải thông tin người chơi.",
+    );
+  }
+});

@@ -7,6 +7,7 @@ using UnityEngine;
 public class ArenaPanelController : MonoBehaviour
 {
     [SerializeField] private ArenaPanelView view;
+    [SerializeField] private ArenaPlayerProfileController playerProfileController;
 
     private ArenaPlayerEntry pendingChallengeTarget;
 
@@ -40,6 +41,16 @@ public class ArenaPanelController : MonoBehaviour
         }
         view.AutoFindReferences();
         view.BindUIEvents();
+
+        if (playerProfileController == null && view.PanelViewPlayer != null)
+        {
+            if (view.PanelViewPlayer.GetComponent<ArenaPlayerProfileView>() == null)
+            {
+                view.PanelViewPlayer.AddComponent<ArenaPlayerProfileView>();
+            }
+            playerProfileController = view.PanelViewPlayer.GetComponent<ArenaPlayerProfileController>()
+                                   ?? view.PanelViewPlayer.AddComponent<ArenaPlayerProfileController>();
+        }
     }
 
     private void BindViewEvents()
@@ -56,6 +67,12 @@ public class ArenaPanelController : MonoBehaviour
         view.OnConfirmBattleYesClicked += HandleConfirmBattleYesClicked;
         view.OnConfirmBattleNoClicked += HandleConfirmBattleNoClicked;
         view.OnInfoDialogOkClicked += HandleInfoDialogOkClicked;
+
+        if (playerProfileController != null)
+        {
+            playerProfileController.OnChallengePlayerRequested -= HandlePlayerChallengeClicked;
+            playerProfileController.OnChallengePlayerRequested += HandlePlayerChallengeClicked;
+        }
     }
 
     private void UnbindViewEvents()
@@ -71,6 +88,11 @@ public class ArenaPanelController : MonoBehaviour
         view.OnConfirmBattleYesClicked -= HandleConfirmBattleYesClicked;
         view.OnConfirmBattleNoClicked -= HandleConfirmBattleNoClicked;
         view.OnInfoDialogOkClicked -= HandleInfoDialogOkClicked;
+
+        if (playerProfileController != null)
+        {
+            playerProfileController.OnChallengePlayerRequested -= HandlePlayerChallengeClicked;
+        }
     }
 
     public void OpenArenaPanel()
@@ -79,6 +101,7 @@ public class ArenaPanelController : MonoBehaviour
         pendingChallengeTarget = null;
         view.HideChallengeConfirm();
         view.HideInfoDialog();
+        playerProfileController?.ClosePanel();
         gameObject.SetActive(true);
 
         if (!string.IsNullOrWhiteSpace(ArenaBattleContext.LastArenaSummaryMessage))
@@ -96,6 +119,7 @@ public class ArenaPanelController : MonoBehaviour
         pendingChallengeTarget = null;
         view?.HideChallengeConfirm();
         view?.HideInfoDialog();
+        playerProfileController?.ClosePanel();
         if (gameObject.activeSelf)
         {
             gameObject.SetActive(false);
@@ -138,7 +162,17 @@ public class ArenaPanelController : MonoBehaviour
 
     private void HandlePlayerViewClicked(ArenaPlayerEntry entry)
     {
-        Debug.Log("[ArenaPanelController] Tính năng ViewPlayer tạm thời chưa triển khai.");
+        if (entry == null) return;
+        EnsureView();
+        BindViewEvents();
+        if (playerProfileController != null)
+        {
+            playerProfileController.OpenForPlayer(entry);
+        }
+        else
+        {
+            view?.ShowInfoDialog("Không tìm thấy bảng xem thông tin người chơi (PanelViewPlayer).");
+        }
     }
 
     private void HandleConfirmBattleYesClicked()

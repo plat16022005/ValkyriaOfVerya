@@ -288,6 +288,82 @@ public class ArenaRepository
             onFailure: err => onFailure?.Invoke(err));
     }
 
+    public void GetArenaPlayerProfile(
+        string serverId,
+        string targetUserId,
+        string currentUserId,
+        Action<ArenaPlayerProfileData> onSuccess,
+        Action<string> onFailure)
+    {
+        string payload = JsonUtility.ToJson(new StartChallengePayload
+        {
+            serverId = NormalizeServerId(serverId),
+            targetUserId = (targetUserId ?? "").Trim(),
+        });
+
+        FirebaseFunctionsCaller.CallFunction(
+            "getArenaPlayerProfile",
+            payload,
+            onSuccess: json =>
+            {
+                try
+                {
+                    if (!TryGetResultDict(json, out var res))
+                    {
+                        onFailure?.Invoke("Phản hồi getArenaPlayerProfile không hợp lệ.");
+                        return;
+                    }
+
+                    if (!res.TryGetValue("profile", out var profObj) ||
+                        !(profObj is Dictionary<string, object> profDict))
+                    {
+                        onFailure?.Invoke("Không có dữ liệu hồ sơ người chơi.");
+                        return;
+                    }
+
+                    string uid = GetString(profDict, "userId", targetUserId);
+                    var profile = new ArenaPlayerProfileData
+                    {
+                        Success = GetBool(res, "success", true),
+                        IsDetailedLoaded = true,
+                        UserId = uid,
+                        InGameName = GetString(profDict, "inGameName", "Valkyrie"),
+                        Level = GetInt(profDict, "level", 1),
+                        Rank = GetInt(profDict, "rank", 0),
+                        AvatarHeroId = GetString(profDict, "avatarHeroId", "hero_hitomi"),
+                        ArenaCombatPower = GetLong(profDict, "arenaCombatPower", 0),
+                        TotalCombatPower = GetLong(profDict, "totalCombatPower", 0),
+                        Wins = GetInt(profDict, "wins", 0),
+                        Losses = GetInt(profDict, "losses", 0),
+                        MaxStage = GetString(profDict, "maxStage", "1-1"),
+                        OwnedHeroCount = GetInt(profDict, "ownedHeroCount", 0),
+                        IsSelf = !string.IsNullOrEmpty(currentUserId) &&
+                                 string.Equals(uid, currentUserId, StringComparison.Ordinal),
+                        ArenaTeam = profDict.TryGetValue("arenaTeam", out var teamObj)
+                            ? ParseTeamList(teamObj)
+                            : new List<FormationSlotData>(),
+                    };
+
+                    if (profDict.TryGetValue("heroes", out var hObj) && hObj is IDictionary<string, object> hDict)
+                    {
+                        profile.Heroes = PlayerHeroesDocument.FromDictionary(hDict);
+                    }
+
+                    if (profDict.TryGetValue("equipments", out var eObj) && eObj is IDictionary<string, object> eDict)
+                    {
+                        profile.Equipments = PlayerEquipmentsDocument.FromDictionary(eDict);
+                    }
+
+                    onSuccess?.Invoke(profile);
+                }
+                catch (Exception ex)
+                {
+                    onFailure?.Invoke($"Lỗi phân giải thông tin người chơi: {ex.Message}");
+                }
+            },
+            onFailure: err => onFailure?.Invoke(err));
+    }
+
     private static string NormalizeServerId(string serverId)
     {
         return string.IsNullOrWhiteSpace(serverId) ? "server-1" : serverId.Trim().ToLowerInvariant();

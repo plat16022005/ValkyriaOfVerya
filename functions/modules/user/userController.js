@@ -862,3 +862,243 @@ exports.saveUserFormation = onCall(async (request) => {
     throw new HttpsError("internal", msg);
   }
 });
+
+/**
+ * 10. Lấy hồ sơ đầy đủ của một người chơi bất kỳ (dùng cho PanelPlayerProfile tổng quát):
+ * - Bao gồm Profile, toàn bộ Tướng sở hữu (UserData/Heroes), trang bị đang mặc,
+ *   cả 3 đội hình (Team1, Team2, Team3) + chỉ số tiến độ PVE & hạng Đấu trường.
+ */
+exports.getPlayerFullProfile = onCall(async (request) => {
+  const callerUid = requireCallerUid(request, "xem hồ sơ người chơi");
+  const data = request.data || {};
+  const targetUserId = String(data.targetUserId || callerUid).trim();
+
+  if (!targetUserId) {
+    throw new HttpsError("invalid-argument", "Thiếu ID người chơi.");
+  }
+
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+  const targetUserDataCol = shardDb
+      .collection("Users")
+      .doc(targetUserId)
+      .collection("UserData");
+  const rankRef = shardDb
+      .collection("Leaderboards")
+      .doc("Arena")
+      .collection("Rankings")
+      .doc(targetUserId);
+
+  const findOwnedHeroKey = (heroesMap, heroId) => {
+    if (!heroesMap || typeof heroesMap !== "object" || !heroId) return null;
+    if (heroesMap[heroId]) return heroId;
+    const lower = String(heroId).trim().toLowerCase();
+    const keys = Object.keys(heroesMap);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (k.toLowerCase() === lower && heroesMap[k]) return k;
+    }
+    return null;
+  };
+
+  const sanitizeSlots = (arr, heroesMap) => {
+    if (!Array.isArray(arr)) return [];
+    const seenHeroes = new Set();
+    const seenSlots = new Set();
+    const result = [];
+    const hasHeroDict = heroesMap && Object.keys(heroesMap).length > 0;
+
+    for (let i = 0; i < arr.length; i++) {
+      const item = arr[i];
+      if (!item || typeof item !== "object") continue;
+      const rawId = String(item.HeroId || item.heroId || "").trim();
+      const rawSlot = item.SlotIndex !== undefined ?
+        item.SlotIndex :
+        item.slotIndex;
+      const slotIndex = Number(rawSlot);
+      if (!rawId || !Number.isFinite(slotIndex)) continue;
+      const clampedSlot = Math.trunc(slotIndex);
+      if (clampedSlot < 0 || clampedSlot > 8) continue;
+
+      let resolvedId = rawId;
+      if (hasHeroDict) {
+        const owned = findOwnedHeroKey(heroesMap, rawId);
+        if (!owned) continue;
+        resolvedId = owned;
+      }
+
+      if (seenHeroes.has(resolvedId.toLowerCase())) continue;
+      if (seenSlots.has(clampedSlot)) continue;
+
+      seenHeroes.add(resolvedId.toLowerCase());
+      seenSlots.add(clampedSlot);
+      result.push({
+        HeroId: resolvedId,
+        SlotIndex: clampedSlot,
+      });
+
+      if (result.length >= MAX_TEAM_SIZE) break;
+    }
+    return result;
+  };
+
+  try {
+    const [
+      profileSnap,
+      heroesSnap,
+      equipSnap,
+      formationSnap,
+      progressSnap,
+      rankSnap,
+    ] = await Promise.all([
+      targetUserDataCol.doc("Profile").get(),
+      targetUserDataCol.doc("Heroes").get(),
+      targetUserDataCol.doc("Equipments").get(),
+      targetUserDataCol.doc("Formation").get(),
+      targetUserDataCol.doc("Progress").get(),
+      rankRef.get(),
+    ]);
+
+    if (!profileSnap.exists && !heroesSnap.exists) {
+      throw new HttpsError(
+          "not-found",
+          "Không tìm thấy hồ sơ người chơi.",
+      );
+    }
+
+    const profileData = (profileSnap.exists && profileSnap.data()) || {};
+    const heroesData = (heroesSnap.exists && heroesSnap.data()) || {};
+    const equipmentsData = (equipSnap.exists && equipSnap.data()) || {};
+    const formationData = (formationSnap.exists && formationSnap.data()) || {};
+    const progressData = (progressSnap.exists && progressSnap.data()) || {};
+    const rankData = (rankSnap.exists && rankSnap.data()) || {};
+
+    const activeTeamIndex = Math.min(
+        Math.max(
+            Math.trunc(
+                Number(
+                    formationData.ActiveTeamIndex ||
+                    formationData.activeTeamIndex,
+                ) || 1,
+            ),
+            1,
+        ),
+        3,
+    );
+
+    const team1 = sanitizeSlots(
+        formationData.Team1 || formationData.team1,
+        heroesData,
+    );
+    const team2 = sanitizeSlots(
+        formationData.Team2 || formationData.team2,
+        heroesData,
+    );
+    const team3 = sanitizeSlots(
+        formationData.Team3 || formationData.team3,
+        heroesData,
+    );
+
+    // Chỉ lấy trang bị đang mặc trên các tướng sở hữu (không lộ kho trang bị chưa mặc)
+    const equippedOnly = {};
+    const ownedKeys = Object.keys(heroesData);
+    for (let i = 0; i < ownedKeys.length; i++) {
+      const heroEntry = heroesData[ownedKeys[i]];
+      if (heroEntry &&
+          heroEntry.EquippedSlots &&
+          typeof heroEntry.EquippedSlots === "object") {
+        const uids = Object.values(heroEntry.EquippedSlots);
+        for (let j = 0; j < uids.length; j++) {
+          const eqUid = uids[j];
+          if (eqUid && typeof eqUid === "string" && equipmentsData[eqUid]) {
+            equippedOnly[eqUid] = equipmentsData[eqUid];
+          }
+        }
+      }
+    }
+
+    const computeTeamCpSafe = async (teamSlots) => {
+      if (!teamSlots || teamSlots.length === 0) return 0;
+      const ids = teamSlots.map((s) => s.HeroId);
+      const cp = await computeTeamCombatPower(ids, heroesData, equipmentsData);
+      return Math.max(0, Math.round(Number(cp) || 0));
+    };
+
+    const [team1Cp, team2Cp, team3Cp] = await Promise.all([
+      computeTeamCpSafe(team1),
+      computeTeamCpSafe(team2),
+      computeTeamCpSafe(team3),
+    ]);
+
+    const teamCps = [team1Cp, team2Cp, team3Cp];
+    const activeCp = teamCps[activeTeamIndex - 1] || 0;
+    const totalCombatPower = activeCp > 0 ?
+      activeCp :
+      Math.max(0, Math.round(Number(profileData.TotalCombatPower) || 0));
+
+    let totalCampaignStars = 0;
+    const starsMap = progressData.StarsWon || progressData.starsWon;
+    if (starsMap && typeof starsMap === "object") {
+      const vals = Object.values(starsMap);
+      for (let i = 0; i < vals.length; i++) {
+        totalCampaignStars += Math.max(0, Math.trunc(Number(vals[i]) || 0));
+      }
+    }
+
+    const activeTeamSlots = [team1, team2, team3][activeTeamIndex - 1] || [];
+    let avatarHeroId = String(rankData.AvatarHeroId || "");
+    if (!avatarHeroId && activeTeamSlots.length > 0) {
+      avatarHeroId = activeTeamSlots[0].HeroId;
+    } else if (!avatarHeroId && team1.length > 0) {
+      avatarHeroId = team1[0].HeroId;
+    } else if (!avatarHeroId && ownedKeys.length > 0) {
+      avatarHeroId = ownedKeys[0];
+    } else if (!avatarHeroId) {
+      avatarHeroId = "hero_hitomi";
+    }
+
+    const profile = {
+      userId: targetUserId,
+      inGameName: String(
+          profileData.InGameName || rankData.InGameName || "Valkyrie",
+      ),
+      level: Math.max(
+          1,
+          Math.trunc(Number(profileData.Level || rankData.Level) || 1),
+      ),
+      avatarId: String(profileData.AvatarId || "avatar_default"),
+      frameId: String(profileData.FrameId || "frame_default"),
+      avatarHeroId,
+      totalCombatPower,
+      maxStage: String(progressData.MaxStage || progressData.maxStage || "1-1"),
+      totalCampaignStars,
+      arenaRank: Math.max(0, Math.trunc(Number(rankData.Rank) || 0)),
+      arenaWins: Math.max(0, Math.trunc(Number(rankData.Wins) || 0)),
+      arenaLosses: Math.max(0, Math.trunc(Number(rankData.Losses) || 0)),
+      ownedHeroCount: ownedKeys.length,
+      activeTeamIndex,
+      team1,
+      team2,
+      team3,
+      team1Cp,
+      team2Cp,
+      team3Cp,
+      heroes: heroesData,
+      equipments: equippedOnly,
+    };
+
+    logger.info(
+        `[getPlayerFullProfile] (${serverId}) target=${targetUserId} ` +
+        `heroes=${ownedKeys.length} activeTeam=${activeTeamIndex}`,
+    );
+
+    return {
+      success: true,
+      profile,
+    };
+  } catch (error) {
+    logger.error(`[getPlayerFullProfile] Lỗi: ${error.message}`);
+    if (error instanceof HttpsError) throw error;
+    const msg = error.message || "Lỗi tải hồ sơ người chơi.";
+    throw new HttpsError("internal", msg);
+  }
+});

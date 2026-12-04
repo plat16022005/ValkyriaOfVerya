@@ -104,6 +104,8 @@ public class LobbySceneController : MonoBehaviour
         view.OnGoToGachaRequested += HandleGoToGachaScene;
         view.OnGoToSetupGridRequested += HandleGoToSetupGrid;
         view.OnGoToBattleRequested += HandleGoToBattleScene;
+        view.OnOpenShopRequested += HandleOpenShopPanel;
+        view.OnCloseShopRequested += HandleCloseShopPanel;
     }
 
     private void UnbindViewEvents()
@@ -123,6 +125,8 @@ public class LobbySceneController : MonoBehaviour
         view.OnGoToGachaRequested -= HandleGoToGachaScene;
         view.OnGoToSetupGridRequested -= HandleGoToSetupGrid;
         view.OnGoToBattleRequested -= HandleGoToBattleScene;
+        view.OnOpenShopRequested -= HandleOpenShopPanel;
+        view.OnCloseShopRequested -= HandleCloseShopPanel;
     }
 
     private void SubscribeServiceEvents()
@@ -313,6 +317,48 @@ public class LobbySceneController : MonoBehaviour
             }
         }
 
+        // 7. PanelPlayerProfile (PlayerProfileInspectView + PlayerProfileInspectController)
+        if (view.PanelPlayerProfile != null)
+        {
+            if (view.PanelPlayerProfile.GetComponent<PlayerProfileInspectView>() == null)
+            {
+                view.PanelPlayerProfile.AddComponent<PlayerProfileInspectView>();
+            }
+            if (view.PanelPlayerProfile.GetComponent<PlayerProfileInspectController>() == null &&
+                view.PanelPlayerProfile.GetComponentInChildren<PlayerProfileInspectController>(true) == null)
+            {
+                view.PanelPlayerProfile.AddComponent<PlayerProfileInspectController>();
+            }
+
+            if (view.PanelPlayerProfile.activeSelf)
+            {
+                view.PanelPlayerProfile.SetActive(false);
+            }
+        }
+
+        // 8. PanelShop (ShopPanelView + ShopPanelController)
+        if (view.PanelShop != null)
+        {
+            if (view.PanelShop.GetComponent<ShopPanelView>() == null)
+            {
+                view.PanelShop.AddComponent<ShopPanelView>();
+            }
+            var shopCtrl = view.PanelShop.GetComponent<ShopPanelController>()
+                        ?? view.PanelShop.GetComponentInChildren<ShopPanelController>(true);
+            if (shopCtrl == null)
+            {
+                shopCtrl = view.PanelShop.AddComponent<ShopPanelController>();
+            }
+
+            shopCtrl.OnCloseRequested -= HandleCloseShopPanel;
+            shopCtrl.OnCloseRequested += HandleCloseShopPanel;
+
+            if (view.PanelShop.activeSelf)
+            {
+                view.PanelShop.SetActive(false);
+            }
+        }
+
         UpdateLetterNotificationBadge();
     }
 
@@ -334,6 +380,48 @@ public class LobbySceneController : MonoBehaviour
         if (wallet != null)
         {
             view.RenderWallet(wallet.FormattedGold, wallet.FormattedGems, wallet.Energy, wallet.MaxEnergy);
+        }
+
+        // 7. PanelPlayerProfile (PlayerProfileInspectView + PlayerProfileInspectController)
+        if (view.PanelPlayerProfile != null)
+        {
+            if (view.PanelPlayerProfile.GetComponent<PlayerProfileInspectView>() == null)
+            {
+                view.PanelPlayerProfile.AddComponent<PlayerProfileInspectView>();
+            }
+            if (view.PanelPlayerProfile.GetComponent<PlayerProfileInspectController>() == null &&
+                view.PanelPlayerProfile.GetComponentInChildren<PlayerProfileInspectController>(true) == null)
+            {
+                view.PanelPlayerProfile.AddComponent<PlayerProfileInspectController>();
+            }
+
+            if (view.PanelPlayerProfile.activeSelf)
+            {
+                view.PanelPlayerProfile.SetActive(false);
+            }
+        }
+
+        // 8. PanelShop (ShopPanelView + ShopPanelController)
+        if (view.PanelShop != null)
+        {
+            if (view.PanelShop.GetComponent<ShopPanelView>() == null)
+            {
+                view.PanelShop.AddComponent<ShopPanelView>();
+            }
+            var shopCtrl = view.PanelShop.GetComponent<ShopPanelController>()
+                        ?? view.PanelShop.GetComponentInChildren<ShopPanelController>(true);
+            if (shopCtrl == null)
+            {
+                shopCtrl = view.PanelShop.AddComponent<ShopPanelController>();
+            }
+
+            shopCtrl.OnCloseRequested -= HandleCloseShopPanel;
+            shopCtrl.OnCloseRequested += HandleCloseShopPanel;
+
+            if (view.PanelShop.activeSelf)
+            {
+                view.PanelShop.SetActive(false);
+            }
         }
 
         UpdateLetterNotificationBadge();
@@ -546,5 +634,83 @@ public class LobbySceneController : MonoBehaviour
         if (view == null || view.PanelGiftcode == null) return;
         view.PanelGiftcode.SetActive(false);
         RefreshLobbyDisplay();
+    }
+
+    private void HandleOpenShopPanel()
+    {
+        if (view == null || view.PanelShop == null) return;
+        view.HideOtherSubPanels(view.PanelShop);
+
+        var controller = view.PanelShop.GetComponent<ShopPanelController>()
+                      ?? view.PanelShop.GetComponentInChildren<ShopPanelController>(true);
+        if (controller != null)
+        {
+            controller.OpenShopPanel(ShopCategory.Daily);
+        }
+        else
+        {
+            view.PanelShop.SetActive(true);
+        }
+    }
+
+    private void HandleCloseShopPanel()
+    {
+        if (view == null || view.PanelShop == null) return;
+        var controller = view.PanelShop.GetComponent<ShopPanelController>()
+                      ?? view.PanelShop.GetComponentInChildren<ShopPanelController>(true);
+        if (controller != null)
+        {
+            controller.CloseShopPanel();
+        }
+        else
+        {
+            view.PanelShop.SetActive(false);
+        }
+        RefreshLobbyDisplay();
+    }
+
+    // ── API Mở Hồ Sơ Người Chơi Tổng Quát (Chờ gắn nút điều hướng sau) ──
+
+    public void OpenPlayerProfile(string targetUserId, string previewName = null)
+    {
+        if (view == null || view.PanelPlayerProfile == null) return;
+        EnsureSubPanelsConfigured();
+
+        view.PanelPlayerProfile.transform.SetAsLastSibling();
+        var controller = view.PanelPlayerProfile.GetComponent<PlayerProfileInspectController>()
+                      ?? view.PanelPlayerProfile.GetComponentInChildren<PlayerProfileInspectController>(true);
+        if (controller != null)
+        {
+            controller.OpenForUser(targetUserId, previewName);
+        }
+    }
+
+    public void OpenCurrentPlayerProfile()
+    {
+        if (view == null || view.PanelPlayerProfile == null) return;
+        EnsureSubPanelsConfigured();
+
+        view.PanelPlayerProfile.transform.SetAsLastSibling();
+        var controller = view.PanelPlayerProfile.GetComponent<PlayerProfileInspectController>()
+                      ?? view.PanelPlayerProfile.GetComponentInChildren<PlayerProfileInspectController>(true);
+        if (controller != null)
+        {
+            controller.OpenForCurrentUser();
+        }
+    }
+
+    public void ClosePlayerProfile()
+    {
+        if (view == null || view.PanelPlayerProfile == null) return;
+        var controller = view.PanelPlayerProfile.GetComponent<PlayerProfileInspectController>()
+                      ?? view.PanelPlayerProfile.GetComponentInChildren<PlayerProfileInspectController>(true);
+        if (controller != null)
+        {
+            controller.ClosePanel();
+        }
+        else
+        {
+            view.PanelPlayerProfile.SetActive(false);
+        }
     }
 }

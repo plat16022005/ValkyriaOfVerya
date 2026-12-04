@@ -30,6 +30,7 @@ const mail = require("./modules/mail/mailController");
 const giftcode = require("./modules/giftcode/giftcodeController");
 const activityLog = require("./modules/log/logController");
 const arena = require("./modules/arena/arenaController");
+const shop = require("./modules/shop/shopController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -64,6 +65,7 @@ exports.setUserRole = user.setUserRole;
 exports.onUserRoleChanged = user.onUserRoleChanged;
 exports.getInitialUserData = user.getInitialUserData;
 exports.saveUserFormation = user.saveUserFormation;
+exports.getPlayerFullProfile = user.getPlayerFullProfile;
 
 // [Quản Lý Máy Chủ Gameplay (Multi-Database Shards) & Security Rules]
 exports.createNewServer = server.createNewServer;
@@ -108,5 +110,10 @@ exports.enterArenaAndGetRankings = arena.enterArenaAndGetRankings;
 exports.saveArenaFormation = arena.saveArenaFormation;
 exports.startArenaChallenge = arena.startArenaChallenge;
 exports.completeArenaChallenge = arena.completeArenaChallenge;
+exports.getArenaPlayerProfile = arena.getArenaPlayerProfile;
+
+// [Tính năng Cửa Hàng (Shop): Danh mục mặt hàng & Giao dịch nguyên tử]
+exports.getShopCatalog = shop.getShopCatalog;
+exports.purchaseShopItem = shop.purchaseShopItem;
 
 
