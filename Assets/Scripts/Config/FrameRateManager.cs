@@ -1,5 +1,7 @@
 using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.Scripting;
 
 /// <summary>
 /// [System / Performance] Quản lý và mở khóa Tốc độ khung hình (FPS) trên Mobile / Desktop.
@@ -14,10 +16,11 @@ using UnityEngine;
 /// </list>
 /// </para>
 /// </summary>
+[Preserve]
 public class FrameRateManager : MonoBehaviour
 {
     public const string PREF_KEY_FPS = "Settings_TargetFPS";
-    public const int DEFAULT_MOBILE_FPS = 60;
+    public const int DEFAULT_MOBILE_FPS = 240;
 
     public enum FPSMode
     {
@@ -25,6 +28,7 @@ public class FrameRateManager : MonoBehaviour
         Standard60 = 60,
         High90 = 90,
         Ultra120 = 120,
+        Unlimited = 240,
         MaxRefreshRate = -1
     }
 
@@ -35,6 +39,8 @@ public class FrameRateManager : MonoBehaviour
     private static FrameRateManager _instance;
     public static FrameRateManager Instance => _instance;
 
+    private static int desiredTargetFps = DEFAULT_MOBILE_FPS;
+
     /// <summary>Tần số quét tối đa được phát hiện từ màn hình thiết bị.</summary>
     public static int DeviceRefreshRate { get; private set; } = 60;
 
@@ -42,12 +48,31 @@ public class FrameRateManager : MonoBehaviour
     public static int CurrentTargetFPS => Application.targetFrameRate;
 
     /// <summary>
+    /// Trả về mức FPS không giới hạn an toàn cho Mobile (tránh truyền -1 khiến Android bị khóa 30 FPS).
+    /// </summary>
+    private static int ResolveUncappedTargetFps()
+    {
+        return Mathf.Max(DEFAULT_MOBILE_FPS, DeviceRefreshRate);
+    }
+
+    /// <summary>
     /// Tự động khởi chạy trước khi bất kỳ Scene nào được load.
     /// Không phụ thuộc vào GameObject trong Scene.
     /// </summary>
+    [Preserve]
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
     private static void AutoInitialize()
     {
+        // Giảm khựng JNI/StackTrace khi log trên thiết bị Android
+        Application.SetStackTraceLogType(LogType.Log, StackTraceLogType.None);
+        Application.SetStackTraceLogType(LogType.Warning, StackTraceLogType.None);
+#if !UNITY_EDITOR
+        if (!Debug.isDebugBuild)
+        {
+            Debug.unityLogger.logEnabled = false;
+        }
+#endif
+
         // 1. Phát hiện tần số quét màn hình
         DetectScreenRefreshRate();
 
@@ -57,17 +82,46 @@ public class FrameRateManager : MonoBehaviour
         // 3. Tắt vSync để targetFrameRate có hiệu lực tuyệt đối
         QualitySettings.vSyncCount = 0;
 
-        // 4. Đọc cài đặt từ PlayerPrefs hoặc đặt mặc định 60 FPS
-        int savedFps = PlayerPrefs.GetInt(PREF_KEY_FPS, DEFAULT_MOBILE_FPS);
+        // 4. Mặc định mở khóa không giới hạn FPS (bỏ qua giá trị cũ <= 30 hoặc -1 để không bị kẹt 30 FPS)
+        int targetFps = ResolveUncappedTargetFps();
+        if (PlayerPrefs.HasKey(PREF_KEY_FPS))
+        {
+            int savedFps = PlayerPrefs.GetInt(PREF_KEY_FPS, targetFps);
+            if (savedFps >= 60)
+            {
+                targetFps = savedFps;
+            }
+        }
 
-        ApplyTargetFrameRate(savedFps, false);
+        ApplyTargetFrameRate(targetFps, false);
 
         // 5. Tự động tạo GameObject DontDestroyOnLoad trong Hierarchy (không cần người dùng tự tạo)
-        GameObject go = new GameObject("[FrameRateManager]");
-        go.AddComponent<FrameRateManager>();
-        DontDestroyOnLoad(go);
+        if (_instance == null)
+        {
+            GameObject go = new GameObject("[FrameRateManager]");
+            _instance = go.AddComponent<FrameRateManager>();
+            DontDestroyOnLoad(go);
+        }
 
         Debug.Log($"🚀 [FrameRateManager] Đã khởi tạo FPS thành công! Target: {Application.targetFrameRate} FPS | Device Refresh Rate: {DeviceRefreshRate}Hz");
+    }
+
+    [Preserve]
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
+    private static void ReapplyAfterSceneLoad()
+    {
+        ReapplyCurrentFrameRate();
+    }
+
+    private static void ReapplyCurrentFrameRate()
+    {
+        QualitySettings.vSyncCount = 0;
+        int target = desiredTargetFps > 0 ? desiredTargetFps : ResolveUncappedTargetFps();
+        Application.targetFrameRate = target;
+        if (_instance != null)
+        {
+            _instance.RefreshInspectorStatus();
+        }
     }
 
     private void Awake()
@@ -84,9 +138,41 @@ public class FrameRateManager : MonoBehaviour
         RefreshInspectorStatus();
     }
 
+    private void OnEnable()
+    {
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+        SceneManager.sceneLoaded += HandleSceneLoaded;
+    }
+
+    private void OnDisable()
+    {
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+    }
+
     private void Start()
     {
-        RefreshInspectorStatus();
+        ReapplyCurrentFrameRate();
+    }
+
+    private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        ReapplyCurrentFrameRate();
+    }
+
+    private void OnApplicationFocus(bool hasFocus)
+    {
+        if (hasFocus)
+        {
+            ReapplyCurrentFrameRate();
+        }
+    }
+
+    private void OnApplicationPause(bool pauseStatus)
+    {
+        if (!pauseStatus)
+        {
+            ReapplyCurrentFrameRate();
+        }
     }
 
     /// <summary>
@@ -130,15 +216,17 @@ public class FrameRateManager : MonoBehaviour
 
         if (fps <= 0)
         {
-            // Tối đa theo màn hình thiết bị
-            finalFps = DeviceRefreshRate > 0 ? DeviceRefreshRate : 60;
+            // Không truyền -1 trên Android vì Unity xem -1 là mặc định 30 FPS trên mobile
+            DetectScreenRefreshRate();
+            finalFps = ResolveUncappedTargetFps();
         }
         else
         {
-            // Giới hạn trong khoảng an toàn (30 đến 240)
-            finalFps = Mathf.Clamp(fps, 30, 240);
+            // Cho phép đến 300 FPS để chạy tối đa theo phần cứng thiết bị
+            finalFps = Mathf.Clamp(fps, 30, 300);
         }
 
+        desiredTargetFps = finalFps;
         Application.targetFrameRate = finalFps;
 
         if (saveToPrefs)
@@ -164,12 +252,12 @@ public class FrameRateManager : MonoBehaviour
     }
 
     /// <summary>
-    /// Đặt FPS tối đa theo tần số quét thực của điện thoại (Ví dụ 90Hz, 120Hz).
+    /// Mở khóa không giới hạn FPS theo phần cứng thiết bị.
     /// </summary>
     public static void SetToMaxRefreshRate(bool saveToPrefs = true)
     {
         DetectScreenRefreshRate();
-        ApplyTargetFrameRate(DeviceRefreshRate, saveToPrefs);
+        ApplyTargetFrameRate(ResolveUncappedTargetFps(), saveToPrefs);
     }
 
     /// <summary>

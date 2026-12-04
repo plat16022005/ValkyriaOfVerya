@@ -323,5 +323,49 @@ public class ItemDatabaseSO : ScriptableObject
         if (tickets != null) foreach (var i in tickets) yield return i;
         if (allItems != null) foreach (var i in allItems) yield return i;
     }
+
+#if UNITY_EDITOR
+    /// <summary>
+    /// Quét toàn bộ <see cref="ItemConfigSO"/> trong <c>Assets/DataObject</c>, xóa tham chiếu bị missing/rỗng
+    /// và nạp đầy đủ vào đúng danh sách theo <see cref="ItemType"/> để đảm bảo bản build đóng gói đủ Icon.
+    /// </summary>
+    [ContextMenu("⚡ Quét & Nạp Toàn Bộ Item (AssetDatabase)")]
+    public void AutoPopulateFromProject()
+    {
+        EnsureListsInitialized();
+        consumables.Clear();
+        materials.Clear();
+        equipments.Clear();
+        shards.Clear();
+        tickets.Clear();
+        allItems.Clear();
+
+        string[] guids = UnityEditor.AssetDatabase.FindAssets("t:ItemConfigSO", new[] { "Assets/DataObject/Items", "Assets/DataObject" });
+        var seen = new HashSet<ItemConfigSO>();
+
+        if (guids != null)
+        {
+            for (int i = 0; i < guids.Length; i++)
+            {
+                string path = UnityEditor.AssetDatabase.GUIDToAssetPath(guids[i]);
+                var item = UnityEditor.AssetDatabase.LoadAssetAtPath<ItemConfigSO>(path);
+                if (item != null && !string.IsNullOrEmpty(item.ItemId) && seen.Add(item))
+                {
+                    RegisterItem(item);
+                }
+            }
+        }
+
+        Comparison<ItemConfigSO> sortById = (a, b) => string.Compare(a.ItemId, b.ItemId, StringComparison.OrdinalIgnoreCase);
+        consumables.Sort(sortById);
+        materials.Sort(sortById);
+        equipments.Sort(sortById);
+        shards.Sort(sortById);
+        tickets.Sort(sortById);
+
+        InitializeLookup();
+        UnityEditor.EditorUtility.SetDirty(this);
+    }
+#endif
 }
 

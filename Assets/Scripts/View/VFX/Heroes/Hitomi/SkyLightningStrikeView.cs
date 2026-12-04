@@ -122,7 +122,7 @@ public class SkyLightningStrikeView : MonoBehaviour
     /// Giáng đồng thời nhiều cột sét từ trên trời xuống tất cả mục tiêu trong danh sách.
     /// Tự động sinh vòng tròn ma pháp màu xanh dưới chân mỗi mục tiêu trước khi sét đánh xuống.
     /// </summary>
-    public void StrikeTargets(List<HeroCombatController> targets)
+    public void StrikeTargets(List<HeroCombatController> targets, bool includeDead = true)
     {
         if (targets == null || targets.Count == 0) return;
 
@@ -131,7 +131,7 @@ public class SkyLightningStrikeView : MonoBehaviour
         for (int i = 0; i < targets.Count; i++)
         {
             HeroCombatController target = targets[i];
-            if (target == null || target.IsDead) continue;
+            if (target == null || (!includeDead && target.IsDead)) continue;
 
             CharacterSockets sockets = target.GetComponent<CharacterSockets>();
             Vector3 groundPos = sockets != null ? sockets.RootPosition : target.transform.position;

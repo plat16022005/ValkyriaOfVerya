@@ -87,7 +87,11 @@ public class HitomiLightningVfxBridge : MonoBehaviour
     private GameObject activeElectricRingInstance;
 
     // Bộ nhớ đệm lưu tọa độ cuối cùng của kẻ địch để khi quái chết/bị ẩn, sét vẫn giáng trúng xác
-    private Dictionary<HeroCombatController, Vector3> lastKnownTargetPositions = new Dictionary<HeroCombatController, Vector3>();
+    private readonly Dictionary<HeroCombatController, Vector3> lastKnownTargetPositions = new Dictionary<HeroCombatController, Vector3>();
+    private readonly Dictionary<HeroCombatController, Vector3> lastKnownGroundPositions = new Dictionary<HeroCombatController, Vector3>();
+    private readonly Dictionary<int, List<HeroCombatController>> cachedTargetsByHitIndex = new Dictionary<int, List<HeroCombatController>>();
+    private readonly List<HeroCombatController> cachedAllTargets = new List<HeroCombatController>();
+    private const int MaxSnapshotHitPhases = 3;
     private Coroutine activeFrameTrackingCoroutine;
 
     private void Awake()
@@ -192,10 +196,18 @@ public class HitomiLightningVfxBridge : MonoBehaviour
         }
 
         DismissUltimateMagicCircles(true);
+        ClearTargetSnapshot();
+        lastKnownTargetPositions.Clear();
+        lastKnownGroundPositions.Clear();
     }
 
     private void HandleSkillAttackStarted(SkillType skillType)
     {
+        if (cachedAllTargets.Count == 0)
+        {
+            CaptureCurrentSkillTargetSnapshot(combatController != null ? combatController.CurrentTarget : null);
+        }
+
         if (skillType == SkillType.ActiveSkill)
         {
             DismissUltimateMagicCircles(true);
@@ -216,6 +228,7 @@ public class HitomiLightningVfxBridge : MonoBehaviour
 
     private void HandleAttackStarted(HeroCombatController target, DamageResult damage)
     {
+        CaptureCurrentSkillTargetSnapshot(target);
         // Tuyệt đối không để vòng điện sót lại khi Đánh Thường!
         DismissActiveSkillElectricRing(true);
         DismissUltimateMagicCircles(true);
@@ -224,6 +237,9 @@ public class HitomiLightningVfxBridge : MonoBehaviour
 
     private void HandleSkillStarted(SkillResult result)
     {
+        // Lưu snapshot toàn bộ mục tiêu & vị trí ngay lúc bắt đầu tung chiêu (trước khi sát thương hit 1 giết quái)
+        CaptureCurrentSkillTargetSnapshot(result.MainTarget);
+
         // QUAN TRỌNG: Chỉ xử lý vòng điện khi đúng là chiêu ActiveSkill!
         // CastNormalAttack cũng bắn event OnSkillExecuted nên phải lọc chặt chẽ:
         if (result.SkillType != SkillType.ActiveSkill)
@@ -238,6 +254,7 @@ public class HitomiLightningVfxBridge : MonoBehaviour
 
     private void HandleUltimateStarted(HeroCombatController target)
     {
+        CaptureCurrentSkillTargetSnapshot(target);
         DismissActiveSkillElectricRing(true);
         SpawnUltimateMagicCircles(target);
         if (useInspectorFrameTiming) StartFrameTimingWatcher(SkillType.Ultimate);
@@ -248,6 +265,7 @@ public class HitomiLightningVfxBridge : MonoBehaviour
         // Kết thúc clip: Giải phóng cả vòng ma pháp (Ultimate) và vòng điện (ActiveSkill)
         DismissUltimateMagicCircles();
         DismissActiveSkillElectricRing();
+        ClearTargetSnapshot();
     }
 
     private void StartFrameTimingWatcher(SkillType skillType)
@@ -311,18 +329,10 @@ public class HitomiLightningVfxBridge : MonoBehaviour
 
     private void HandleAnimationHit(int hitIndex)
     {
-        List<HeroCombatController> targets = combatController != null ? combatController.GetCurrentTargets(hitIndex) : null;
-        SkillType skillType = combatController != null ? combatController.CurrentSkillType : SkillType.NormalAttack;
-
-        if (targets == null || targets.Count == 0)
-        {
-            if (combatController != null && combatController.CurrentTarget != null)
-            {
-                targets = new List<HeroCombatController> { combatController.CurrentTarget };
-            }
-        }
-
+        List<HeroCombatController> targets = ResolveTargetsForHit(hitIndex);
         if (targets == null || targets.Count == 0) return;
+
+        SkillType skillType = combatController != null ? combatController.CurrentSkillType : SkillType.NormalAttack;
 
         // KÍCH HOẠT ĐÚNG PREFAB THEO TỪNG CHIÊU THỨC:
         switch (skillType)
@@ -399,9 +409,11 @@ public class HitomiLightningVfxBridge : MonoBehaviour
     /// </summary>
     public void PlayActiveSkillVfx(List<HeroCombatController> targets)
     {
-        if (activeSkillInstance != null)
+        if (activeSkillInstance == null) return;
+        List<Vector3> groundPositions = ResolveTargetGroundPositions(targets);
+        if (groundPositions.Count > 0)
         {
-            activeSkillInstance.StrikeTargets(targets);
+            activeSkillInstance.StrikePositions(groundPositions);
         }
     }
 
@@ -435,30 +447,197 @@ public class HitomiLightningVfxBridge : MonoBehaviour
     /// </summary>
     public void PlayUltimateHit3Vfx(List<HeroCombatController> targets)
     {
+        List<Vector3> groundPositions = ResolveTargetGroundPositions(targets);
+        if (groundPositions.Count == 0) return;
+
         if (ultimateHit3Instance != null)
         {
-            ultimateHit3Instance.StrikeTargets(targets);
+            ultimateHit3Instance.StrikePositions(groundPositions);
         }
         else if (activeSkillInstance != null)
         {
             // Dự phòng tạm thời nếu chưa gán Prefab Thức 3
-            activeSkillInstance.StrikeTargets(targets);
+            activeSkillInstance.StrikePositions(groundPositions);
         }
+    }
+
+    private void CaptureCurrentSkillTargetSnapshot(HeroCombatController fallbackMainTarget = null)
+    {
+        ClearTargetSnapshot();
+
+        if (combatController != null)
+        {
+            List<HeroCombatController> all = combatController.GetAllCurrentTargets();
+            if (all != null)
+            {
+                for (int i = 0; i < all.Count; i++)
+                {
+                    HeroCombatController t = all[i];
+                    if (t != null && !cachedAllTargets.Contains(t))
+                    {
+                        cachedAllTargets.Add(t);
+                    }
+                }
+            }
+
+            for (int h = 0; h < MaxSnapshotHitPhases; h++)
+            {
+                List<HeroCombatController> phaseTargets = combatController.GetCurrentTargets(h);
+                if (phaseTargets == null || phaseTargets.Count == 0) continue;
+
+                var phaseCopy = new List<HeroCombatController>(phaseTargets.Count);
+                for (int j = 0; j < phaseTargets.Count; j++)
+                {
+                    HeroCombatController t = phaseTargets[j];
+                    if (t == null) continue;
+                    if (!phaseCopy.Contains(t)) phaseCopy.Add(t);
+                    if (!cachedAllTargets.Contains(t)) cachedAllTargets.Add(t);
+                }
+
+                if (phaseCopy.Count > 0)
+                {
+                    cachedTargetsByHitIndex[h] = phaseCopy;
+                }
+            }
+        }
+
+        HeroCombatController mainFallback = fallbackMainTarget != null
+            ? fallbackMainTarget
+            : (combatController != null ? combatController.CurrentTarget : null);
+
+        if (cachedAllTargets.Count == 0 && mainFallback != null)
+        {
+            cachedAllTargets.Add(mainFallback);
+        }
+
+        for (int i = 0; i < cachedAllTargets.Count; i++)
+        {
+            CacheTargetPositions(cachedAllTargets[i]);
+        }
+    }
+
+    private void ClearTargetSnapshot()
+    {
+        cachedTargetsByHitIndex.Clear();
+        cachedAllTargets.Clear();
+    }
+
+    private List<HeroCombatController> ResolveTargetsForHit(int hitIndex)
+    {
+        var merged = new List<HeroCombatController>();
+
+        if (cachedTargetsByHitIndex.TryGetValue(hitIndex, out List<HeroCombatController> snap) && snap != null)
+        {
+            for (int i = 0; i < snap.Count; i++)
+            {
+                HeroCombatController t = snap[i];
+                if (t != null && !merged.Contains(t))
+                {
+                    merged.Add(t);
+                }
+            }
+        }
+
+        if (combatController != null)
+        {
+            List<HeroCombatController> live = combatController.GetCurrentTargets(hitIndex);
+            if (live != null)
+            {
+                for (int i = 0; i < live.Count; i++)
+                {
+                    HeroCombatController t = live[i];
+                    if (t != null && !merged.Contains(t))
+                    {
+                        merged.Add(t);
+                    }
+                }
+            }
+        }
+
+        if (merged.Count == 0 && cachedAllTargets.Count > 0)
+        {
+            for (int i = 0; i < cachedAllTargets.Count; i++)
+            {
+                HeroCombatController t = cachedAllTargets[i];
+                if (t != null && !merged.Contains(t))
+                {
+                    merged.Add(t);
+                }
+            }
+        }
+
+        if (merged.Count == 0 && combatController != null && combatController.CurrentTarget != null)
+        {
+            merged.Add(combatController.CurrentTarget);
+        }
+
+        return merged;
+    }
+
+    private void CacheTargetPositions(HeroCombatController target)
+    {
+        if (target == null) return;
+        CharacterSockets targetSockets = target.GetComponent<CharacterSockets>();
+        Vector3 groundPos = targetSockets != null ? targetSockets.RootPosition : target.transform.position;
+        Vector3 chestPos = targetSockets != null ? targetSockets.ChestPosition : target.transform.position + Vector3.up * 1.0f;
+        lastKnownGroundPositions[target] = groundPos;
+        lastKnownTargetPositions[target] = chestPos;
+    }
+
+    private Vector3 ResolveTargetGroundPosition(HeroCombatController target)
+    {
+        if (target != null)
+        {
+            if (!target.IsDead && target.gameObject.activeInHierarchy)
+            {
+                CacheTargetPositions(target);
+                return lastKnownGroundPositions[target];
+            }
+
+            if (lastKnownGroundPositions.TryGetValue(target, out Vector3 cachedGround))
+            {
+                return cachedGround;
+            }
+
+            CharacterSockets targetSockets = target.GetComponent<CharacterSockets>();
+            return targetSockets != null ? targetSockets.RootPosition : target.transform.position;
+        }
+
+        return transform.position + transform.forward * 3.0f;
+    }
+
+    private List<Vector3> ResolveTargetGroundPositions(List<HeroCombatController> targets)
+    {
+        var positions = new List<Vector3>();
+        if (targets == null) return positions;
+
+        for (int i = 0; i < targets.Count; i++)
+        {
+            HeroCombatController target = targets[i];
+            if (target == null) continue;
+            positions.Add(ResolveTargetGroundPosition(target));
+        }
+
+        return positions;
     }
 
     private Vector3 ResolveTargetChestPosition(HeroCombatController target)
     {
         if (target != null)
         {
-            CharacterSockets targetSockets = target.GetComponent<CharacterSockets>();
-            Vector3 pos = targetSockets != null ? targetSockets.ChestPosition : target.transform.position + Vector3.up * 1.0f;
-            lastKnownTargetPositions[target] = pos;
-            return pos;
-        }
+            if (!target.IsDead && target.gameObject.activeInHierarchy)
+            {
+                CacheTargetPositions(target);
+                return lastKnownTargetPositions[target];
+            }
 
-        if (target != null && lastKnownTargetPositions.TryGetValue(target, out Vector3 cachedPos))
-        {
-            return cachedPos;
+            if (lastKnownTargetPositions.TryGetValue(target, out Vector3 cachedPos))
+            {
+                return cachedPos;
+            }
+
+            CharacterSockets targetSockets = target.GetComponent<CharacterSockets>();
+            return targetSockets != null ? targetSockets.ChestPosition : target.transform.position + Vector3.up * 1.0f;
         }
 
         return transform.position + transform.forward * 3.0f;
@@ -668,7 +847,8 @@ public class HitomiLightningVfxBridge : MonoBehaviour
 
         if (targets == null || targets.Count == 0)
         {
-            if (mainTarget != null) targets = new List<HeroCombatController> { mainTarget };
+            if (cachedAllTargets.Count > 0) targets = new List<HeroCombatController>(cachedAllTargets);
+            else if (mainTarget != null) targets = new List<HeroCombatController> { mainTarget };
             else if (combatController != null && combatController.CurrentTarget != null)
                 targets = new List<HeroCombatController> { combatController.CurrentTarget };
         }
