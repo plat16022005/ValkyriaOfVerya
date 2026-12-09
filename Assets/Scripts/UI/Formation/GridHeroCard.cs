@@ -265,6 +265,7 @@ public class GridHeroCard : MonoBehaviour, IPointerDownHandler, IBeginDragHandle
         string id = HeroId;
         if (string.IsNullOrEmpty(id) && heroStats != null) id = heroStats.HeroId;
         if (string.IsNullOrEmpty(id)) return;
+        if (!FormationGridController.IsTutorialHeroDragAllowed(id)) return;
 
         // 1. Nếu tướng này đã có trên sân đấu: nhấc trực tiếp tướng đó lên để di chuyển hoặc xóa
         DraggableHero deployedHero = gridController.GetDeployedHero(id);

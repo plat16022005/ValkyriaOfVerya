@@ -14,7 +14,7 @@ public class PlayerProfileInspectService
     private readonly PlayerProfileInspectRepository repository;
     private readonly Dictionary<string, CachedFullProfile> profileCache =
         new Dictionary<string, CachedFullProfile>(StringComparer.Ordinal);
-    private const float CacheTtlSeconds = 20f;
+    private const float CacheTtlSeconds = 60f;
 
     private struct CachedFullProfile
     {

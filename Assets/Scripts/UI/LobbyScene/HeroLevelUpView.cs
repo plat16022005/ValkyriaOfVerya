@@ -223,9 +223,23 @@ public class HeroLevelUpView : MonoBehaviour
 
     public Button BackButton => backButton;
     public Button ConfirmButton => confirmButton;
+    public Button Exp1Button => exp1Button;
+    public Button Exp2Button => exp2Button;
+    public Button Exp3Button => exp3Button;
+    public Button LevelUpSuccessConfirmButton
+    {
+        get
+        {
+            EnsureSuccessPanelReady(hideOnInit: false);
+            return levelUpSuccessView != null ? levelUpSuccessView.ConfirmButton : null;
+        }
+    }
     public GameObject PanelRoot => panelRoot != null ? panelRoot : gameObject;
     public HeroDisplayData CurrentHeroData => currentHeroData;
     public bool IsUpgrading => isUpgrading;
+
+    public static event Action<string> OnExpItemSelected;
+    public static event Action<HeroLevelUpResult> OnLevelUpSuccessPopupShown;
 
     public event Action OnBackClicked;
     public event Action<HeroDisplayData> OnHeroSelected;
@@ -605,6 +619,7 @@ public class HeroLevelUpView : MonoBehaviour
         TrimRedundantSmallerCards(totalNeededToCap);
 
         RequestRefreshAll(resetScroll: false);
+        OnExpItemSelected?.Invoke(itemId);
         return true;
     }
 
@@ -1623,6 +1638,10 @@ public class HeroLevelUpView : MonoBehaviour
         if (!OpenSuccessPopup(result.HeroId, avatar => levelUpSuccessView.Show(result, avatar)))
         {
             Debug.LogWarning("[HeroLevelUpView] Không tìm thấy PanelLevelUpSuccess trong PanelLevelUpHero.");
+        }
+        else
+        {
+            OnLevelUpSuccessPopupShown?.Invoke(result);
         }
     }
 

@@ -18,6 +18,6 @@ public interface IGachaBannerRepository
     /// <summary>
     /// Gọi Cloud Function 'rollHeroGacha' để thực hiện Transaction quay Gacha hoàn toàn phía Server.
     /// </summary>
-    void RollHeroGacha(string serverId, string seasonId, string bannerId, int rollCount, Action<GachaRollOutcome> onSuccess, Action<string> onFailure);
+    void RollHeroGacha(string serverId, string seasonId, string bannerId, int rollCount, Action<GachaRollOutcome> onSuccess, Action<string> onFailure, bool isTutorialRoll = false);
 }
 

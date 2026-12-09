@@ -104,6 +104,7 @@ public class EquipmentPanelView : MonoBehaviour
 
     public EquipmentDetailPopupView DetailPopup => detailPopup;
     public EquipmentEnhancePanelView EnhancePanel => enhancePanel;
+    public Button CloseButton => closeButton;
     public bool IsEnhancePanelOpen => enhancePanel != null && enhancePanel.IsVisible;
     public bool IsHeroStatsVisible => heroStatsPanelRoot != null && heroStatsPanelRoot.activeSelf;
 
@@ -115,6 +116,61 @@ public class EquipmentPanelView : MonoBehaviour
     public event Action OnAutoEquipClicked;
     public event Action OnUnequipAllClicked;
     public event Action OnHeroDetailClicked;
+    public event Action OnHeroesPopulated;
+    public event Action OnEquipmentsPopulated;
+
+    public Button GetHeroButton(string heroId)
+    {
+        if (string.IsNullOrWhiteSpace(heroId)) return null;
+        string clean = heroId.Trim();
+        for (int i = 0; i < spawnedHeroes.Count; i++)
+        {
+            var h = spawnedHeroes[i];
+            if (h != null &&
+                h.gameObject.activeInHierarchy &&
+                h.Data != null &&
+                string.Equals(h.Data.HeroId, clean, StringComparison.OrdinalIgnoreCase))
+            {
+                return h.SelectButton != null ? h.SelectButton : h.GetComponentInChildren<Button>(true);
+            }
+        }
+        return null;
+    }
+
+    public Button GetPreferredEquipmentButton(string preferredHeroId)
+    {
+        EquipmentSlotItemView equippedOnHero = null;
+        EquipmentSlotItemView unequippedCommon = null;
+        EquipmentSlotItemView firstUnequipped = null;
+        EquipmentSlotItemView fallbackFirst = null;
+
+        for (int i = 0; i < spawnedItems.Count; i++)
+        {
+            var slot = spawnedItems[i];
+            if (slot == null || !slot.gameObject.activeInHierarchy || slot.Data == null) continue;
+            if (fallbackFirst == null) fallbackFirst = slot;
+
+            if (!string.IsNullOrWhiteSpace(preferredHeroId) &&
+                slot.Data.IsEquipped &&
+                string.Equals(slot.Data.EquippedHeroId, preferredHeroId.Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                if (equippedOnHero == null) equippedOnHero = slot;
+            }
+            else if (!slot.Data.IsEquipped)
+            {
+                if (firstUnequipped == null) firstUnequipped = slot;
+                if (unequippedCommon == null && slot.Data.Rarity == 0)
+                {
+                    unequippedCommon = slot;
+                }
+            }
+        }
+
+        var chosen = equippedOnHero ?? unequippedCommon ?? firstUnequipped ?? fallbackFirst;
+        return chosen != null
+            ? (chosen.ClickButton != null ? chosen.ClickButton : chosen.GetComponentInChildren<Button>(true))
+            : null;
+    }
 
     private void Awake()
     {
@@ -522,6 +578,8 @@ public class EquipmentPanelView : MonoBehaviour
         {
             existing[i].gameObject.SetActive(false);
         }
+
+        OnHeroesPopulated?.Invoke();
     }
 
     public void DisplaySelectedHero(
@@ -648,6 +706,8 @@ public class EquipmentPanelView : MonoBehaviour
         {
             emptyInventoryText.gameObject.SetActive(count == 0);
         }
+
+        OnEquipmentsPopulated?.Invoke();
     }
 
     private void EnsureEmptyInventoryText()

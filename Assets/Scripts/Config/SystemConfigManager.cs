@@ -70,6 +70,10 @@ public class SystemConfigManager : MonoBehaviour
     private bool isFetchingHeroConfigs = false;
     private bool isFetchingSkillConfigs = false;
     private bool isFetchingItemConfigs = false;
+    private readonly List<Action> pendingHeroFetchSuccessCallbacks = new List<Action>();
+    private readonly List<Action<string>> pendingHeroFetchFailureCallbacks = new List<Action<string>>();
+    private readonly List<Action> pendingItemFetchSuccessCallbacks = new List<Action>();
+    private readonly List<Action<string>> pendingItemFetchFailureCallbacks = new List<Action<string>>();
     private readonly List<Action> pendingSkillFetchSuccessCallbacks = new List<Action>();
     private readonly List<Action<string>> pendingSkillFetchFailureCallbacks = new List<Action<string>>();
 
@@ -139,8 +143,10 @@ public class SystemConfigManager : MonoBehaviour
 
     private void Start()
     {
-        // Tự động nạp cấu hình từ Firestore nếu vào thẳng LobbyScene trong Editor mà chưa qua màn hình Login/Loading
-        if (Application.isPlaying)
+#if UNITY_EDITOR
+        // Tự động nạp cấu hình từ Firestore CHỈ khi play-test thẳng vào scene khác trong Editor (tránh trùng với LoginScene)
+        if (Application.isPlaying &&
+            !string.Equals(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name, "LoginScene", StringComparison.OrdinalIgnoreCase))
         {
             if (!IsLoaded && !isFetchingHeroConfigs)
             {
@@ -155,6 +161,64 @@ public class SystemConfigManager : MonoBehaviour
                 LoadItemConfigsFromRemote();
             }
         }
+#endif
+    }
+
+    /// <summary>
+    /// Nạp toàn bộ cấu hình tướng, vật phẩm và kỹ năng từ bộ nhớ đệm đĩa nếu khớp <paramref name="expectedConfigVersion"/>.
+    /// </summary>
+    public bool TryLoadAllConfigsFromDiskCache(int expectedConfigVersion)
+    {
+        if (!ConfigDiskCache.TryLoadValidBundle(expectedConfigVersion, out var heroes, out var items, out var skills))
+        {
+            return false;
+        }
+
+        // Apply HeroStats trước khi IsSkillConfigsLoaded = true để tránh kích hoạt truy vấn lẻ từng skill
+        ApplyRemoteHeroConfigs(heroes);
+        ApplyRemoteItemConfigs(items);
+        ApplyRemoteHeroSkillConfigs(skills);
+
+        IsLoaded = true;
+        IsItemConfigsLoaded = true;
+        IsSkillConfigsLoaded = true;
+
+        OnConfigsLoaded?.Invoke();
+        OnItemConfigsLoaded?.Invoke();
+        OnSkillConfigsLoaded?.Invoke();
+        InventoryService.Instance.NotifyInventoryChanged();
+
+        Debug.Log($"[SystemConfigManager] Đã nạp cấu hình từ Disk Cache (ConfigVersion={expectedConfigVersion}, 0 read Firestore).");
+        return true;
+    }
+
+    /// <summary>
+    /// Lưu toàn bộ cấu hình đã tải từ Firestore xuống đĩa theo <see cref="RemoteGameConfig.ConfigVersion"/> hiện tại.
+    /// </summary>
+    public void SaveAllRemoteConfigsToDiskCache()
+    {
+        if (CurrentGameConfig == null ||
+            rawHeroConfigs.Count == 0 ||
+            rawItemConfigs.Count == 0 ||
+            rawSkillConfigs.Count == 0)
+        {
+            return;
+        }
+
+        var distinctSkills = new Dictionary<string, HeroSkillConfigData>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kv in rawSkillConfigs)
+        {
+            if (kv.Value != null && !string.IsNullOrWhiteSpace(kv.Value.HeroId))
+            {
+                distinctSkills[kv.Value.HeroId.Trim()] = kv.Value;
+            }
+        }
+
+        ConfigDiskCache.SaveBundle(
+            CurrentGameConfig.ConfigVersion,
+            rawHeroConfigs.Values,
+            rawItemConfigs.Values,
+            distinctSkills.Values);
     }
 
     /// <summary>
@@ -201,6 +265,14 @@ public class SystemConfigManager : MonoBehaviour
     /// </summary>
     public void LoadHeroConfigsFromRemote(Action onSuccess = null, Action<string> onFailure = null)
     {
+        if (onSuccess != null) pendingHeroFetchSuccessCallbacks.Add(onSuccess);
+        if (onFailure != null) pendingHeroFetchFailureCallbacks.Add(onFailure);
+
+        if (isFetchingHeroConfigs)
+        {
+            return;
+        }
+
         isFetchingHeroConfigs = true;
         Debug.Log("[SystemConfigManager] Bắt đầu tải cấu hình tướng từ Cloud Firestore...");
 
@@ -212,14 +284,22 @@ public class SystemConfigManager : MonoBehaviour
                 IsLoaded = true;
                 Debug.Log($"[SystemConfigManager] Đã cập nhật thành công {remoteConfigs.Count} cấu hình tướng vào Cache.");
                 OnConfigsLoaded?.Invoke();
-                onSuccess?.Invoke();
+
+                var callbacks = new List<Action>(pendingHeroFetchSuccessCallbacks);
+                pendingHeroFetchSuccessCallbacks.Clear();
+                pendingHeroFetchFailureCallbacks.Clear();
+                for (int i = 0; i < callbacks.Count; i++) callbacks[i]?.Invoke();
             },
             onFailure: error =>
             {
                 isFetchingHeroConfigs = false;
                 Debug.LogWarning($"[SystemConfigManager] Lỗi tải từ Firebase: {error}. Đang sử dụng dữ liệu cục bộ dự phòng.");
                 IsLoaded = true; // Vẫn cho phép game chạy tiếp với cache fallback
-                onFailure?.Invoke(error);
+
+                var errCallbacks = new List<Action<string>>(pendingHeroFetchFailureCallbacks);
+                pendingHeroFetchSuccessCallbacks.Clear();
+                pendingHeroFetchFailureCallbacks.Clear();
+                for (int i = 0; i < errCallbacks.Count; i++) errCallbacks[i]?.Invoke(error);
             });
     }
 
@@ -455,6 +535,14 @@ public class SystemConfigManager : MonoBehaviour
     /// </summary>
     public void LoadItemConfigsFromRemote(Action onSuccess = null, Action<string> onFailure = null)
     {
+        if (onSuccess != null) pendingItemFetchSuccessCallbacks.Add(onSuccess);
+        if (onFailure != null) pendingItemFetchFailureCallbacks.Add(onFailure);
+
+        if (isFetchingItemConfigs)
+        {
+            return;
+        }
+
         isFetchingItemConfigs = true;
         Debug.Log("[SystemConfigManager] Bắt đầu tải cấu hình vật phẩm (ItemConfigs) từ Cloud Firestore...");
 
@@ -467,14 +555,22 @@ public class SystemConfigManager : MonoBehaviour
                 Debug.Log($"[SystemConfigManager] Đã cập nhật thành công {remoteConfigs.Count} cấu hình vật phẩm (ItemConfigs) từ Firestore vào Cache.");
                 OnItemConfigsLoaded?.Invoke();
                 InventoryService.Instance.NotifyInventoryChanged();
-                onSuccess?.Invoke();
+
+                var callbacks = new List<Action>(pendingItemFetchSuccessCallbacks);
+                pendingItemFetchSuccessCallbacks.Clear();
+                pendingItemFetchFailureCallbacks.Clear();
+                for (int i = 0; i < callbacks.Count; i++) callbacks[i]?.Invoke();
             },
             onFailure: error =>
             {
                 isFetchingItemConfigs = false;
                 Debug.LogWarning($"[SystemConfigManager] Lỗi tải ItemConfigs từ Firebase: {error}. Đang sử dụng ItemDatabaseSO cục bộ dự phòng.");
                 IsItemConfigsLoaded = true;
-                onFailure?.Invoke(error);
+
+                var errCallbacks = new List<Action<string>>(pendingItemFetchFailureCallbacks);
+                pendingItemFetchSuccessCallbacks.Clear();
+                pendingItemFetchFailureCallbacks.Clear();
+                for (int i = 0; i < errCallbacks.Count; i++) errCallbacks[i]?.Invoke(error);
             });
     }
 

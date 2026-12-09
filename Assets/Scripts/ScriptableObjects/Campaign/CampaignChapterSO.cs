@@ -185,6 +185,24 @@ public class CampaignEnemySlotConfig
     [Min(10f)]
     public float speed = 95f;
 
+    [Tooltip("Bật để ghi đè Tỷ lệ Né tránh (Dodge) và Đỡ đòn (Parry) của kẻ địch thay vì dùng mặc định 5%")]
+    public bool overrideDodgeParry = false;
+
+    [Tooltip("Tỷ lệ Né tránh (%) khi bật overrideDodgeParry")]
+    [Range(0f, 100f)]
+    public float dodgeRate = 0f;
+
+    [Tooltip("Tỷ lệ Đỡ đòn (%) khi bật overrideDodgeParry")]
+    [Range(0f, 100f)]
+    public float parryRate = 0f;
+
+    [Tooltip("Bật để ghi đè Tỷ lệ Bạo kích (CritRate) của kẻ địch thay vì dùng mặc định 5%")]
+    public bool overrideCritRate = false;
+
+    [Tooltip("Tỷ lệ Bạo kích (%) khi bật overrideCritRate")]
+    [Range(0f, 100f)]
+    public float critRate = 0f;
+
     [Tooltip("ScriptableObject HeroStats mẫu (tùy chọn - dùng để lấy bộ kỹ năng nếu là Boss/Tướng)")]
     public HeroStats enemyStatsTemplate;
 
@@ -224,6 +242,34 @@ public class CampaignStageConfig
 
     [Header("── 4. Đội Hình Quái Địch 3x3 (Enemy Wave) ──")]
     public List<CampaignEnemySlotConfig> enemyWave = new List<CampaignEnemySlotConfig>();
+
+    [Header("── 5. Cốt Truyện Ải (Dialogue) ──────────────")]
+    [Tooltip("Hội thoại phát trước khi vào trận đấu của ải này (để trống nếu không có)")]
+    public DialogueSequenceSO preBattleDialogue;
+
+    [Tooltip("Hội thoại phát sau khi thắng ải này trước khi hiện bảng Victory (để trống nếu không có)")]
+    public DialogueSequenceSO postBattleDialogue;
+
+    [Tooltip("Chỉ tự phát cốt truyện khi chưa vượt ải lần nào (bỏ tick nếu muốn phát lại mỗi lần vào ải)")]
+    public bool playDialogueOnlyFirstClear = true;
+
+    public bool ShouldPlayPreBattleDialogue(bool isStageAlreadyCleared)
+    {
+        if (preBattleDialogue == null || preBattleDialogue.Lines == null || preBattleDialogue.Lines.Count == 0)
+        {
+            return false;
+        }
+        return !playDialogueOnlyFirstClear || !isStageAlreadyCleared;
+    }
+
+    public bool ShouldPlayPostBattleDialogue(bool wasStageAlreadyCleared)
+    {
+        if (postBattleDialogue == null || postBattleDialogue.Lines == null || postBattleDialogue.Lines.Count == 0)
+        {
+            return false;
+        }
+        return !playDialogueOnlyFirstClear || !wasStageAlreadyCleared;
+    }
 
     /// <summary>
     /// Đảm bảo luôn có đủ 3 điều kiện Sao hợp lệ cho UI và logic chấm sao.

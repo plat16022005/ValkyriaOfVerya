@@ -1,10 +1,10 @@
 # ninja log v5
-119	13060	8181045330267311	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	a7b7afb7729f0ad5
-153	13085	8181045330529660	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	1e14c8f593c1ab21
-60	13113	8181045331153781	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	d52e6f66e2f1a457
-224	13189	8181045332089985	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	7983963520f150
-2	13341	8181045333652392	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	860df61059fdea1c
-266	14002	8181045340484992	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	281c81e6e33037fa
-186	14251	8181045343214886	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	29e51732065ba86
-35	14549	8181045346120268	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	a96f8c06d490bd5
-14550	15021	8181045350851538	D:/ValkyriaOfVerya/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/4p3fm366/obj/arm64-v8a/libgame.so	905d5be55368050d
+88	10978	8181682006387267	GameActivity/CMakeFiles/game.dir/UGAEntry.cpp.o	1e14c8f593c1ab21
+15	11036	8181682006771815	GameActivity/CMakeFiles/game.dir/UGAConfiguration.cpp.o	d52e6f66e2f1a457
+54	11063	8181682006417368	GameActivity/CMakeFiles/game.dir/UGAInputKeyEvent.cpp.o	a7b7afb7729f0ad5
+138	11109	8181682008315509	GameActivity/CMakeFiles/game.dir/UGAInputMotionEvent.cpp.o	7983963520f150
+38	11360	8181682011186359	GameActivity/CMakeFiles/game.dir/UGADebug.cpp.o	860df61059fdea1c
+117	12177	8181682019206154	GameActivity/CMakeFiles/game.dir/UGASoftKeyboard.cpp.o	281c81e6e33037fa
+69	12737	8181682024927140	GameActivity/CMakeFiles/game.dir/UGAInput.cpp.o	29e51732065ba86
+1	13164	8181682029183905	GameActivity/CMakeFiles/game.dir/UGAApplication.cpp.o	a96f8c06d490bd5
+13165	13524	8181682032850778	D:/ValkyriaOfVerya/Library/Bee/Android/Prj/IL2CPP/Gradle/unityLibrary/build/intermediates/cxx/RelWithDebInfo/4p3fm366/obj/arm64-v8a/libgame.so	905d5be55368050d

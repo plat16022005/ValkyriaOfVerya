@@ -43,6 +43,7 @@ public class InventoryItemSlotView : MonoBehaviour
 
     public ItemDisplayData Data { get; private set; }
     public bool IsSelected { get; private set; }
+    public Button ClickButton => clickButton;
     private Action<ItemDisplayData> onSelectCallback;
 
     private void Awake()

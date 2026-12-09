@@ -17,6 +17,8 @@ public class GachaSceneController : MonoBehaviour
     private GachaBannerConfig selectedBanner;
     private bool isSubscribed;
 
+    public static bool TutorialStandardBannerOnly { get; set; }
+
     public event Action OnRollStarted;
     public event Action<GachaRollOutcome> OnRollSucceeded;
     public event Action<string> OnRollFailed;
@@ -187,6 +189,28 @@ public class GachaSceneController : MonoBehaviour
         if (gachaView == null) return;
 
         IReadOnlyList<GachaBannerConfig> activeBanners = GachaBannerService.Instance.GetActiveBanners();
+        if (TutorialStandardBannerOnly && activeBanners != null && activeBanners.Count > 0)
+        {
+            var standardOnly = new List<GachaBannerConfig>();
+            for (int i = 0; i < activeBanners.Count; i++)
+            {
+                var b = activeBanners[i];
+                if (b == null) continue;
+                bool isStandardType = !string.IsNullOrEmpty(b.BannerType) &&
+                    b.BannerType.IndexOf("standard", StringComparison.OrdinalIgnoreCase) >= 0;
+                bool isStandardTicket = b.Cost != null &&
+                    string.Equals(b.Cost.TicketItemId, GachaBannerService.ITEM_ID_STANDARD_TICKET, StringComparison.OrdinalIgnoreCase);
+                if (isStandardType || isStandardTicket)
+                {
+                    standardOnly.Add(b);
+                }
+            }
+            if (standardOnly.Count > 0)
+            {
+                activeBanners = standardOnly;
+            }
+        }
+
         if (activeBanners == null || activeBanners.Count == 0)
         {
             selectedBanner = null;
@@ -326,7 +350,8 @@ public class GachaSceneController : MonoBehaviour
                 RefreshRollButtons();
                 Debug.LogWarning($"[GachaSceneController] Quay Gacha thất bại: {err}");
                 OnRollFailed?.Invoke(err);
-            }
+            },
+            isTutorialRoll: TutorialStandardBannerOnly
         );
     }
 

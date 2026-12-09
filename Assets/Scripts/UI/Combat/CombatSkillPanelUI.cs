@@ -79,6 +79,10 @@ public class CombatSkillPanelUI : MonoBehaviour
     // Runtime state
     private CanvasGroup canvasGroup;
     private HeroCombatController currentActingHero;
+
+    public Button NormalAttackButton => normalAttackButton;
+    public Button ActiveSkillButton => activeSkillButton;
+    public GameObject SkillPointBox => skillPointBox;
     private ISkillPointService currentSpService;
     private CombatBattleController connectedBattleController;
     private readonly List<GameObject> activePointSkillList = new List<GameObject>();

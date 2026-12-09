@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 
 /// <summary>
 /// [Controller] Điều khiển tốc độ trận đấu (x1 / x2 TimeScale) thông qua nút ActionButton.
@@ -32,6 +33,7 @@ public class SpeedUpController : MonoBehaviour
     [SerializeField] private string prefKey = PREF_KEY_DEFAULT;
 
     private bool isSpeedUp;
+    private bool isLocked;
     private bool isInitialized = false;
     private bool isApplyingSavedState = false;
     private static SpeedUpController instance;
@@ -41,6 +43,8 @@ public class SpeedUpController : MonoBehaviour
         : instance != null ? instance.normalTimeScale : 1f;
 
     public bool IsSpeedUp => isSpeedUp;
+    public bool IsLocked => isLocked;
+    public ActionButton SpeedButton => button;
 
     private void Awake()
     {
@@ -94,6 +98,48 @@ public class SpeedUpController : MonoBehaviour
         }
     }
 
+    public void SetLocked(bool locked, bool forceNormalSpeed = false)
+    {
+        isLocked = locked;
+        EnsureButtonReference();
+
+        if (locked && forceNormalSpeed)
+        {
+            isSpeedUp = false;
+            isApplyingSavedState = true;
+            try
+            {
+                if (button != null)
+                {
+                    button.SetOn(false, notify: false);
+                }
+                if (Time.timeScale > 0f)
+                {
+                    Time.timeScale = normalTimeScale;
+                }
+            }
+            finally
+            {
+                isApplyingSavedState = false;
+            }
+        }
+        else if (!locked && isInitialized)
+        {
+            ApplySavedState();
+        }
+
+        if (button != null)
+        {
+            button.SetLocked(locked);
+        }
+
+        var uiBtn = GetComponent<Button>() ?? GetComponentInChildren<Button>(true);
+        if (uiBtn != null)
+        {
+            uiBtn.interactable = !locked;
+        }
+    }
+
     /// <summary>
     /// Đọc trạng thái từ PlayerPrefs của thiết bị và áp dụng:
     /// - Làm sáng nút (vàng kim + viền chạy) nếu thiết bị bật x2.
@@ -101,6 +147,35 @@ public class SpeedUpController : MonoBehaviour
     /// </summary>
     public void ApplySavedState()
     {
+        if (isLocked)
+        {
+            isSpeedUp = false;
+            isApplyingSavedState = true;
+            try
+            {
+                if (button != null)
+                {
+                    button.SetOn(false, notify: false);
+                }
+                ApplySpeed(false, saveToPrefs: false);
+            }
+            finally
+            {
+                isApplyingSavedState = false;
+            }
+
+            if (button != null)
+            {
+                button.SetLocked(true);
+            }
+            var lockedUiBtn = GetComponent<Button>() ?? GetComponentInChildren<Button>(true);
+            if (lockedUiBtn != null)
+            {
+                lockedUiBtn.interactable = false;
+            }
+            return;
+        }
+
         bool shouldSpeedUp = false;
 
         if (persistInPlayerPrefs)
@@ -144,6 +219,15 @@ public class SpeedUpController : MonoBehaviour
     /// </summary>
     private void HandleToggleChanged(bool speed)
     {
+        if (isLocked)
+        {
+            if (button != null && button.IsOn != isSpeedUp)
+            {
+                button.SetOn(isSpeedUp, notify: false);
+            }
+            return;
+        }
+
         if (isApplyingSavedState) return;
         ApplySpeed(speed, saveToPrefs: true);
     }

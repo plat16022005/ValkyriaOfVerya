@@ -63,6 +63,7 @@ public class AdditiveSceneNavigator : MonoBehaviour
     /// </summary>
     private readonly List<AudioListener> suppressedAudioListeners = new List<AudioListener>();
     private readonly List<EventSystem> suppressedEventSystems = new List<EventSystem>();
+    private readonly List<Action> pendingPreloadCallbacks = new List<Action>();
 
     private string currentHostSceneName = DEFAULT_HOST_SCENE;
     private string currentSubSceneName = string.Empty;
@@ -114,6 +115,7 @@ public class AdditiveSceneNavigator : MonoBehaviour
             // toàn bộ Scene phụ Additive cũ đã được Unity tự giải phóng.
             hiddenRootsByScene.Clear();
             preloadingScenes.Clear();
+            pendingPreloadCallbacks.Clear();
             currentSubSceneName = string.Empty;
             isPreloading = false;
             isTransitioning = false;
@@ -186,6 +188,7 @@ public class AdditiveSceneNavigator : MonoBehaviour
 
         isPreloading = false;
         onProgress?.Invoke(1f, "Đang tải tài nguyên...");
+        FlushPendingPreloadCallbacks();
     }
 
     /// <summary>
@@ -251,17 +254,29 @@ public class AdditiveSceneNavigator : MonoBehaviour
 
         if (!needsPreload)
         {
-            onCompleted?.Invoke();
+            if (!isPreloading)
+            {
+                onCompleted?.Invoke();
+            }
+            else if (onCompleted != null)
+            {
+                pendingPreloadCallbacks.Add(onCompleted);
+            }
             return;
+        }
+
+        if (onCompleted != null)
+        {
+            pendingPreloadCallbacks.Add(onCompleted);
         }
 
         if (!isPreloading)
         {
-            StartCoroutine(PreloadSubScenesBackgroundRoutine(hostSceneName, targets, onCompleted));
+            StartCoroutine(PreloadSubScenesBackgroundRoutine(hostSceneName, targets));
         }
     }
 
-    private IEnumerator PreloadSubScenesBackgroundRoutine(string hostSceneName, string[] targets, Action onCompleted)
+    private IEnumerator PreloadSubScenesBackgroundRoutine(string hostSceneName, string[] targets)
     {
         isPreloading = true;
 
@@ -291,7 +306,26 @@ public class AdditiveSceneNavigator : MonoBehaviour
 
         isPreloading = false;
         Debug.Log($"✅ [AdditiveSceneNavigator] Đã Preload ngầm hoàn tất: [{string.Join(", ", targets)}].");
-        onCompleted?.Invoke();
+        FlushPendingPreloadCallbacks();
+    }
+
+    private void FlushPendingPreloadCallbacks()
+    {
+        if (pendingPreloadCallbacks.Count == 0) return;
+
+        var callbacks = new List<Action>(pendingPreloadCallbacks);
+        pendingPreloadCallbacks.Clear();
+        for (int i = 0; i < callbacks.Count; i++)
+        {
+            try
+            {
+                callbacks[i]?.Invoke();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogException(ex);
+            }
+        }
     }
 
     // ══════════════════════════════════════════════════════════════════════════

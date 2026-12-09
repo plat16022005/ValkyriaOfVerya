@@ -20,6 +20,7 @@ public class ArenaPanelView : MonoBehaviour
     [SerializeField] private Button backButton;
     [SerializeField] private Button valkyriaButton;
     [SerializeField] private Button gearButton;
+    [SerializeField] private Button inventoryButton;
     [SerializeField] private Button formationButton;
 
     [Header("── Danh Sách Người Chơi Đấu Trường ───────────────")]
@@ -45,6 +46,7 @@ public class ArenaPanelView : MonoBehaviour
     public event Action OnBackClicked;
     public event Action OnQuickHeroClicked;
     public event Action OnQuickGearClicked;
+    public event Action OnQuickInventoryClicked;
     public event Action OnQuickFormationClicked;
     public event Action<ArenaPlayerEntry> OnPlayerChallengeClicked;
     public event Action<ArenaPlayerEntry> OnPlayerViewClicked;
@@ -98,6 +100,12 @@ public class ArenaPanelView : MonoBehaviour
             {
                 if (valkyriaButton == null) valkyriaButton = btnGroup.Find("Valkyria")?.GetComponent<Button>();
                 if (gearButton == null) gearButton = btnGroup.Find("Gear")?.GetComponent<Button>();
+                if (inventoryButton == null)
+                {
+                    inventoryButton = (btnGroup.Find("Inventory")
+                                    ?? btnGroup.Find("InventoryButton")
+                                    ?? btnGroup.Find("Bag"))?.GetComponent<Button>();
+                }
                 if (formationButton == null) formationButton = btnGroup.Find("Infor")?.GetComponent<Button>();
             }
         }
@@ -170,6 +178,11 @@ public class ArenaPanelView : MonoBehaviour
             gearButton.onClick.RemoveListener(HandleQuickGearClicked);
             gearButton.onClick.AddListener(HandleQuickGearClicked);
         }
+        if (inventoryButton != null)
+        {
+            inventoryButton.onClick.RemoveListener(HandleQuickInventoryClicked);
+            inventoryButton.onClick.AddListener(HandleQuickInventoryClicked);
+        }
         if (formationButton != null)
         {
             formationButton.onClick.RemoveListener(HandleQuickFormationClicked);
@@ -195,6 +208,7 @@ public class ArenaPanelView : MonoBehaviour
     private void HandleBackClicked() => OnBackClicked?.Invoke();
     private void HandleQuickHeroClicked() => OnQuickHeroClicked?.Invoke();
     private void HandleQuickGearClicked() => OnQuickGearClicked?.Invoke();
+    private void HandleQuickInventoryClicked() => OnQuickInventoryClicked?.Invoke();
     private void HandleQuickFormationClicked() => OnQuickFormationClicked?.Invoke();
     private void HandleConfirmYesClicked() => OnConfirmBattleYesClicked?.Invoke();
     private void HandleConfirmNoClicked() => OnConfirmBattleNoClicked?.Invoke();

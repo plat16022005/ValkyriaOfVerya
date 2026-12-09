@@ -30,6 +30,7 @@ public class EquipmentSlotItemView : MonoBehaviour
 
     public EquipmentDisplayData Data { get; private set; }
     public bool IsSelected { get; private set; }
+    public Button ClickButton => clickButton;
     private Action<EquipmentDisplayData> onSelectCallback;
 
     private void Awake()

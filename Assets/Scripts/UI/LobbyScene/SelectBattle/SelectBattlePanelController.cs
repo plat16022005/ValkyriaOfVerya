@@ -21,6 +21,7 @@ public class SelectBattlePanelController : MonoBehaviour
     public event Action OnClosePanelRequested;
     public event Action OnOpenHeroPanelRequested;
     public event Action OnOpenEquipmentPanelRequested;
+    public event Action OnOpenInventoryPanelRequested;
     public event Action OnOpenSetupGridRequested;
     public event Action OnOpenArenaSetupGridRequested;
 
@@ -123,6 +124,8 @@ public class SelectBattlePanelController : MonoBehaviour
             storyController.OnOpenHeroPanelRequested += HandleStoryOpenHeroRequested;
             storyController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
             storyController.OnOpenEquipmentPanelRequested += HandleStoryOpenEquipmentRequested;
+            storyController.OnOpenInventoryPanelRequested -= HandleStoryOpenInventoryRequested;
+            storyController.OnOpenInventoryPanelRequested += HandleStoryOpenInventoryRequested;
             storyController.OnOpenSetupGridRequested -= HandleStoryOpenSetupGridRequested;
             storyController.OnOpenSetupGridRequested += HandleStoryOpenSetupGridRequested;
         }
@@ -135,6 +138,8 @@ public class SelectBattlePanelController : MonoBehaviour
             arenaController.OnOpenHeroPanelRequested += HandleStoryOpenHeroRequested;
             arenaController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
             arenaController.OnOpenEquipmentPanelRequested += HandleStoryOpenEquipmentRequested;
+            arenaController.OnOpenInventoryPanelRequested -= HandleStoryOpenInventoryRequested;
+            arenaController.OnOpenInventoryPanelRequested += HandleStoryOpenInventoryRequested;
             arenaController.OnOpenArenaSetupGridRequested -= HandleArenaOpenSetupGridRequested;
             arenaController.OnOpenArenaSetupGridRequested += HandleArenaOpenSetupGridRequested;
         }
@@ -155,6 +160,7 @@ public class SelectBattlePanelController : MonoBehaviour
             storyController.OnBackToSelectBattleRequested -= HandleBackFromStory;
             storyController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
             storyController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
+            storyController.OnOpenInventoryPanelRequested -= HandleStoryOpenInventoryRequested;
             storyController.OnOpenSetupGridRequested -= HandleStoryOpenSetupGridRequested;
         }
 
@@ -163,6 +169,7 @@ public class SelectBattlePanelController : MonoBehaviour
             arenaController.OnBackToSelectBattleRequested -= HandleBackFromArena;
             arenaController.OnOpenHeroPanelRequested -= HandleStoryOpenHeroRequested;
             arenaController.OnOpenEquipmentPanelRequested -= HandleStoryOpenEquipmentRequested;
+            arenaController.OnOpenInventoryPanelRequested -= HandleStoryOpenInventoryRequested;
             arenaController.OnOpenArenaSetupGridRequested -= HandleArenaOpenSetupGridRequested;
         }
     }
@@ -170,14 +177,14 @@ public class SelectBattlePanelController : MonoBehaviour
     /// <summary>
     /// Mở PanelSelectBattle từ sảnh chính (hoặc mở thẳng PanelStory khi từ BattleScene quay về).
     /// </summary>
-    public void OpenPanel(bool openStoryDirectly = false, int chapterNumber = 1)
+    public void OpenPanel(bool openStoryDirectly = false, int chapterNumber = 1, string preferredStageId = null)
     {
         EnsureViewAndSubControllers();
         gameObject.SetActive(true);
 
         if (openStoryDirectly)
         {
-            OpenStoryMode(chapterNumber);
+            OpenStoryMode(chapterNumber, preferredStageId);
         }
         else
         {
@@ -219,7 +226,7 @@ public class SelectBattlePanelController : MonoBehaviour
         }
     }
 
-    public void OpenStoryMode(int chapterNumber = 1)
+    public void OpenStoryMode(int chapterNumber = 1, string preferredStageId = null)
     {
         EnsureViewAndSubControllers();
         if (arenaController != null)
@@ -238,7 +245,7 @@ public class SelectBattlePanelController : MonoBehaviour
 
         if (storyController != null)
         {
-            storyController.OpenStoryPanel(chapterNumber);
+            storyController.OpenStoryPanel(chapterNumber, preferredStageId);
         }
         else if (view != null && view.PanelStory != null)
         {
@@ -313,6 +320,11 @@ public class SelectBattlePanelController : MonoBehaviour
     private void HandleStoryOpenEquipmentRequested()
     {
         OnOpenEquipmentPanelRequested?.Invoke();
+    }
+
+    private void HandleStoryOpenInventoryRequested()
+    {
+        OnOpenInventoryPanelRequested?.Invoke();
     }
 
     private void HandleStoryOpenSetupGridRequested()

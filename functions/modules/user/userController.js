@@ -5,6 +5,9 @@ const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
 const {computeTeamCombatPower} = require("../shared/combatPower");
 const {recordPlayerActivityInBatch} = require("../shared/playerLogger");
+const {
+  syncPlayerLeaderboardSummary,
+} = require("../leaderboard/leaderboardSync");
 
 const VALID_ROLES = [
   "player", "tester", "whitelist", "developer", "manager", "admin",
@@ -13,6 +16,9 @@ const MAINTENANCE_BYPASS_ROLES = [
   "admin", "manager", "tester", "whitelist", "developer",
 ];
 const MAX_TEAM_SIZE = 5;
+const FULL_PROFILE_RAM_TTL_MS = 30 * 1000;
+const FULL_PROFILE_RAM_MAX_ENTRIES = 200;
+const fullProfileRamCache = new Map();
 
 /**
  * Bắt buộc người gọi phải đăng nhập (Firebase Auth) và trả về UID thật.
@@ -58,9 +64,21 @@ function resolveTargetUid(request, actionLabel) {
  * @return {{provider: string, counterField: string}} Loại tài khoản
  */
 function getAccountKind(request) {
-  const signIn = request.auth && request.auth.token &&
-    request.auth.token.firebase &&
-    request.auth.token.firebase.sign_in_provider;
+  const firebase = request.auth && request.auth.token &&
+    request.auth.token.firebase;
+  const identities = firebase && firebase.identities;
+  if (identities) {
+    if (Array.isArray(identities["google.com"]) &&
+        identities["google.com"].length > 0) {
+      return {provider: "Google", counterField: "GoogleCount"};
+    }
+    if (Array.isArray(identities.password) &&
+        identities.password.length > 0) {
+      return {provider: "Email", counterField: "EmailCount"};
+    }
+  }
+
+  const signIn = firebase && firebase.sign_in_provider;
 
   if (signIn === "google.com") {
     return {provider: "Google", counterField: "GoogleCount"};
@@ -101,6 +119,8 @@ exports.saveUserProfile = onCall(async (request) => {
     userDict.Username = username;
   }
 
+  const snapData = (snap.exists && snap.data()) || {};
+
   if (!snap.exists) {
     userDict.CreatedAt = now;
     userDict.Role = "player";
@@ -112,6 +132,10 @@ exports.saveUserProfile = onCall(async (request) => {
     } catch (claimErr) {
       logger.warn(`[saveUserProfile] Set claim failed: ${claimErr.message}`);
     }
+  } else if ((!snapData.Provider || snapData.Provider === "Guest") &&
+             provider !== "Guest") {
+    userDict.Provider = provider;
+    userDict.LinkedAt = now;
   }
 
   await userRef.set(userDict, {merge: true});
@@ -119,13 +143,13 @@ exports.saveUserProfile = onCall(async (request) => {
   const currentRole = (snap.exists && snap.data() && snap.data().Role) ?
     snap.data().Role : "player";
 
-  const snapData = (snap.exists && snap.data()) || {};
   const status = snapData.Status || "active";
   const isBanned = Boolean(snapData.IsBanned);
+  const resolvedProvider = userDict.Provider || snapData.Provider || provider;
 
   logger.info(
       `[saveUserProfile] UID: ${targetUid} ` +
-      `(${username}, ${currentRole}, Provider: ${provider})`,
+      `(${username}, ${currentRole}, Provider: ${resolvedProvider})`,
   );
 
   return {
@@ -139,7 +163,7 @@ exports.saveUserProfile = onCall(async (request) => {
       role: currentRole,
       status: status,
       isBanned: isBanned,
-      provider: provider,
+      provider: resolvedProvider,
       lastLogin: now,
     },
   };
@@ -506,19 +530,9 @@ exports.getInitialUserData = onCall(async (request) => {
 
     // 3. Nếu chưa có Profile => TÂN THỦ lần đầu vào Server Shard này
     if (!profileSnap.exists) {
-      let inGameName = "Valkyrie";
-      try {
-        const uSnap = await defaultDb.collection("Users").doc(targetUid).get();
-        if (uSnap.exists) {
-          const uData = uSnap.data();
-          const emailPrefix = uData.Email ? uData.Email.split("@")[0] : "";
-          inGameName = uData.Username || emailPrefix || "Valkyrie";
-        }
-      } catch (err) {
-        // Fallback tên mặc định
-      }
+      const inGameName = "";
 
-      // Khởi tạo bộ dữ liệu tân thủ chuẩn mực từ Server
+      // Khởi tạo bộ dữ liệu tân thủ chuẩn mực từ Server (tên trống, chưa đặt tên)
       const defaultProfile = {
         InGameName: inGameName,
         Level: 1,
@@ -572,6 +586,7 @@ exports.getInitialUserData = onCall(async (request) => {
       const defaultProgress = {
         MaxStage: "1-1",
         StarsWon: {},
+        CompletedTutorials: [],
       };
 
       // Ghi nguyên tử (Atomic Batch Write) trên Server bằng Admin SDK
@@ -589,7 +604,8 @@ exports.getInitialUserData = onCall(async (request) => {
         category: "AUTH",
         action: "INIT_NEWBIE_DATA",
         summary:
-          `Khởi tạo nhân vật tân thủ '${inGameName}' tại ${serverId} ` +
+          `Khởi tạo nhân vật tân thủ '${inGameName || "(chưa đặt tên)"}' ` +
+          `tại ${serverId} ` +
           `(+${defaultWallet.Gold} Vàng, +${defaultWallet.Gems} Ngọc, ` +
           `Tướng hero_hitomi)`,
         walletBefore: {Gold: 0, Gems: 0, Energy: 0},
@@ -607,6 +623,18 @@ exports.getInitialUserData = onCall(async (request) => {
       });
 
       await batch.commit();
+      await syncPlayerLeaderboardSummary(
+          shardDb,
+          targetUid,
+          {
+            profile: defaultProfile,
+            heroes: defaultHeroes,
+            equipments: defaultEquipments,
+            formation: defaultFormation,
+            progress: defaultProgress,
+          },
+          {force: true, serverId},
+      );
 
       // Cập nhật ServerCharacters ở database (default) để hiển thị tóm tắt
       await defaultDb.collection("Users").doc(targetUid).set(
@@ -843,6 +871,16 @@ exports.saveUserFormation = onCall(async (request) => {
     });
 
     await batch.commit();
+    await syncPlayerLeaderboardSummary(
+        shardDb,
+        targetUid,
+        {
+          heroes: heroesData,
+          equipments: equipmentsData,
+          formation: formationDoc,
+        },
+        {force: true, serverId},
+    );
 
     logger.info(
         `[saveUserFormation] UID: ${targetUid} (${serverId}) - ` +
@@ -878,6 +916,16 @@ exports.getPlayerFullProfile = onCall(async (request) => {
   }
 
   const {serverId, shardDb} = await resolveShard(data.serverId);
+  const cacheKey = `${serverId}:${targetUserId}`;
+  const nowMs = Date.now();
+  const ramHit = fullProfileRamCache.get(cacheKey);
+  if (ramHit && nowMs - ramHit.updatedAtMs < FULL_PROFILE_RAM_TTL_MS) {
+    return {
+      success: true,
+      profile: ramHit.profile,
+    };
+  }
+
   const targetUserDataCol = shardDb
       .collection("Users")
       .doc(targetUserId)
@@ -1086,6 +1134,17 @@ exports.getPlayerFullProfile = onCall(async (request) => {
       equipments: equippedOnly,
     };
 
+    if (fullProfileRamCache.size >= FULL_PROFILE_RAM_MAX_ENTRIES) {
+      const oldestKey = fullProfileRamCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        fullProfileRamCache.delete(oldestKey);
+      }
+    }
+    fullProfileRamCache.set(cacheKey, {
+      updatedAtMs: Date.now(),
+      profile,
+    });
+
     logger.info(
         `[getPlayerFullProfile] (${serverId}) target=${targetUserId} ` +
         `heroes=${ownedKeys.length} activeTeam=${activeTeamIndex}`,
@@ -1099,6 +1158,171 @@ exports.getPlayerFullProfile = onCall(async (request) => {
     logger.error(`[getPlayerFullProfile] Lỗi: ${error.message}`);
     if (error instanceof HttpsError) throw error;
     const msg = error.message || "Lỗi tải hồ sơ người chơi.";
+    throw new HttpsError("internal", msg);
+  }
+});
+
+/**
+ * Chuẩn hóa tên nhân vật thành document ID duy nhất (không phân biệt hoa/thường,
+ * gom khoảng trắng thừa) để khóa trùng tên trong collection InGameNames.
+ * @param {string} rawName Tên nhân vật thô
+ * @return {string} Khóa document ID an toàn trên Firestore (hoặc rỗng)
+ */
+function buildInGameNameKey(rawName) {
+  const collapsed = String(rawName || "")
+      .trim()
+      .replace(/\s+/g, " ")
+      .toLowerCase();
+  if (!collapsed) return "";
+  let encoded = encodeURIComponent(collapsed);
+  if (encoded === "." || encoded === "..") {
+    encoded = encoded.replace(/\./g, "%2E");
+  }
+  return encoded;
+}
+
+/**
+ * Đặt hoặc cập nhật tên hiển thị InGameName của người chơi tại
+ * Users/{uid}/UserData/Profile (kiểm tra trùng tên nguyên tử qua InGameNames)
+ * và đồng bộ PlayerName lên Summary BXH.
+ */
+exports.setPlayerInGameName = onCall(async (request) => {
+  const uid = requireCallerUid(request, "đặt tên nhân vật");
+  const data = request.data || {};
+  const rawName = String(data.inGameName || data.newName || "");
+  const cleanName = rawName.trim().replace(/\s+/g, " ");
+
+  if (cleanName.length < 2 || cleanName.length > 16) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Tên nhân vật phải từ 2 đến 16 ký tự.",
+    );
+  }
+  if (/[<>{}\r\n\t]/.test(cleanName)) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Tên nhân vật không được chứa ký tự đặc biệt < > { }.",
+    );
+  }
+
+  const newNameKey = buildInGameNameKey(cleanName);
+  if (!newNameKey) {
+    throw new HttpsError(
+        "invalid-argument",
+        "Tên nhân vật không hợp lệ.",
+    );
+  }
+
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+
+  try {
+    const profileRef = shardDb
+        .collection("Users")
+        .doc(uid)
+        .collection("UserData")
+        .doc("Profile");
+    const newNameRef = shardDb
+        .collection("InGameNames")
+        .doc(newNameKey);
+
+    const nextRenameCount = await shardDb.runTransaction(async (tx) => {
+      const [profileSnap, newNameSnap] = await Promise.all([
+        tx.get(profileRef),
+        tx.get(newNameRef),
+      ]);
+
+      if (newNameSnap.exists) {
+        const ownerData = newNameSnap.data() || {};
+        if (ownerData.Uid && ownerData.Uid !== uid) {
+          throw new HttpsError(
+              "already-exists",
+              "Tên nhân vật này đã có người sử dụng. Vui lòng chọn tên khác.",
+          );
+        }
+      }
+
+      const profileData = profileSnap.exists ? (profileSnap.data() || {}) : {};
+      const oldNameKey = buildInGameNameKey(profileData.InGameName);
+
+      let oldNameRefToRelease = null;
+      if (oldNameKey && oldNameKey !== newNameKey) {
+        const candidateOldRef = shardDb
+            .collection("InGameNames")
+            .doc(oldNameKey);
+        const oldNameSnap = await tx.get(candidateOldRef);
+        if (oldNameSnap.exists) {
+          const oldOwner = oldNameSnap.data() || {};
+          if (oldOwner.Uid === uid) {
+            oldNameRefToRelease = candidateOldRef;
+          }
+        }
+      }
+
+      const renameCount =
+        Math.max(0, Math.trunc(Number(profileData.RenameCount) || 0)) + 1;
+
+      if (oldNameRefToRelease) {
+        tx.delete(oldNameRefToRelease);
+      }
+
+      tx.set(newNameRef, {
+        Uid: uid,
+        InGameName: cleanName,
+        NormalizedKey: newNameKey,
+        UpdatedAt: new Date().toISOString(),
+      });
+
+      tx.set(
+          profileRef,
+          {
+            InGameName: cleanName,
+            RenameCount: renameCount,
+          },
+          {merge: true},
+      );
+
+      return renameCount;
+    });
+
+    fullProfileRamCache.delete(`${serverId}:${uid}`);
+
+    shardDb
+        .collection("Leaderboards")
+        .doc("Summary")
+        .collection("Rankings")
+        .doc(uid)
+        .update({PlayerName: cleanName})
+        .catch(() => {});
+
+    admin.firestore()
+        .collection("Users")
+        .doc(uid)
+        .set(
+            {
+              ServerCharacters: {
+                [serverId]: {
+                  Name: cleanName,
+                },
+              },
+            },
+            {merge: true},
+        )
+        .catch(() => {});
+
+    logger.info(
+        `[setPlayerInGameName] (${serverId}) uid=${uid} ` +
+        `name='${cleanName}' renameCount=${nextRenameCount}`,
+    );
+
+    return {
+      success: true,
+      inGameName: cleanName,
+      renameCount: nextRenameCount,
+    };
+  } catch (error) {
+    logger.error(`[setPlayerInGameName] Lỗi: ${error.message}`);
+    if (error instanceof HttpsError) throw error;
+    const msg = error.message || "Lỗi lưu tên nhân vật.";
     throw new HttpsError("internal", msg);
   }
 });

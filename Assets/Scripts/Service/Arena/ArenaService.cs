@@ -15,7 +15,11 @@ public class ArenaService
     private readonly ArenaRepository repository;
     private readonly Dictionary<string, CachedPlayerProfile> profileCache =
         new Dictionary<string, CachedPlayerProfile>(StringComparer.Ordinal);
-    private const float ProfileCacheTtlSeconds = 20f;
+    private const float ProfileCacheTtlSeconds = 60f;
+    private const float OverviewCacheTtlSeconds = 15f;
+
+    private ArenaOverviewData cachedOverview;
+    private float lastOverviewFetchedAt = -999f;
 
     private struct CachedPlayerProfile
     {
@@ -86,8 +90,18 @@ public class ArenaService
 
     public void EnterArenaAndRefresh(
         Action<ArenaOverviewData> onSuccess = null,
-        Action<string> onFailure = null)
+        Action<string> onFailure = null,
+        bool forceRefresh = false)
     {
+        if (!forceRefresh &&
+            cachedOverview != null &&
+            (Time.realtimeSinceStartup - lastOverviewFetchedAt) < OverviewCacheTtlSeconds)
+        {
+            OnArenaStateChanged?.Invoke();
+            onSuccess?.Invoke(cachedOverview);
+            return;
+        }
+
         IsBusy = true;
         profileCache.Clear();
         OnArenaStateChanged?.Invoke();
@@ -102,6 +116,8 @@ public class ArenaService
                 Players = overview.Players ?? new List<ArenaPlayerEntry>();
                 RemainingAttempts = overview.RemainingAttempts;
                 MaxDailyAttempts = overview.MaxDailyAttempts;
+                cachedOverview = overview;
+                lastOverviewFetchedAt = Time.realtimeSinceStartup;
 
                 SyncArenaTeamIntoPlayerDataManager(MyEntry?.ArenaTeam);
                 OnArenaStateChanged?.Invoke();
@@ -136,6 +152,8 @@ public class ArenaService
             onSuccess: (savedTeam, cp, avatarHeroId) =>
             {
                 IsBusy = false;
+                cachedOverview = null;
+                lastOverviewFetchedAt = -999f;
                 if (MyEntry != null)
                 {
                     MyEntry.ArenaTeam = CloneTeam(savedTeam);
@@ -226,6 +244,8 @@ public class ArenaService
             isVictory,
             onSuccess: outcome =>
             {
+                cachedOverview = null;
+                lastOverviewFetchedAt = -999f;
                 if (MyEntry != null && outcome.NewRank > 0)
                 {
                     MyEntry.Rank = outcome.NewRank;

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -12,6 +13,16 @@ public class LobbySceneController : MonoBehaviour
     [Tooltip("View hiển thị giao diện Sảnh chính (để trống sẽ tự tìm trên cùng GameObject).")]
     [SerializeField] private LobbySceneUI view;
 
+    private bool hasAutoOpenedNewPlayerStory;
+    private bool hasCompletedStart;
+    private bool subPanelsConfigured;
+
+    public static event Action<LobbySceneController> OnLobbyReady;
+    public event Action<string> OnSubPanelOpened;
+
+    public LobbySceneUI View => view;
+    public bool IsReadyForOverlay => IsLobbyVisibleAndReady();
+
     private void Awake()
     {
         EnsureView();
@@ -23,6 +34,7 @@ public class LobbySceneController : MonoBehaviour
         EnsureView();
         BindViewEvents();
         EnsureSubPanelsConfigured();
+        hasCompletedStart = true;
 
         string serverId = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerId : "server-1";
         string serverName = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerName : "Server 01";
@@ -32,7 +44,9 @@ public class LobbySceneController : MonoBehaviour
         {
             RefreshLobbyDisplay();
             MailService.Instance.InitializeAndFetch();
-            AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(gameObject.scene.name);
+            AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(
+                gameObject.scene.name,
+                onCompleted: NotifyLobbyReadyIfVisible);
         }
         else
         {
@@ -44,7 +58,9 @@ public class LobbySceneController : MonoBehaviour
                     Debug.Log("[LobbySceneController] Tải dữ liệu bổ sung thành công.");
                     RefreshLobbyDisplay();
                     MailService.Instance.InitializeAndFetch();
-                    AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(gameObject.scene.name);
+                    AdditiveSceneNavigator.Instance.EnsureSubScenesPreloaded(
+                        gameObject.scene.name,
+                        onCompleted: NotifyLobbyReadyIfVisible);
                 },
                 onFailure: err =>
                 {
@@ -66,6 +82,11 @@ public class LobbySceneController : MonoBehaviour
         if (PlayerDataManager.Instance != null && PlayerDataManager.Instance.IsDataLoaded)
         {
             RefreshLobbyDisplay();
+            if (hasCompletedStart && IsLobbyVisibleAndReady())
+            {
+                TryOpenStoryFirstForNewPlayer();
+                OnLobbyReady?.Invoke(this);
+            }
         }
     }
 
@@ -106,6 +127,10 @@ public class LobbySceneController : MonoBehaviour
         view.OnGoToBattleRequested += HandleGoToBattleScene;
         view.OnOpenShopRequested += HandleOpenShopPanel;
         view.OnCloseShopRequested += HandleCloseShopPanel;
+        view.OnOpenLeaderboardRequested += HandleOpenLeaderboardPanel;
+        view.OnCloseLeaderboardRequested += HandleCloseLeaderboardPanel;
+        view.OnOpenAccountProfileRequested += HandleOpenAccountProfilePanel;
+        view.OnCloseAccountProfileRequested += HandleCloseAccountProfilePanel;
     }
 
     private void UnbindViewEvents()
@@ -127,6 +152,10 @@ public class LobbySceneController : MonoBehaviour
         view.OnGoToBattleRequested -= HandleGoToBattleScene;
         view.OnOpenShopRequested -= HandleOpenShopPanel;
         view.OnCloseShopRequested -= HandleCloseShopPanel;
+        view.OnOpenLeaderboardRequested -= HandleOpenLeaderboardPanel;
+        view.OnCloseLeaderboardRequested -= HandleCloseLeaderboardPanel;
+        view.OnOpenAccountProfileRequested -= HandleOpenAccountProfilePanel;
+        view.OnCloseAccountProfileRequested -= HandleCloseAccountProfilePanel;
     }
 
     private void SubscribeServiceEvents()
@@ -143,6 +172,8 @@ public class LobbySceneController : MonoBehaviour
             PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
             PlayerDataManager.Instance.OnEquipmentsUpdated -= HandleEquipmentsUpdated;
             PlayerDataManager.Instance.OnEquipmentsUpdated += HandleEquipmentsUpdated;
+            PlayerDataManager.Instance.OnProgressUpdated -= HandleProgressUpdated;
+            PlayerDataManager.Instance.OnProgressUpdated += HandleProgressUpdated;
         }
 
         if (MailService.Instance != null)
@@ -161,6 +192,7 @@ public class LobbySceneController : MonoBehaviour
             PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
             PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
             PlayerDataManager.Instance.OnEquipmentsUpdated -= HandleEquipmentsUpdated;
+            PlayerDataManager.Instance.OnProgressUpdated -= HandleProgressUpdated;
         }
 
         if (MailService.Instance != null)
@@ -174,7 +206,8 @@ public class LobbySceneController : MonoBehaviour
     /// </summary>
     private void EnsureSubPanelsConfigured()
     {
-        if (view == null) return;
+        if (view == null || subPanelsConfigured) return;
+        subPanelsConfigured = true;
 
         // 1. PanelHero
         if (view.PanelHero != null)
@@ -293,6 +326,8 @@ public class LobbySceneController : MonoBehaviour
             selectBattleCtrl.OnOpenHeroPanelRequested += HandleOpenHeroPanelOverlay;
             selectBattleCtrl.OnOpenEquipmentPanelRequested -= HandleOpenEquipmentPanelOverlay;
             selectBattleCtrl.OnOpenEquipmentPanelRequested += HandleOpenEquipmentPanelOverlay;
+            selectBattleCtrl.OnOpenInventoryPanelRequested -= HandleOpenInventoryPanelOverlay;
+            selectBattleCtrl.OnOpenInventoryPanelRequested += HandleOpenInventoryPanelOverlay;
             selectBattleCtrl.OnOpenSetupGridRequested -= HandleGoToSetupGrid;
             selectBattleCtrl.OnOpenSetupGridRequested += HandleGoToSetupGrid;
             selectBattleCtrl.OnOpenArenaSetupGridRequested -= HandleGoToArenaSetupGrid;
@@ -359,6 +394,12 @@ public class LobbySceneController : MonoBehaviour
             }
         }
 
+        // 9. PanelLeaderboard (LeaderboardPanelView + LeaderboardPanelController)
+        ConfigureLeaderboardPanel(hideIfInactive: true);
+
+        // 10. PanelAccountProfile (AccountProfileView + AccountProfileController)
+        ConfigureAccountProfilePanel(hideIfInactive: true);
+
         UpdateLetterNotificationBadge();
     }
 
@@ -424,6 +465,12 @@ public class LobbySceneController : MonoBehaviour
             }
         }
 
+        // 9. PanelLeaderboard (LeaderboardPanelView + LeaderboardPanelController)
+        ConfigureLeaderboardPanel(hideIfInactive: true);
+
+        // 10. PanelAccountProfile (AccountProfileView + AccountProfileController)
+        ConfigureAccountProfilePanel(hideIfInactive: true);
+
         UpdateLetterNotificationBadge();
     }
 
@@ -437,11 +484,16 @@ public class LobbySceneController : MonoBehaviour
     {
         if (view == null || profile == null) return;
         view.RenderProfile(profile.InGameName, profile.Level, PlayerWalletDocument.FormatCurrency(profile.TotalCombatPower));
+        if (IsLobbyVisibleAndReady())
+        {
+            OnLobbyReady?.Invoke(this);
+        }
     }
 
     private void HandleFormationUpdated(PlayerFormationDocument _) => RefreshLobbyDisplay();
     private void HandleHeroesUpdated(PlayerHeroesDocument _) => RefreshLobbyDisplay();
     private void HandleEquipmentsUpdated(PlayerEquipmentsDocument _) => RefreshLobbyDisplay();
+    private void HandleProgressUpdated(PlayerProgressDocument _) => NotifyLobbyReadyIfVisible();
     private void HandleMailboxUpdated() => UpdateLetterNotificationBadge();
 
     private void UpdateLetterNotificationBadge()
@@ -505,6 +557,7 @@ public class LobbySceneController : MonoBehaviour
         if (view == null || view.PanelHero == null) return;
         view.HideOtherSubPanels(view.PanelHero);
         OpenHeroPanelInternal();
+        OnSubPanelOpened?.Invoke("hero");
     }
 
     private void HandleOpenHeroPanelOverlay()
@@ -538,7 +591,20 @@ public class LobbySceneController : MonoBehaviour
     {
         if (view == null || view.PanelInventory == null) return;
         view.HideOtherSubPanels(view.PanelInventory);
+        OpenInventoryPanelInternal();
+        OnSubPanelOpened?.Invoke("inventory");
+    }
 
+    private void HandleOpenInventoryPanelOverlay()
+    {
+        if (view == null || view.PanelInventory == null) return;
+        // Giữ nguyên Panel hiện tại (như PanelSelectBattle / PanelStory / PanelBattleArena), chỉ đưa PanelInventory lên lớp trên cùng
+        view.PanelInventory.transform.SetAsLastSibling();
+        OpenInventoryPanelInternal();
+    }
+
+    private void OpenInventoryPanelInternal()
+    {
         bool wasActive = view.PanelInventory.activeSelf;
         view.PanelInventory.SetActive(true);
         if (wasActive)
@@ -561,6 +627,7 @@ public class LobbySceneController : MonoBehaviour
         if (view == null || view.PanelEquipment == null) return;
         view.HideOtherSubPanels(view.PanelEquipment);
         OpenEquipmentPanelInternal();
+        OnSubPanelOpened?.Invoke("equipment");
     }
 
     private void HandleOpenEquipmentPanelOverlay()
@@ -651,6 +718,7 @@ public class LobbySceneController : MonoBehaviour
         {
             view.PanelShop.SetActive(true);
         }
+        OnSubPanelOpened?.Invoke("shop");
     }
 
     private void HandleCloseShopPanel()
@@ -667,6 +735,163 @@ public class LobbySceneController : MonoBehaviour
             view.PanelShop.SetActive(false);
         }
         RefreshLobbyDisplay();
+    }
+
+    private LeaderboardPanelController ConfigureLeaderboardPanel(bool hideIfInactive)
+    {
+        if (view == null || view.PanelLeaderboard == null) return null;
+
+        var lbView = view.PanelLeaderboard.GetComponent<LeaderboardPanelView>()
+                  ?? view.PanelLeaderboard.AddComponent<LeaderboardPanelView>();
+        var lbCtrl = view.PanelLeaderboard.GetComponent<LeaderboardPanelController>()
+                  ?? view.PanelLeaderboard.GetComponentInChildren<LeaderboardPanelController>(true)
+                  ?? view.PanelLeaderboard.AddComponent<LeaderboardPanelController>();
+
+        lbCtrl.SetView(lbView);
+        lbCtrl.OnCloseRequested -= HandleCloseLeaderboardPanel;
+        lbCtrl.OnCloseRequested += HandleCloseLeaderboardPanel;
+        lbCtrl.OnInspectPlayerRequested -= HandleInspectLeaderboardPlayer;
+        lbCtrl.OnInspectPlayerRequested += HandleInspectLeaderboardPlayer;
+
+        if (hideIfInactive && view.PanelLeaderboard.activeSelf)
+        {
+            view.PanelLeaderboard.SetActive(false);
+        }
+
+        return lbCtrl;
+    }
+
+    private void HandleOpenLeaderboardPanel()
+    {
+        if (view == null) return;
+
+        if (view.PanelLeaderboard == null)
+        {
+            GameObject built = LeaderboardUiFactory.BuildPanelHierarchy(view.transform, null);
+            if (built != null)
+            {
+                view.SetPanelLeaderboard(built);
+            }
+        }
+
+        if (view.PanelLeaderboard == null) return;
+
+        view.HideOtherSubPanels(view.PanelLeaderboard);
+        var controller = ConfigureLeaderboardPanel(hideIfInactive: false);
+        if (controller != null)
+        {
+            controller.OpenLeaderboard(LeaderboardCategory.CombatPower);
+        }
+        else
+        {
+            view.PanelLeaderboard.SetActive(true);
+        }
+        OnSubPanelOpened?.Invoke("leaderboard");
+    }
+
+    private void HandleCloseLeaderboardPanel()
+    {
+        if (view == null || view.PanelLeaderboard == null) return;
+        var controller = view.PanelLeaderboard.GetComponent<LeaderboardPanelController>()
+                      ?? view.PanelLeaderboard.GetComponentInChildren<LeaderboardPanelController>(true);
+        if (controller != null)
+        {
+            controller.CloseLeaderboard();
+        }
+        else
+        {
+            view.PanelLeaderboard.SetActive(false);
+        }
+        RefreshLobbyDisplay();
+    }
+
+    private void HandleInspectLeaderboardPlayer(string targetUserId, string playerName)
+    {
+        if (string.IsNullOrWhiteSpace(targetUserId)) return;
+
+        string myUid = PlayerDataManager.Instance != null ? PlayerDataManager.Instance.CurrentUserId : "";
+        if (!string.IsNullOrEmpty(myUid) && string.Equals(targetUserId, myUid, System.StringComparison.Ordinal))
+        {
+            OpenCurrentPlayerProfile();
+        }
+        else
+        {
+            OpenPlayerProfile(targetUserId, playerName);
+        }
+    }
+
+    private AccountProfileController ConfigureAccountProfilePanel(bool hideIfInactive)
+    {
+        if (view == null || view.PanelAccountProfile == null) return null;
+
+        var accView = view.PanelAccountProfile.GetComponent<AccountProfileView>()
+                   ?? view.PanelAccountProfile.AddComponent<AccountProfileView>();
+        var accCtrl = view.PanelAccountProfile.GetComponent<AccountProfileController>()
+                   ?? view.PanelAccountProfile.GetComponentInChildren<AccountProfileController>(true)
+                   ?? view.PanelAccountProfile.AddComponent<AccountProfileController>();
+
+        accCtrl.SetView(accView);
+        accCtrl.SetFallbackAvatarSprite(view.GetLobbyAvatarSprite());
+        accCtrl.OnCloseRequested -= HandleCloseAccountProfilePanel;
+        accCtrl.OnCloseRequested += HandleCloseAccountProfilePanel;
+        accCtrl.OnOpenFullInspectRequested -= HandleOpenFullInspectFromAccountProfile;
+        accCtrl.OnOpenFullInspectRequested += HandleOpenFullInspectFromAccountProfile;
+
+        if (hideIfInactive && view.PanelAccountProfile.activeSelf)
+        {
+            view.PanelAccountProfile.SetActive(false);
+        }
+
+        return accCtrl;
+    }
+
+    private void HandleOpenAccountProfilePanel()
+    {
+        if (view == null) return;
+
+        if (view.PanelAccountProfile == null)
+        {
+            GameObject built = AccountProfileUiFactory.BuildPanelHierarchy(view.transform);
+            if (built != null)
+            {
+                view.SetPanelAccountProfile(built);
+            }
+        }
+
+        if (view.PanelAccountProfile == null) return;
+
+        view.HideOtherSubPanels(view.PanelAccountProfile);
+        var controller = ConfigureAccountProfilePanel(hideIfInactive: false);
+        if (controller != null)
+        {
+            controller.OpenPanel(view.GetLobbyAvatarSprite());
+        }
+        else
+        {
+            view.PanelAccountProfile.SetActive(true);
+        }
+        OnSubPanelOpened?.Invoke("account_profile");
+    }
+
+    private void HandleCloseAccountProfilePanel()
+    {
+        if (view == null || view.PanelAccountProfile == null) return;
+        var controller = view.PanelAccountProfile.GetComponent<AccountProfileController>()
+                      ?? view.PanelAccountProfile.GetComponentInChildren<AccountProfileController>(true);
+        if (controller != null)
+        {
+            controller.ClosePanel();
+        }
+        else
+        {
+            view.PanelAccountProfile.SetActive(false);
+        }
+        RefreshLobbyDisplay();
+    }
+
+    private void HandleOpenFullInspectFromAccountProfile()
+    {
+        OpenCurrentPlayerProfile();
     }
 
     // ── API Mở Hồ Sơ Người Chơi Tổng Quát (Chờ gắn nút điều hướng sau) ──
@@ -712,5 +937,72 @@ public class LobbySceneController : MonoBehaviour
         {
             view.PanelPlayerProfile.SetActive(false);
         }
+    }
+
+    private void NotifyLobbyReadyIfVisible()
+    {
+        if (this == null) return;
+        if (IsLobbyVisibleAndReady())
+        {
+            TryOpenStoryFirstForNewPlayer();
+            OnLobbyReady?.Invoke(this);
+        }
+    }
+
+    public void CloseAllOverlayPanels()
+    {
+        EnsureView();
+        if (view == null) return;
+        view.HideOtherSubPanels(null);
+        RefreshLobbyDisplay();
+    }
+
+    private bool IsLobbyVisibleAndReady()
+    {
+        if (!isActiveAndEnabled || !gameObject.activeInHierarchy) return false;
+        if (AdditiveSceneNavigator.Instance != null && AdditiveSceneNavigator.Instance.IsPreloading) return false;
+
+        Scene loadingScene = SceneManager.GetSceneByName("LoadingScene");
+        if (loadingScene.isLoaded && SceneManager.GetActiveScene() == loadingScene)
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    public bool OpenStoryPanelDirect(int chapterNumber = 1, string preferredStageId = null)
+    {
+        EnsureView();
+        EnsureSubPanelsConfigured();
+        if (view == null || view.PanelSelectBattle == null) return false;
+
+        view.HideOtherSubPanels(view.PanelSelectBattle);
+
+        var selectBattleCtrl = view.PanelSelectBattle.GetComponent<SelectBattlePanelController>()
+                            ?? view.PanelSelectBattle.GetComponentInChildren<SelectBattlePanelController>(true);
+        if (selectBattleCtrl != null)
+        {
+            selectBattleCtrl.OpenPanel(openStoryDirectly: true, chapterNumber: Mathf.Max(1, chapterNumber), preferredStageId: preferredStageId);
+        }
+        else
+        {
+            view.PanelSelectBattle.SetActive(true);
+        }
+
+        return true;
+    }
+
+    private void TryOpenStoryFirstForNewPlayer()
+    {
+        if (hasAutoOpenedNewPlayerStory) return;
+        if (!IsLobbyVisibleAndReady()) return;
+        if (view == null || view.PanelSelectBattle == null || view.HasAnyOpenOverlayPanel()) return;
+
+        var mgr = PlayerDataManager.Instance;
+        if (mgr == null || !mgr.IsDataLoaded || mgr.Profile == null) return;
+        if (mgr.Profile.RenameCount > 0) return;
+
+        hasAutoOpenedNewPlayerStory = OpenStoryPanelDirect(1);
     }
 }

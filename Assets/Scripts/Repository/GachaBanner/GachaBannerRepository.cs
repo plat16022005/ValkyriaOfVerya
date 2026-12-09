@@ -22,6 +22,7 @@ public class GachaBannerRepository : IGachaBannerRepository
         public string seasonId;
         public string bannerId;
         public int rollCount;
+        public bool isTutorialRoll;
     }
 
     [Serializable]
@@ -245,14 +246,15 @@ public class GachaBannerRepository : IGachaBannerRepository
     /// <summary>
     /// Gửi yêu cầu quay Gacha tới Cloud Function 'rollHeroGacha' (Server-Authoritative Transaction).
     /// </summary>
-    public void RollHeroGacha(string serverId, string seasonId, string bannerId, int rollCount, Action<GachaRollOutcome> onSuccess, Action<string> onFailure)
+    public void RollHeroGacha(string serverId, string seasonId, string bannerId, int rollCount, Action<GachaRollOutcome> onSuccess, Action<string> onFailure, bool isTutorialRoll = false)
     {
         var payload = new RollHeroGachaPayload
         {
             serverId = string.IsNullOrEmpty(serverId) ? "server-1" : serverId,
             seasonId = seasonId ?? "",
             bannerId = bannerId ?? "",
-            rollCount = rollCount
+            rollCount = rollCount,
+            isTutorialRoll = isTutorialRoll
         };
 
         string json = JsonUtility.ToJson(payload);

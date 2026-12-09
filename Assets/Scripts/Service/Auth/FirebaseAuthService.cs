@@ -34,6 +34,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
 
     public FirebaseAuth Auth => FirebaseAuth.DefaultInstance;
     public FirebaseUser CurrentUser => Auth != null ? Auth.CurrentUser : null;
+    public bool IsCurrentUserAnonymous => CurrentUser != null && CurrentUser.IsAnonymous;
 
     // ── Events ──────────────────────────────────────────────────────────────
     /// <summary>
@@ -372,6 +373,114 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
         });
     }
 
+    // ── Public API: Link Anonymous (Guest) Account ─────────────────────────
+
+    public void LinkAnonymousWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        LinkCurrentUserWithCredential(
+            EmailAuthProvider.GetCredential(email, password),
+            providerLabel: "Email",
+            fallbackEmail: email,
+            onSuccess: onSuccess,
+            onFailure: onFailure);
+    }
+
+    public void LinkAnonymousWithGoogle(string idToken, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
+        if (string.IsNullOrEmpty(idToken))
+        {
+            onFailure?.Invoke("Không nhận được Google ID Token.");
+            return;
+        }
+
+        LinkCurrentUserWithCredential(
+            GoogleAuthProvider.GetCredential(idToken, null),
+            providerLabel: "Google",
+            fallbackEmail: "",
+            onSuccess: onSuccess,
+            onFailure: onFailure);
+    }
+
+    private void LinkCurrentUserWithCredential(
+        Credential credential,
+        string providerLabel,
+        string fallbackEmail,
+        Action<FirebaseUser> onSuccess,
+        Action<string> onFailure)
+    {
+        if (Auth == null || Auth.CurrentUser == null)
+        {
+            onFailure?.Invoke("Không tìm thấy phiên đăng nhập hiện tại.");
+            return;
+        }
+
+        FirebaseUser user = Auth.CurrentUser;
+        if (!user.IsAnonymous)
+        {
+            onFailure?.Invoke("Tài khoản này đã được liên kết trước đó.");
+            return;
+        }
+
+        user.LinkWithCredentialAsync(credential).ContinueWithOnMainThread(linkTask =>
+        {
+            if (linkTask.IsCanceled)
+            {
+                onFailure?.Invoke("Thao tác liên kết tài khoản đã bị hủy.");
+                return;
+            }
+            if (linkTask.IsFaulted)
+            {
+                string message = GetVietnameseErrorMessage(linkTask.Exception);
+                Debug.LogWarning($"[FirebaseAuthService] LinkWithCredential ({providerLabel}) failed: {message}");
+                onFailure?.Invoke(message);
+                return;
+            }
+
+            FirebaseUser linkedUser = linkTask.Result != null && linkTask.Result.User != null
+                ? linkTask.Result.User
+                : Auth.CurrentUser;
+
+            if (linkedUser == null)
+            {
+                onFailure?.Invoke("Liên kết thành công nhưng không đọc được thông tin tài khoản.");
+                return;
+            }
+
+            linkedUser.ReloadAsync().ContinueWithOnMainThread(_ =>
+            {
+                linkedUser.TokenAsync(true).ContinueWithOnMainThread(__ =>
+                {
+                    FirebaseUser refreshedUser = Auth.CurrentUser ?? linkedUser;
+                    string resolvedEmail = !string.IsNullOrEmpty(refreshedUser.Email) ? refreshedUser.Email : (fallbackEmail ?? "");
+                    UserProfile cachedUserProfile = UserRepository.Instance != null ? UserRepository.Instance.CurrentProfile : null;
+                    string displayName = !string.IsNullOrEmpty(refreshedUser.DisplayName)
+                        ? refreshedUser.DisplayName
+                        : (cachedUserProfile != null && !string.IsNullOrEmpty(cachedUserProfile.Username)
+                            ? cachedUserProfile.Username
+                            : (!string.IsNullOrEmpty(resolvedEmail) ? resolvedEmail : "Player"));
+
+                    EnsureUserRepository().SaveUserProfile(
+                        refreshedUser.UserId,
+                        displayName,
+                        resolvedEmail,
+                        onSuccess: () =>
+                        {
+                            EnsureUserRepository().GetUserProfile(
+                                refreshedUser.UserId,
+                                ___ => onSuccess?.Invoke(refreshedUser),
+                                ___ => onSuccess?.Invoke(refreshedUser));
+                        },
+                        onFailure: saveErr =>
+                        {
+                            Debug.LogWarning($"[FirebaseAuthService] Đã liên kết Auth ({providerLabel}) nhưng đồng bộ Firestore cảnh báo: {saveErr}");
+                            onSuccess?.Invoke(refreshedUser);
+                        },
+                        provider: providerLabel);
+                });
+            });
+        });
+    }
+
     // ── Public API: Sign Out ─────────────────────────────────────────────────
 
     public void SignOut()
@@ -406,6 +515,12 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     return "Tài khoản này đã bị khóa.";
                 case AuthError.EmailAlreadyInUse:
                     return "Địa chỉ Email này đã được sử dụng bởi một tài khoản khác.";
+                case AuthError.CredentialAlreadyInUse:
+                    return "Tài khoản này đã được liên kết với một người chơi khác.";
+                case AuthError.ProviderAlreadyLinked:
+                    return "Tài khoản hiện tại đã liên kết phương thức đăng nhập này rồi.";
+                case AuthError.RequiresRecentLogin:
+                    return "Phiên đăng nhập đã cũ. Vui lòng đăng nhập lại rồi thử liên kết.";
                 case AuthError.WeakPassword:
                     return "Mật khẩu quá yếu (yêu cầu ít nhất 6 ký tự).";
                 case AuthError.TooManyRequests:

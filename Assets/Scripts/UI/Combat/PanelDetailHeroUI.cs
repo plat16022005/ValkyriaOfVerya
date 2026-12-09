@@ -80,6 +80,11 @@ public class PanelDetailHeroUI : MonoBehaviour
     public HeroCombatController CurrentCombatController { get; private set; }
     public HeroStats CurrentStats { get; private set; }
 
+    public static event Action<PanelDetailHeroUI> OnPanelOpened;
+    public static event Action<PanelDetailHeroUI> OnPanelClosed;
+
+    public Button BackButton => backButton;
+
     private readonly List<GameObject> spawnedEffectCards = new List<GameObject>();
 
     private void Awake()
@@ -146,8 +151,10 @@ public class PanelDetailHeroUI : MonoBehaviour
         panelRoot.SetActive(true);
 
         AutoFindBindings();
+        SetupButtonListeners();
         RefreshUI();
         SubscribeToCombatEvents();
+        OnPanelOpened?.Invoke(this);
     }
 
     /// <summary>
@@ -160,6 +167,7 @@ public class PanelDetailHeroUI : MonoBehaviour
         {
             panelRoot.SetActive(false);
         }
+        OnPanelClosed?.Invoke(this);
     }
 
     /// <summary>

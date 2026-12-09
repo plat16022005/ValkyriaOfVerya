@@ -17,9 +17,13 @@ const {
   MAX_STAR,
   clampStar,
   stripHeroPrefix,
+  getBaseShardUnit,
   getShardCostToNextStar,
 } = require("../shared/heroStar");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {
+  syncPlayerLeaderboardSummary,
+} = require("../leaderboard/leaderboardSync");
 
 /**
  * Kiểm tra đăng nhập, tách heroId và resolve Shard DB từ request onCall.
@@ -155,6 +159,7 @@ exports.promoteHeroQuality = onCall(async (request) => {
   );
 
   try {
+    let syncDocs = null;
     const result = await shardDb.runTransaction(async (transaction) => {
       const heroesSnap = await transaction.get(refs.heroesRef);
       if (!heroesSnap.exists) {
@@ -207,6 +212,14 @@ exports.promoteHeroQuality = onCall(async (request) => {
           formationSnap,
           equipmentsData,
       );
+
+      syncDocs = {
+        heroes: Object.assign({}, heroesData, {
+          [heroId]: Object.assign({}, hero, {Quality: newQuality}),
+        }),
+        equipments: equipmentsData,
+        formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+      };
 
       transaction.update(refs.heroesRef, {
         [`${heroId}.Quality`]: newQuality,
@@ -270,6 +283,10 @@ exports.promoteHeroQuality = onCall(async (request) => {
       };
     });
 
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, syncDocs, {
+      serverId,
+    });
+
     logger.info(
         `[promoteHeroQuality] UID ${callerUid} (${serverId}) tăng phẩm ` +
         `${heroId}: ${result.oldQuality} -> ${result.newQuality} ` +
@@ -318,6 +335,7 @@ exports.promoteHeroStar = onCall(async (request) => {
       );
     }
 
+    let syncDocs = null;
     const result = await shardDb.runTransaction(async (transaction) => {
       const heroesSnap = await transaction.get(refs.heroesRef);
       if (!heroesSnap.exists) {
@@ -368,6 +386,14 @@ exports.promoteHeroStar = onCall(async (request) => {
           formationSnap,
           equipmentsData,
       );
+
+      syncDocs = {
+        heroes: Object.assign({}, heroesData, {
+          [heroId]: Object.assign({}, hero, {Star: newStar}),
+        }),
+        equipments: equipmentsData,
+        formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+      };
 
       transaction.update(refs.heroesRef, {
         [`${heroId}.Star`]: newStar,
@@ -423,6 +449,10 @@ exports.promoteHeroStar = onCall(async (request) => {
       };
     });
 
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, syncDocs, {
+      serverId,
+    });
+
     logger.info(
         `[promoteHeroStar] UID ${callerUid} (${serverId}) tăng sao ` +
         `${heroId}: ${result.oldStar} -> ${result.newStar} ` +
@@ -436,6 +466,213 @@ exports.promoteHeroStar = onCall(async (request) => {
     };
   } catch (err) {
     logger.error(`[promoteHeroStar] Lỗi: ${err.message}`);
+    if (err instanceof HttpsError) throw err;
+    throw new HttpsError("internal", err.message);
+  }
+});
+
+/**
+ * Ghép đủ số lượng Mảnh Tướng trong túi đồ để triệu hồi/mở khóa Tướng mới.
+ * Nếu người chơi đã sở hữu Tướng mục tiêu thì từ chối (dùng mảnh để Tăng Sao).
+ */
+exports.summonHeroFromShard = onCall(async (request) => {
+  if (!request.auth || !request.auth.uid) {
+    throw new HttpsError(
+        "unauthenticated",
+        "Yêu cầu đăng nhập trước khi ghép mảnh tướng.",
+    );
+  }
+
+  const callerUid = request.auth.uid;
+  const data = request.data || {};
+  const shardItemId = String(data.shardItemId || "").trim();
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(shardItemId)) {
+    throw new HttpsError("invalid-argument", "Mã mảnh tướng không hợp lệ.");
+  }
+
+  const {serverId, shardDb} = await resolveShard(data.serverId);
+
+  try {
+    const shardSnap = await admin.firestore()
+        .collection("ItemConfigs")
+        .doc(shardItemId)
+        .get();
+    if (!shardSnap.exists) {
+      throw new HttpsError(
+          "not-found",
+          `Không tìm thấy cấu hình mảnh '${shardItemId}'.`,
+      );
+    }
+
+    const shardCfg = shardSnap.data() || {};
+    if (Number(shardCfg.Type) !== 3) {
+      throw new HttpsError(
+          "failed-precondition",
+          "Vật phẩm này không phải là mảnh tướng.",
+      );
+    }
+
+    let targetHeroId = String(shardCfg.TargetHeroId || "").trim();
+    if (!targetHeroId) {
+      if (shardItemId.startsWith("shard_hero_")) {
+        targetHeroId = `hero_${shardItemId.slice("shard_hero_".length)}`;
+      } else if (shardItemId.startsWith("shard_")) {
+        targetHeroId = `hero_${shardItemId.slice("shard_".length)}`;
+      }
+    }
+    if (!targetHeroId) {
+      throw new HttpsError(
+          "failed-precondition",
+          "Mảnh tướng chưa liên kết với tướng mục tiêu.",
+      );
+    }
+
+    const heroCfg = await loadHeroConfig(targetHeroId);
+    if (!heroCfg) {
+      throw new HttpsError(
+          "not-found",
+          `Không tìm thấy cấu hình tướng '${targetHeroId}'.`,
+      );
+    }
+
+    const requiredShards = getBaseShardUnit(heroCfg, shardCfg);
+    if (requiredShards <= 0) {
+      throw new HttpsError(
+          "failed-precondition",
+          "Số lượng mảnh yêu cầu không hợp lệ.",
+      );
+    }
+
+    const userDataCol = shardDb
+        .collection("Users")
+        .doc(callerUid)
+        .collection("UserData");
+    const refs = {
+      heroesRef: userDataCol.doc("Heroes"),
+      invRef: userDataCol.doc("Inventory"),
+      equipRef: userDataCol.doc("Equipments"),
+      formationRef: userDataCol.doc("Formation"),
+    };
+
+    let syncDocs = null;
+    const result = await shardDb.runTransaction(async (transaction) => {
+      const [heroesSnap, invSnap, equipSnap, formationSnap] = await Promise.all([
+        transaction.get(refs.heroesRef),
+        transaction.get(refs.invRef),
+        transaction.get(refs.equipRef),
+        transaction.get(refs.formationRef),
+      ]);
+
+      if (!invSnap.exists) {
+        throw new HttpsError("not-found", "Không tìm thấy kho đồ.");
+      }
+
+      const heroesData = heroesSnap.exists ? (heroesSnap.data() || {}) : {};
+      const targetBareKey = stripHeroPrefix(targetHeroId);
+      const alreadyOwned = Object.keys(heroesData).some(
+          (k) => stripHeroPrefix(k) === targetBareKey,
+      );
+      if (alreadyOwned) {
+        throw new HttpsError(
+            "failed-precondition",
+            "Bạn đã sở hữu tướng này rồi. Hãy dùng mảnh để Tăng Sao!",
+        );
+      }
+
+      const invData = invSnap.data() || {};
+      const currentShards = Number(invData[shardItemId]) || 0;
+      if (currentShards < requiredShards) {
+        throw new HttpsError(
+            "failed-precondition",
+            `Không đủ mảnh tướng ` +
+            `(Hiện có: ${currentShards}, cần: ${requiredShards}).`,
+        );
+      }
+
+      const remainingShardQty = currentShards - requiredShards;
+      const newHero = {
+        HeroId: targetHeroId,
+        Level: 1,
+        Star: 1,
+        Quality: 0,
+        Exp: 0,
+        SkillLvs: [1, 1, 1],
+        EquippedItemIds: [],
+      };
+
+      if (heroesSnap.exists) {
+        transaction.update(refs.heroesRef, {[targetHeroId]: newHero});
+      } else {
+        transaction.set(refs.heroesRef, {[targetHeroId]: newHero});
+      }
+
+      transaction.update(refs.invRef, {
+        [shardItemId]: remainingShardQty > 0 ?
+          remainingShardQty : FieldValue.delete(),
+      });
+
+      const equipmentsData = equipSnap.exists ? (equipSnap.data() || {}) : {};
+      const formationData = formationSnap.exists ?
+        (formationSnap.data() || {}) : {};
+      syncDocs = {
+        heroes: Object.assign({}, heroesData, {[targetHeroId]: newHero}),
+        equipments: equipmentsData,
+        formation: formationData,
+      };
+
+      const heroName = (heroCfg && heroCfg.HeroName) || targetHeroId;
+      recordPlayerActivityInTx(transaction, shardDb, callerUid, {
+        serverId,
+        category: "HERO",
+        action: "SUMMON_HERO_FROM_SHARD",
+        summary:
+          `Ghép ${requiredShards}x ${shardCfg.Name || shardItemId} ` +
+          `nhận tướng ${heroName}`,
+        itemsDelta: {
+          Consumed: [
+            {
+              ItemId: shardItemId,
+              ItemName: (shardCfg && shardCfg.Name) || shardItemId,
+              Quantity: requiredShards,
+            },
+          ],
+          Rewarded: [],
+        },
+        metadata: {
+          heroId: targetHeroId,
+          heroName,
+          shardItemId,
+          shardsUsed: requiredShards,
+          remainingShardQty,
+        },
+      });
+
+      return {
+        heroId: targetHeroId,
+        heroName,
+        shardItemId,
+        shardsUsed: requiredShards,
+        remainingShardQty,
+        hero: newHero,
+      };
+    });
+
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, syncDocs, {
+      serverId,
+    });
+
+    logger.info(
+        `[summonHeroFromShard] UID ${callerUid} (${serverId}) ghép thành công ` +
+        `${result.heroId} (-${result.shardsUsed} ${shardItemId})`,
+    );
+
+    return {
+      success: true,
+      message: `Ghép thành công tướng ${result.heroName}!`,
+      data: result,
+    };
+  } catch (err) {
+    logger.error(`[summonHeroFromShard] Lỗi: ${err.message}`);
     if (err instanceof HttpsError) throw err;
     throw new HttpsError("internal", err.message);
   }

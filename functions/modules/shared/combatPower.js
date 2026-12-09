@@ -20,26 +20,73 @@ const {
  * Speed/CritRate/CritDamage cộng thẳng bonus từ bậc Sao và Trang bị.
  */
 const FALLBACK_HERO_CP = 1000;
+const HERO_CONFIG_TTL_MS = 5 * 60 * 1000;
+
+let cachedHeroConfigMap = null;
+let cachedHeroConfigAt = 0;
 
 /**
- * Tra cứu cấu hình tướng trên Database default (HeroConfigs).
- * Thử docId nguyên bản, sau đó thử bỏ/đắp tiền tố "hero_".
+ * Nạp và cache toàn bộ HeroConfigs trong RAM 5 phút để dùng chung cho tính Lực chiến và BXH.
+ * @return {Promise<Map<string, object>>} Map tra cứu theo nhiều biến thể heroId
+ */
+async function getCachedHeroConfigMap() {
+  const now = Date.now();
+  if (cachedHeroConfigMap && now - cachedHeroConfigAt < HERO_CONFIG_TTL_MS) {
+    return cachedHeroConfigMap;
+  }
+
+  const map = new Map();
+  const snap = await admin.firestore().collection("HeroConfigs").get();
+  snap.forEach((doc) => {
+    const cfg = doc.data() || {};
+    const keys = [
+      doc.id,
+      cfg.HeroId,
+      cfg.heroId,
+    ];
+    for (let i = 0; i < keys.length; i++) {
+      const k = String(keys[i] || "").trim();
+      if (!k) continue;
+      const lower = k.toLowerCase();
+      const stripped = lower.replace(/^hero_/, "");
+      if (!map.has(lower)) map.set(lower, cfg);
+      if (stripped && !map.has(stripped)) map.set(stripped, cfg);
+      if (stripped && !map.has(`hero_${stripped}`)) {
+        map.set(`hero_${stripped}`, cfg);
+      }
+    }
+  });
+
+  cachedHeroConfigMap = map;
+  cachedHeroConfigAt = now;
+  return map;
+}
+
+/**
+ * Tra cứu HeroConfig từ Map đã nạp sẵn.
+ * @param {Map<string, object>} configMap Map HeroConfigs
+ * @param {string} heroId Mã tướng
+ * @return {object|null} Cấu hình tướng hoặc null
+ */
+function findHeroCfg(configMap, heroId) {
+  if (!configMap || !heroId) return null;
+  const lower = String(heroId).trim().toLowerCase();
+  if (configMap.has(lower)) return configMap.get(lower);
+  const stripped = lower.replace(/^hero_/, "");
+  if (configMap.has(stripped)) return configMap.get(stripped);
+  if (configMap.has(`hero_${stripped}`)) return configMap.get(`hero_${stripped}`);
+  return null;
+}
+
+/**
+ * Tra cứu cấu hình tướng từ RAM cache HeroConfigs (0 read khi còn TTL).
  * @param {string} heroId Mã tướng
  * @return {Promise<object|null>} Dữ liệu cấu hình hoặc null
  */
 async function loadHeroConfig(heroId) {
-  const col = admin.firestore().collection("HeroConfigs");
-  const stripped = heroId.replace(/^hero_/, "");
-  const candidates = [heroId, stripped, `hero_${stripped}`];
-  const tried = new Set();
-
-  for (const id of candidates) {
-    if (!id || tried.has(id)) continue;
-    tried.add(id);
-    const snap = await col.doc(id).get();
-    if (snap.exists) return snap.data();
-  }
-  return null;
+  if (!heroId) return null;
+  const configMap = await getCachedHeroConfigMap();
+  return findHeroCfg(configMap, heroId);
 }
 
 /**
@@ -124,11 +171,12 @@ function extractActiveHeroIds(formationData) {
  */
 async function computeTeamCombatPower(heroIds, heroesData, equipmentsData) {
   const equipments = equipmentsData || {};
+  const configMap = await getCachedHeroConfigMap();
 
   let total = 0;
   for (const heroId of heroIds) {
     const hero = heroesData[heroId] || {};
-    const cfg = await loadHeroConfig(heroId);
+    const cfg = findHeroCfg(configMap, heroId);
     const bonus = sumEquippedBonus(hero, equipments);
     total += computeHeroCombatPower(hero, cfg, bonus);
   }
@@ -140,4 +188,6 @@ module.exports = {
   computeTeamCombatPower,
   extractActiveHeroIds,
   loadHeroConfig,
+  getCachedHeroConfigMap,
+  findHeroCfg,
 };

@@ -30,6 +30,9 @@ public class BattleSkipController : MonoBehaviour
     [Header("── Dịch Vụ Mô Phỏng Bỏ Qua Trận Đấu (Skip Service) ──")]
     private IBattleSkipService skipService = new BattleSkipService();
     private bool isExecutingSkip = false;
+    private bool isLocked = false;
+
+    public bool IsLocked => isLocked;
 
     /// <summary>
     /// Dịch vụ tính toán mô phỏng ngầm kết quả trận đấu.
@@ -85,7 +88,7 @@ public class BattleSkipController : MonoBehaviour
 
     private void Update()
     {
-        if (skipHotkey != KeyCode.None && Input.GetKeyDown(skipHotkey))
+        if (!isLocked && skipHotkey != KeyCode.None && Input.GetKeyDown(skipHotkey))
         {
             ExecuteSkip();
         }
@@ -104,13 +107,39 @@ public class BattleSkipController : MonoBehaviour
         }
     }
 
+    public void SetLocked(bool locked)
+    {
+        isLocked = locked;
+        EnsureReferences();
+
+        if (actionButton != null)
+        {
+            actionButton.SetLocked(locked);
+        }
+
+        if (uiButton != null)
+        {
+            uiButton.interactable = !locked;
+        }
+    }
+
     private void HandleButtonClick()
     {
+        if (isLocked) return;
         ExecuteSkip();
     }
 
     private void HandleActionButtonToggleChanged(bool isOn)
     {
+        if (isLocked)
+        {
+            if (actionButton != null && actionButton.IsOn)
+            {
+                actionButton.SetOn(false, notify: false);
+            }
+            return;
+        }
+
         if (isOn && !isExecutingSkip)
         {
             ExecuteSkip();
@@ -122,7 +151,7 @@ public class BattleSkipController : MonoBehaviour
     /// </summary>
     public void ExecuteSkip()
     {
-        if (isExecutingSkip) return;
+        if (isLocked || isExecutingSkip) return;
 
         var battleCtrl = CombatBattleController.Instance;
         if (battleCtrl == null || battleCtrl.BattleManager == null)

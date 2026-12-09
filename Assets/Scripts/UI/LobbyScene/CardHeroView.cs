@@ -22,6 +22,7 @@ public class CardHeroView : MonoBehaviour
     [SerializeField] private Button clickButton;
 
     public HeroDisplayData Data { get; private set; }
+    public Button ClickButton => clickButton;
     private Action<HeroDisplayData> onSelectCallback;
     private bool suppressSelectionCallback;
 

@@ -128,6 +128,7 @@ public class HeroRosterView : MonoBehaviour
     private bool hasInitializedStatsInfoState = false;
 
     public Button OffPanelButton => offPanelButton;
+    public Button HeroDetailButton => heroDetailButton;
     public GameObject PanelRoot => panelRoot != null ? panelRoot : gameObject;
     public HeroLevelUpView LevelUpView => levelUpView;
     public GameObject PaneHeroHudRoot => paneHeroHudRoot;
@@ -135,6 +136,24 @@ public class HeroRosterView : MonoBehaviour
 
     public event Action OnOpenLevelUpRequested;
     public event Action OnStatsInfoToggleRequested;
+    public event Action OnCardsPopulated;
+
+    public Button GetHeroCardButton(string heroId)
+    {
+        if (string.IsNullOrWhiteSpace(heroId)) return null;
+        string clean = heroId.Trim();
+        for (int i = 0; i < spawnedCards.Count; i++)
+        {
+            var card = spawnedCards[i];
+            if (card != null &&
+                card.Data != null &&
+                string.Equals(card.Data.HeroId, clean, StringComparison.OrdinalIgnoreCase))
+            {
+                return card.ClickButton != null ? card.ClickButton : card.GetComponentInChildren<Button>(true);
+            }
+        }
+        return null;
+    }
 
     private void Awake()
     {
@@ -769,6 +788,7 @@ public class HeroRosterView : MonoBehaviour
         }
 
         Debug.Log($"[HeroRosterView] Đã nạp thành công {spawnedCards.Count} thẻ Tướng vào Content.");
+        OnCardsPopulated?.Invoke();
         return spawnedCards;
     }
 

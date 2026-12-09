@@ -31,6 +31,8 @@ const giftcode = require("./modules/giftcode/giftcodeController");
 const activityLog = require("./modules/log/logController");
 const arena = require("./modules/arena/arenaController");
 const shop = require("./modules/shop/shopController");
+const leaderboard = require("./modules/leaderboard/leaderboardController");
+const tutorial = require("./modules/tutorial/tutorialController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -66,6 +68,7 @@ exports.onUserRoleChanged = user.onUserRoleChanged;
 exports.getInitialUserData = user.getInitialUserData;
 exports.saveUserFormation = user.saveUserFormation;
 exports.getPlayerFullProfile = user.getPlayerFullProfile;
+exports.setPlayerInGameName = user.setPlayerInGameName;
 
 // [Quản Lý Máy Chủ Gameplay (Multi-Database Shards) & Security Rules]
 exports.createNewServer = server.createNewServer;
@@ -92,6 +95,7 @@ exports.seedEquipmentConfigs = equipment.seedEquipmentConfigs;
 // [Tính năng Nâng Cấp & Phẩm Chất Tướng: Hero Progression]
 exports.promoteHeroQuality = hero.promoteHeroQuality;
 exports.promoteHeroStar = hero.promoteHeroStar;
+exports.summonHeroFromShard = hero.summonHeroFromShard;
 
 // [Tính năng Hòm Thư Hệ Thống & Nhận Quà Đền Bù: Hybrid Mailbox]
 exports.getPlayerMailbox = mail.getPlayerMailbox;
@@ -115,5 +119,14 @@ exports.getArenaPlayerProfile = arena.getArenaPlayerProfile;
 // [Tính năng Cửa Hàng (Shop): Danh mục mặt hàng & Giao dịch nguyên tử]
 exports.getShopCatalog = shop.getShopCatalog;
 exports.purchaseShopItem = shop.purchaseShopItem;
+
+// [Tính năng Bảng Xếp Hạng (Leaderboard): Cấp, Lực Chiến, Cốt Truyện, Đấu Trường, Valkyria]
+exports.getLeaderboard = leaderboard.getLeaderboard;
+exports.rebuildLeaderboardSummary = leaderboard.rebuildLeaderboardSummary;
+
+// [Tính năng Hướng Dẫn Tân Thủ (Tutorial & Hội Thoại)]
+exports.completeTutorial = tutorial.completeTutorial;
+exports.claimTutorialHeroReward = tutorial.claimTutorialHeroReward;
+exports.claimTutorialItemReward = tutorial.claimTutorialItemReward;
 
 

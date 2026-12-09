@@ -2,6 +2,9 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {
+  syncPlayerLeaderboardSummary,
+} = require("../leaderboard/leaderboardSync");
 
 const STAGE_ID_RE = /^[A-Za-z0-9_-]{1,32}$/;
 const CHEST_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -451,6 +454,13 @@ exports.claimBattleReward = onCall(async (request) => {
         progress: newProgress,
       };
     });
+
+    await syncPlayerLeaderboardSummary(
+        shardDb,
+        callerUid,
+        {progress: txResult.progress},
+        {force: Boolean(txResult.isFirstClear), serverId},
+    );
 
     logger.info(
         `[claimBattleReward] UID ${callerUid} (${serverId}) vượt ải ${stageId} (${starsWon} sao, firstClear=${txResult.isFirstClear})`,

@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -34,6 +35,35 @@ public class FormationInfoHUDController : MonoBehaviour
     [SerializeField] private string lobbySceneName = "LobbyScene";
 
     private bool isSaving = false;
+
+    public event Action OnFormationSaved;
+
+    public Button AutoDeployButton
+    {
+        get
+        {
+            if (autoDeployButton == null) EnsureViewAndReferences();
+            return autoDeployButton != null ? autoDeployButton : (view != null ? view.AutoDeployButton : null);
+        }
+    }
+
+    public Button SaveFormationButton
+    {
+        get
+        {
+            if (saveFormationButton == null) EnsureViewAndReferences();
+            return saveFormationButton != null ? saveFormationButton : (view != null ? view.SaveFormationButton : null);
+        }
+    }
+
+    public Button BackButton
+    {
+        get
+        {
+            if (backButton == null) EnsureViewAndReferences();
+            return backButton != null ? backButton : (view != null ? view.BackButton : null);
+        }
+    }
 
     private void Awake()
     {
@@ -176,13 +206,13 @@ public class FormationInfoHUDController : MonoBehaviour
 
     private void OnTeamSelected(int teamIndex)
     {
-        if (isSaving || gridController == null) return;
+        if (isSaving || gridController == null || FormationGridController.HasTutorialDragLock) return;
         gridController.SelectTeam(teamIndex);
     }
 
     private void OnSetDefaultTeamClicked()
     {
-        if (isSaving || gridController == null) return;
+        if (isSaving || gridController == null || FormationGridController.HasTutorialDragLock) return;
         if (gridController.GetOccupiedCount() < 1)
         {
             Debug.LogWarning("⚠️ [FormationInfoHUD] Đội hình phải có ít nhất 1 nhân vật mới có thể đặt làm mặc định!");
@@ -217,19 +247,19 @@ public class FormationInfoHUDController : MonoBehaviour
 
     private void OnAutoDeployClicked()
     {
-        if (isSaving || gridController == null) return;
+        if (isSaving || gridController == null || FormationGridController.HasTutorialDragLock) return;
         gridController.AutoDeployTopHeroes();
     }
 
     private void OnClearAllClicked()
     {
-        if (isSaving || gridController == null) return;
+        if (isSaving || gridController == null || FormationGridController.HasTutorialDragLock) return;
         gridController.ClearBoardOnly();
     }
 
     private void OnSaveFormationClicked()
     {
-        if (isSaving || gridController == null) return;
+        if (isSaving || gridController == null || FormationGridController.HasTutorialDragLock) return;
         if (gridController.GetOccupiedCount() < 1)
         {
             Debug.LogWarning("⚠️ [FormationInfoHUD] Đội hình phải có ít nhất 1 nhân vật trong trận mới có thể lưu!");
@@ -239,6 +269,7 @@ public class FormationInfoHUDController : MonoBehaviour
         if (!gridController.HasUnsavedChanges())
         {
             RefreshHUD();
+            OnFormationSaved?.Invoke();
             return;
         }
 
@@ -250,6 +281,7 @@ public class FormationInfoHUDController : MonoBehaviour
             {
                 isSaving = false;
                 RefreshHUD();
+                OnFormationSaved?.Invoke();
                 Debug.Log("✅ [FormationInfoHUD] Đã lưu đội hình lên Firebase thành công!");
             },
             onFailure: err =>
@@ -263,6 +295,7 @@ public class FormationInfoHUDController : MonoBehaviour
 
     private void OnBackClicked()
     {
+        if (FormationGridController.HasTutorialDragLock) return;
         ArenaBattleContext.IsEditingArenaFormationInSetupGrid = false;
         string targetLobby = !string.IsNullOrEmpty(lobbySceneName) ? lobbySceneName : AdditiveSceneNavigator.DEFAULT_HOST_SCENE;
         AdditiveSceneNavigator.Instance.CloseSubScene(gameObject.scene.name, targetLobby);

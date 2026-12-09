@@ -40,6 +40,93 @@ public class FormationGridController : MonoBehaviour
     public bool IsArenaMode => ArenaBattleContext.IsEditingArenaFormationInSetupGrid;
 
     public event System.Action OnFormationChanged;
+    public static event System.Action<string, int, int> OnHeroPlacedInSlot;
+
+    private static bool hasTutorialDragLock = false;
+    private static string tutorialLockedHeroId = "";
+    private static int tutorialLockedTargetRow = -1;
+    private static int tutorialLockedTargetCol = -1;
+
+    public static bool HasTutorialDragLock => hasTutorialDragLock;
+
+    public static void SetTutorialDragConstraint(string heroId, int targetRow = -1, int targetCol = -1)
+    {
+        hasTutorialDragLock = !string.IsNullOrWhiteSpace(heroId);
+        tutorialLockedHeroId = hasTutorialDragLock ? heroId.Trim() : "";
+        tutorialLockedTargetRow = hasTutorialDragLock ? targetRow : -1;
+        tutorialLockedTargetCol = hasTutorialDragLock ? targetCol : -1;
+
+        if (Instance != null)
+        {
+            if (hasTutorialDragLock) Instance.ApplyTutorialConstraintVisuals();
+            else Instance.ClearTutorialConstraintVisuals();
+        }
+    }
+
+    public static void ClearTutorialDragConstraint()
+    {
+        if (!hasTutorialDragLock) return;
+        hasTutorialDragLock = false;
+        tutorialLockedHeroId = "";
+        tutorialLockedTargetRow = -1;
+        tutorialLockedTargetCol = -1;
+        if (Instance != null)
+        {
+            Instance.ClearTutorialConstraintVisuals();
+        }
+    }
+
+    public static bool IsTutorialHeroDragAllowed(string heroId)
+    {
+        if (!hasTutorialDragLock) return true;
+        if (string.IsNullOrWhiteSpace(heroId)) return false;
+        return string.Equals(NormalizeTutorialHeroKey(heroId), NormalizeTutorialHeroKey(tutorialLockedHeroId), System.StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool IsTutorialSlotAllowed(int row, int col)
+    {
+        if (!hasTutorialDragLock) return true;
+        if (tutorialLockedTargetRow >= 0 && tutorialLockedTargetCol >= 0)
+        {
+            return row == tutorialLockedTargetRow && col == tutorialLockedTargetCol;
+        }
+        if (Instance != null)
+        {
+            var slotView = Instance.GetSlotView(row, col);
+            return slotView != null && !slotView.IsOccupied;
+        }
+        return true;
+    }
+
+    private static string NormalizeTutorialHeroKey(string heroId)
+    {
+        if (string.IsNullOrWhiteSpace(heroId)) return string.Empty;
+        string trimmed = heroId.Trim().ToLowerInvariant();
+        return trimmed.StartsWith("hero_", System.StringComparison.Ordinal)
+            ? trimmed.Substring("hero_".Length)
+            : trimmed;
+    }
+
+    public void ApplyTutorialConstraintVisuals()
+    {
+        if (!hasTutorialDragLock || slotViews == null) return;
+        bool hasExactTarget = tutorialLockedTargetRow >= 0 && tutorialLockedTargetCol >= 0;
+        foreach (var slot in slotViews)
+        {
+            if (slot == null) continue;
+            bool isTarget = hasExactTarget
+                ? (slot.Row == tutorialLockedTargetRow && slot.Column == tutorialLockedTargetCol)
+                : !slot.IsOccupied;
+            slot.SetBlocked(!isTarget);
+            slot.SetHovered(isTarget);
+        }
+    }
+
+    public void ClearTutorialConstraintVisuals()
+    {
+        ClearAllSlotBlocked();
+        ClearAllSlotHovers();
+    }
 
     private FormationSlotView currentlyHoveredSlot;
     private readonly Dictionary<FormationSlotView, DraggableHero> slotOccupantMap = new Dictionary<FormationSlotView, DraggableHero>();
@@ -218,6 +305,12 @@ public class FormationGridController : MonoBehaviour
     /// </summary>
     public void UpdateBlockedSlots(DraggableHero hero)
     {
+        if (hasTutorialDragLock)
+        {
+            ApplyTutorialConstraintVisuals();
+            return;
+        }
+
         bool isFull = (FormationGrid != null && FormationGrid.IsFull) || slotOccupantMap.Count >= (FormationGrid != null ? FormationGrid.MaxHeroes : 5);
         bool isBenchHero = hero != null && hero.CurrentSlot == null;
 
@@ -259,6 +352,12 @@ public class FormationGridController : MonoBehaviour
     /// </summary>
     public void OnHeroDragging(DraggableHero hero, Ray ray, Vector3 floorPos)
     {
+        if (hasTutorialDragLock)
+        {
+            ApplyTutorialConstraintVisuals();
+            return;
+        }
+
         FormationSlotView closestSlot = GetSlotUnderPointer(ray, floorPos, snapDistance);
 
         if (closestSlot != currentlyHoveredSlot)
@@ -286,6 +385,28 @@ public class FormationGridController : MonoBehaviour
 
         FormationSlotView targetSlot = GetSlotUnderPointer(ray, floorPos, snapDistance);
 
+        if (hasTutorialDragLock)
+        {
+            if (hero == null || !IsTutorialHeroDragAllowed(hero.HeroId) || targetSlot == null || !IsTutorialSlotAllowed(targetSlot.Row, targetSlot.Column))
+            {
+                if (hero != null)
+                {
+                    if (hero.CurrentSlot != null)
+                    {
+                        hero.SnapToSlot(hero.CurrentSlot);
+                    }
+                    else
+                    {
+                        Destroy(hero.gameObject);
+                        NotifyFormationChanged();
+                    }
+                }
+
+                ApplyTutorialConstraintVisuals();
+                return;
+            }
+        }
+
         // Trường hợp 1: Thả trúng một ô hợp lệ trên lưới -> Luôn hít vào chính giữa ô
         if (targetSlot != null)
         {
@@ -297,7 +418,14 @@ public class FormationGridController : MonoBehaviour
             RemoveHeroFromFormation(hero);
         }
 
-        ClearAllSlotBlocked();
+        if (hasTutorialDragLock)
+        {
+            ApplyTutorialConstraintVisuals();
+        }
+        else
+        {
+            ClearAllSlotBlocked();
+        }
     }
 
     /// <summary>
@@ -456,6 +584,7 @@ public class FormationGridController : MonoBehaviour
         if (!isLoadingFormation)
         {
             NotifyFormationChanged();
+            OnHeroPlacedInSlot?.Invoke(hero.HeroId, targetSlot.Row, targetSlot.Column);
         }
     }
 
@@ -867,6 +996,10 @@ public class FormationGridController : MonoBehaviour
         }
 
         CleanupStrayBenchHeroes();
+        if (hasTutorialDragLock)
+        {
+            ApplyTutorialConstraintVisuals();
+        }
         NotifyFormationChanged();
     }
 
@@ -962,6 +1095,10 @@ public class FormationGridController : MonoBehaviour
         }
 
         CleanupStrayBenchHeroes();
+        if (hasTutorialDragLock)
+        {
+            ApplyTutorialConstraintVisuals();
+        }
         NotifyFormationChanged();
     }
 

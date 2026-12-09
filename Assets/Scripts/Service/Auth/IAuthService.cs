@@ -12,6 +12,21 @@ public interface IAuthService
     FirebaseUser CurrentUser { get; }
 
     /// <summary>
+    /// Kiểm tra tài khoản hiện tại có đang là tài khoản Khách (Anonymous) hay không.
+    /// </summary>
+    bool IsCurrentUserAnonymous { get; }
+
+    /// <summary>
+    /// Liên kết tài khoản Khách hiện tại với Email & Mật khẩu (giữ nguyên UID & tiến trình game).
+    /// </summary>
+    void LinkAnonymousWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure);
+
+    /// <summary>
+    /// Liên kết tài khoản Khách hiện tại với Google ID Token (giữ nguyên UID & tiến trình game).
+    /// </summary>
+    void LinkAnonymousWithGoogle(string idToken, Action<FirebaseUser> onSuccess, Action<string> onFailure);
+
+    /// <summary>
     /// Đăng nhập bằng Email và Password.
     /// </summary>
     void SignInWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure);

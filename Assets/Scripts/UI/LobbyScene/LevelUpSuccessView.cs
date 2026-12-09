@@ -35,6 +35,7 @@ public class LevelUpSuccessView : MonoBehaviour
     [SerializeField] private Button confirmButton;
 
     public Transform CardContainer => cardContainer != null ? cardContainer : transform;
+    public Button ConfirmButton => confirmButton;
 
     public event Action OnConfirmClicked;
 

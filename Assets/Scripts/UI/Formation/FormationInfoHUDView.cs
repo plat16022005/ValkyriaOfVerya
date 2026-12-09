@@ -43,6 +43,10 @@ public class FormationInfoHUDView : MonoBehaviour
     public event Action<int> OnTeamSelected;
     public event Action OnSetDefaultTeamRequested;
 
+    public Button AutoDeployButton => autoDeployButton;
+    public Button SaveFormationButton => saveFormationButton;
+    public Button BackButton => backButton;
+
     private void Awake()
     {
         AutoBindReferences();

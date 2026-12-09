@@ -55,6 +55,12 @@ public class EquipmentDetailPopupView : MonoBehaviour
     private bool isEquippedBySelectedHero;
     private TMP_FontAsset cachedFont;
 
+    public Button CloseButton => closeButton;
+    public Button EquipOrUnequipButton => equipOrUnequipButton;
+    public Button OpenEnhanceButton => openEnhanceButton;
+
+    public static event Action<EquipmentDisplayData> OnPopupShown;
+
     public event Action OnCloseRequested;
     public event Action<string> OnEquipRequested;
     public event Action<string> OnUnequipRequested;
@@ -122,6 +128,7 @@ public class EquipmentDetailPopupView : MonoBehaviour
         }
 
         UpdateActionButtons(item, compare, salvagePreview);
+        OnPopupShown?.Invoke(item);
     }
 
     public void Hide()
@@ -329,42 +336,55 @@ public class EquipmentDetailPopupView : MonoBehaviour
     {
         if (closeButton != null)
         {
-            closeButton.onClick.RemoveAllListeners();
-            closeButton.onClick.AddListener(() => OnCloseRequested?.Invoke());
+            closeButton.onClick.RemoveListener(HandleCloseButtonClicked);
+            closeButton.onClick.AddListener(HandleCloseButtonClicked);
         }
         if (equipOrUnequipButton != null)
         {
-            equipOrUnequipButton.onClick.RemoveAllListeners();
-            equipOrUnequipButton.onClick.AddListener(() =>
-            {
-                if (string.IsNullOrEmpty(currentEquipUid)) return;
-                if (isEquippedBySelectedHero) OnUnequipRequested?.Invoke(currentEquipUid);
-                else OnEquipRequested?.Invoke(currentEquipUid);
-            });
+            equipOrUnequipButton.onClick.RemoveListener(HandleEquipOrUnequipButtonClicked);
+            equipOrUnequipButton.onClick.AddListener(HandleEquipOrUnequipButtonClicked);
         }
         if (openEnhanceButton != null)
         {
-            openEnhanceButton.onClick.RemoveAllListeners();
-            openEnhanceButton.onClick.AddListener(() =>
-            {
-                if (!string.IsNullOrEmpty(currentEquipUid)) OnOpenEnhanceRequested?.Invoke(currentEquipUid);
-            });
+            openEnhanceButton.onClick.RemoveListener(HandleOpenEnhanceButtonClicked);
+            openEnhanceButton.onClick.AddListener(HandleOpenEnhanceButtonClicked);
         }
         if (lockButton != null)
         {
-            lockButton.onClick.RemoveAllListeners();
-            lockButton.onClick.AddListener(() =>
-            {
-                if (!string.IsNullOrEmpty(currentEquipUid)) OnLockToggleRequested?.Invoke(currentEquipUid);
-            });
+            lockButton.onClick.RemoveListener(HandleLockButtonClicked);
+            lockButton.onClick.AddListener(HandleLockButtonClicked);
         }
         if (salvageButton != null)
         {
-            salvageButton.onClick.RemoveAllListeners();
-            salvageButton.onClick.AddListener(() =>
-            {
-                if (!string.IsNullOrEmpty(currentEquipUid)) OnSalvageRequested?.Invoke(currentEquipUid);
-            });
+            salvageButton.onClick.RemoveListener(HandleSalvageButtonClicked);
+            salvageButton.onClick.AddListener(HandleSalvageButtonClicked);
         }
+    }
+
+    private void HandleCloseButtonClicked()
+    {
+        OnCloseRequested?.Invoke();
+    }
+
+    private void HandleEquipOrUnequipButtonClicked()
+    {
+        if (string.IsNullOrEmpty(currentEquipUid)) return;
+        if (isEquippedBySelectedHero) OnUnequipRequested?.Invoke(currentEquipUid);
+        else OnEquipRequested?.Invoke(currentEquipUid);
+    }
+
+    private void HandleOpenEnhanceButtonClicked()
+    {
+        if (!string.IsNullOrEmpty(currentEquipUid)) OnOpenEnhanceRequested?.Invoke(currentEquipUid);
+    }
+
+    private void HandleLockButtonClicked()
+    {
+        if (!string.IsNullOrEmpty(currentEquipUid)) OnLockToggleRequested?.Invoke(currentEquipUid);
+    }
+
+    private void HandleSalvageButtonClicked()
+    {
+        if (!string.IsNullOrEmpty(currentEquipUid)) OnSalvageRequested?.Invoke(currentEquipUid);
     }
 }

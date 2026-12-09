@@ -69,6 +69,7 @@ public class CombatBattleController : MonoBehaviour
     public event Action OnBattleStarted;
     public event Action<HeroCombatController> OnTurnStarted;
     public event Action<HeroCombatController> OnTurnFinished;
+    public event Action<HeroCombatController> OnTurnVisualCompleted;
     public event Action<BattleState> OnBattleEnded;
 
     // ── Hàng Đợi Cắt Lượt Tuyệt Kỹ (Ultimate Interrupt Queue) ──────────
@@ -419,6 +420,158 @@ public class CombatBattleController : MonoBehaviour
         Debug.Log("✅ [CombatBattleController] Đã chuẩn bị xong chiến trường! Sẵn sàng bấm Bắt Đầu Trận Đấu.");
 
         OnBattlefieldPrepared?.Invoke();
+    }
+
+    /// <summary>
+    /// Triệu hồi đồng minh chi viện (Guest / Tutorial) vào ô trống trên sân Phe Ta giữa trận đấu.
+    /// </summary>
+    public HeroCombatController SpawnAllyReinforcement(
+        string heroId,
+        int preferredSlotIndex = -1,
+        float hpOverride = 0f,
+        float atkOverride = 0f,
+        float defOverride = 0f,
+        float speedOverride = 0f,
+        bool grantFullRage = true,
+        bool pullToNextTurn = true,
+        float rallyHealPercent = 0.30f)
+    {
+        if (string.IsNullOrWhiteSpace(heroId) || BattleGrid == null || formationSpawner == null)
+        {
+            return null;
+        }
+
+        string cleanHeroId = heroId.Trim();
+        string bareTarget = cleanHeroId.StartsWith("hero_", StringComparison.OrdinalIgnoreCase)
+            ? cleanHeroId.Substring("hero_".Length)
+            : cleanHeroId;
+
+        HeroCombatController existingAlive = Allies != null
+            ? Allies.Find(a => a != null && !a.IsDead &&
+                (string.Equals(a.HeroId, cleanHeroId, StringComparison.OrdinalIgnoreCase) ||
+                 string.Equals(
+                     a.HeroId.StartsWith("hero_", StringComparison.OrdinalIgnoreCase) ? a.HeroId.Substring("hero_".Length) : a.HeroId,
+                     bareTarget,
+                     StringComparison.OrdinalIgnoreCase)))
+            : null;
+
+        if (existingAlive != null)
+        {
+            if (existingAlive.RuntimeStats != null)
+            {
+                existingAlive.ReceiveHeal((int)Mathf.Max(1f, existingAlive.RuntimeStats.MaxHp), existingAlive);
+                if (grantFullRage)
+                {
+                    existingAlive.RuntimeStats.SetRage(existingAlive.RuntimeStats.MaxRage);
+                    existingAlive.NotifyRageChanged();
+                }
+            }
+            if (pullToNextTurn)
+            {
+                BattleManager?.TurnQueue?.PullHeroToNext(existingAlive);
+            }
+            return existingAlive;
+        }
+
+        if (rallyHealPercent > 0f && Allies != null)
+        {
+            for (int i = 0; i < Allies.Count; i++)
+            {
+                var ally = Allies[i];
+                if (ally != null && !ally.IsDead && ally.RuntimeStats != null)
+                {
+                    int healAmt = Mathf.Max(1, Mathf.RoundToInt(ally.RuntimeStats.MaxHp * rallyHealPercent));
+                    ally.ReceiveHeal(healAmt, ally);
+                }
+            }
+        }
+
+        BattleGrid.CleanDeadUnits();
+        int targetRow = -1;
+        int targetCol = -1;
+
+        if (preferredSlotIndex >= 0 && preferredSlotIndex <= 8)
+        {
+            int r = preferredSlotIndex / BattleGrid.Columns;
+            int c = preferredSlotIndex % BattleGrid.Columns;
+            var cell = BattleGrid.GetCell(r, c, TeamSide.Ally);
+            if (cell != null && cell.Occupant == null)
+            {
+                targetRow = r;
+                targetCol = c;
+            }
+        }
+
+        if (targetRow < 0)
+        {
+            int[] fallbackOrder = { 3, 5, 0, 2, 1, 4, 6, 8, 7 };
+            for (int i = 0; i < fallbackOrder.Length; i++)
+            {
+                int slotIdx = fallbackOrder[i];
+                int r = slotIdx / BattleGrid.Columns;
+                int c = slotIdx % BattleGrid.Columns;
+                var cell = BattleGrid.GetCell(r, c, TeamSide.Ally);
+                if (cell != null && cell.Occupant == null)
+                {
+                    targetRow = r;
+                    targetCol = c;
+                    break;
+                }
+            }
+        }
+
+        if (targetRow < 0)
+        {
+            Debug.LogWarning($"[CombatBattleController] Không còn ô trống trên lưới Phe Ta để chi viện {cleanHeroId}.");
+            return null;
+        }
+
+        if (AllySkillPoints == null)
+        {
+            AllySkillPoints = new SkillPointService(initialSkillPoints, maxSkillPoints);
+        }
+
+        HeroCombatController reinforcement = formationSpawner.SpawnGuestAllyHero(
+            cleanHeroId,
+            targetRow,
+            targetCol,
+            AllySkillPoints,
+            transform,
+            hpOverride,
+            atkOverride,
+            defOverride,
+            speedOverride);
+
+        if (reinforcement == null) return null;
+
+        BattleGrid.PlaceHero(reinforcement, targetRow, targetCol, TeamSide.Ally);
+        if (Allies == null) Allies = new List<HeroCombatController>();
+        Allies.Add(reinforcement);
+
+        var singleList = new List<HeroCombatController> { reinforcement };
+        RegisterCombatLogs(singleList);
+        RegisterUltimateTriggers(singleList);
+
+        List<HeroCombatController> aliveAllies = BattleGrid.GetHeroes(TeamSide.Ally, aliveOnly: true);
+        List<HeroCombatController> aliveEnemies = BattleGrid.GetHeroes(TeamSide.Enemy, aliveOnly: true);
+        reinforcement.OnCombatStart(aliveAllies, aliveEnemies);
+
+        if (grantFullRage && reinforcement.RuntimeStats != null)
+        {
+            reinforcement.RuntimeStats.SetRage(reinforcement.RuntimeStats.MaxRage);
+            reinforcement.NotifyRageChanged();
+        }
+
+        if (pullToNextTurn)
+        {
+            BattleManager?.TurnQueue?.PullHeroToNext(reinforcement);
+        }
+
+        var hudCtrl = FindFirstObjectByType<HeroFormationHUDController>(FindObjectsInactive.Include);
+        hudCtrl?.BindLiveCombatUnits(Allies);
+        dameDetailPanelUI?.AddHeroIfMissing(reinforcement);
+
+        return reinforcement;
     }
 
     private void ApplyBattleEnvironmentMode()
@@ -788,6 +941,8 @@ public class CombatBattleController : MonoBehaviour
                 {
                     yield return new WaitForSeconds(postActionEffectSettleSeconds);
                 }
+
+                OnTurnVisualCompleted?.Invoke(activeHero);
             }
 
             // Chờ nếu có Ultimate được bấm trong lượt vừa rồi trước khi sang lượt kế tiếp!

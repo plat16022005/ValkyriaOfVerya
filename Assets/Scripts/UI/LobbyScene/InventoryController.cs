@@ -11,6 +11,10 @@ public class InventoryController : MonoBehaviour
     [Tooltip("Component InventoryView quản lý giao diện trên PanelInventory (để trống sẽ tự gắn trên cùng GameObject).")]
     [SerializeField] private InventoryView view;
 
+    public static event System.Action<string> OnHeroSummonedFromShard;
+
+    private bool isSummoningShard = false;
+
     private void Awake()
     {
         EnsureView();
@@ -27,6 +31,7 @@ public class InventoryController : MonoBehaviour
 
     private void OnDisable()
     {
+        isSummoningShard = false;
         UnsubscribeServiceEvents();
     }
 
@@ -54,6 +59,15 @@ public class InventoryController : MonoBehaviour
 
         view.OnEquipSlotFilterToggled -= HandleEquipSlotFilterToggled;
         view.OnEquipSlotFilterToggled += HandleEquipSlotFilterToggled;
+
+        view.OnItemSelected -= HandleItemSelected;
+        view.OnItemSelected += HandleItemSelected;
+
+        view.OnEquipmentSelected -= HandleEquipmentSelected;
+        view.OnEquipmentSelected += HandleEquipmentSelected;
+
+        view.OnCraftShardRequested -= HandleCraftShardRequested;
+        view.OnCraftShardRequested += HandleCraftShardRequested;
 
         view.OnRefreshRequested -= RefreshInventory;
         view.OnRefreshRequested += RefreshInventory;
@@ -130,6 +144,12 @@ public class InventoryController : MonoBehaviour
         if (view != null && view.IsFilteringByType && view.TargetItemType == ItemType.Equipment)
         {
             RefreshInventory();
+            return;
+        }
+
+        if (view != null && view.SelectedItem != null && view.SelectedItem.Type == ItemType.Shard)
+        {
+            UpdateCraftShardButtonForItem(view.SelectedItem);
         }
     }
 
@@ -156,6 +176,102 @@ public class InventoryController : MonoBehaviour
     private void HandleFilterAllRequested() => RefreshInventory();
     private void HandleFilterTypeRequested(ItemType _) => RefreshInventory();
     private void HandleEquipSlotFilterToggled(EquipSlot _) => RefreshInventory();
+
+    private void HandleItemSelected(ItemDisplayData item)
+    {
+        UpdateCraftShardButtonForItem(item);
+    }
+
+    private void HandleEquipmentSelected(EquipmentDisplayData _)
+    {
+        if (view != null)
+        {
+            view.SetCraftShardButtonState(false, false, string.Empty);
+        }
+    }
+
+    private void UpdateCraftShardButtonForItem(ItemDisplayData item)
+    {
+        if (view == null) return;
+
+        if (item == null || item.Type != ItemType.Shard || item.Config == null || InventoryService.Instance == null)
+        {
+            view.SetCraftShardButtonState(false, false, string.Empty);
+            return;
+        }
+
+        string targetHeroId = InventoryService.Instance.ResolveTargetHeroIdForShard(item.Config);
+        if (string.IsNullOrEmpty(targetHeroId))
+        {
+            view.SetCraftShardButtonState(false, false, string.Empty);
+            return;
+        }
+
+        int required = InventoryService.Instance.GetRequiredShardsToSummon(item.Config);
+        int owned = item.Quantity;
+        bool alreadyOwned = InventoryService.Instance.IsHeroOwned(targetHeroId);
+
+        if (isSummoningShard)
+        {
+            view.SetCraftShardButtonState(true, false, "Đang ghép...");
+            return;
+        }
+
+        if (alreadyOwned)
+        {
+            view.SetCraftShardButtonState(
+                true,
+                false,
+                "Đã sở hữu",
+                "\n\n<color=#FFD76B>Đã sở hữu tướng — Dùng mảnh để Tăng Sao ở mục Nhân vật.</color>");
+            return;
+        }
+
+        if (owned >= required)
+        {
+            view.SetCraftShardButtonState(
+                true,
+                true,
+                $"Ghép ({owned}/{required})",
+                "\n\n<color=#7CFF9B>Đủ mảnh để triệu hồi tướng!</color>");
+        }
+        else
+        {
+            view.SetCraftShardButtonState(
+                true,
+                false,
+                $"Ghép ({owned}/{required})",
+                $"\n\n<color=#FF9E9E>Cần đủ {required} mảnh để ghép tướng (hiện có {owned}/{required}).</color>");
+        }
+    }
+
+    private void HandleCraftShardRequested(ItemDisplayData item)
+    {
+        if (isSummoningShard || item == null || item.Type != ItemType.Shard || InventoryService.Instance == null)
+        {
+            return;
+        }
+
+        isSummoningShard = true;
+        UpdateCraftShardButtonForItem(item);
+
+        InventoryService.Instance.SummonHeroFromShard(item.ItemId, (success, result, message) =>
+        {
+            isSummoningShard = false;
+            if (this == null || view == null) return;
+
+            RefreshInventory();
+            if (success && result != null)
+            {
+                RewardToastPopup.ShowHero(result.HeroId, 1, isNew: true, fallbackName: result.HeroName);
+                OnHeroSummonedFromShard?.Invoke(result.HeroId);
+            }
+            else
+            {
+                view.ShowFeedbackToast(message, isError: true);
+            }
+        });
+    }
 
     /// <summary>
     /// Lấy danh sách vật phẩm hoặc trang bị từ Service theo bộ lọc hiện tại của View và ra lệnh cho View hiển thị.

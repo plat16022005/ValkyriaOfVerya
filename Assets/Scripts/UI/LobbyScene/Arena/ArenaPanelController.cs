@@ -14,6 +14,7 @@ public class ArenaPanelController : MonoBehaviour
     public event Action OnBackToSelectBattleRequested;
     public event Action OnOpenHeroPanelRequested;
     public event Action OnOpenEquipmentPanelRequested;
+    public event Action OnOpenInventoryPanelRequested;
     public event Action OnOpenArenaSetupGridRequested;
 
     private void Awake()
@@ -61,6 +62,7 @@ public class ArenaPanelController : MonoBehaviour
         view.OnBackClicked += HandleBackClicked;
         view.OnQuickHeroClicked += HandleQuickHeroClicked;
         view.OnQuickGearClicked += HandleQuickGearClicked;
+        view.OnQuickInventoryClicked += HandleQuickInventoryClicked;
         view.OnQuickFormationClicked += HandleQuickFormationClicked;
         view.OnPlayerChallengeClicked += HandlePlayerChallengeClicked;
         view.OnPlayerViewClicked += HandlePlayerViewClicked;
@@ -82,6 +84,7 @@ public class ArenaPanelController : MonoBehaviour
         view.OnBackClicked -= HandleBackClicked;
         view.OnQuickHeroClicked -= HandleQuickHeroClicked;
         view.OnQuickGearClicked -= HandleQuickGearClicked;
+        view.OnQuickInventoryClicked -= HandleQuickInventoryClicked;
         view.OnQuickFormationClicked -= HandleQuickFormationClicked;
         view.OnPlayerChallengeClicked -= HandlePlayerChallengeClicked;
         view.OnPlayerViewClicked -= HandlePlayerViewClicked;
@@ -239,6 +242,11 @@ public class ArenaPanelController : MonoBehaviour
     private void HandleQuickGearClicked()
     {
         OnOpenEquipmentPanelRequested?.Invoke();
+    }
+
+    private void HandleQuickInventoryClicked()
+    {
+        OnOpenInventoryPanelRequested?.Invoke();
     }
 
     private void HandleQuickFormationClicked()

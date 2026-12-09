@@ -18,6 +18,9 @@ public class EquipmentPanelController : MonoBehaviour
     private string selectedEquipUid;
     private bool isRequestInFlight;
 
+    public static event Action<string, string> OnEquipmentEquipped;
+    public static event Action<string, int> OnEquipmentEnhanced;
+
     private void Awake()
     {
         EnsureView();
@@ -381,6 +384,7 @@ public class EquipmentPanelController : MonoBehaviour
             }
             view?.ShowStatusToast(msg);
             RefreshAll();
+            OnEquipmentEquipped?.Invoke(selectedHeroId, equipUid);
         });
     }
 
@@ -401,6 +405,7 @@ public class EquipmentPanelController : MonoBehaviour
             }
             view?.ShowStatusToast(msg);
             RefreshAll();
+            OnEquipmentEquipped?.Invoke(selectedHeroId, equipUid);
         });
     }
 
@@ -420,6 +425,7 @@ public class EquipmentPanelController : MonoBehaviour
             view?.ShowStatusToast(msg);
             RefreshAll();
             view?.EnhancePanel?.ShowFeedback(msg, isError: false);
+            OnEquipmentEnhanced?.Invoke(equipUid, res != null ? res.NewLevel : 1);
         });
     }
 
@@ -438,6 +444,7 @@ public class EquipmentPanelController : MonoBehaviour
             }
             view?.ShowStatusToast(msg);
             RefreshAll();
+            OnEquipmentEquipped?.Invoke(selectedHeroId, equipUid);
         });
     }
 

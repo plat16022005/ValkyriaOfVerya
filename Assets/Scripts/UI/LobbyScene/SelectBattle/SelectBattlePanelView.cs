@@ -43,6 +43,8 @@ public class SelectBattlePanelView : MonoBehaviour
     [Tooltip("Panel Đấu trường (PanelBattleArena)")]
     [SerializeField] private GameObject panelBattleArena;
 
+    public Button StoryModeButton => storyModeButton;
+
     public GameObject PanelStory => panelStory;
     public GameObject PanelBattleArena => panelBattleArena;
 
@@ -134,7 +136,10 @@ public class SelectBattlePanelView : MonoBehaviour
         if (storyModeButton != null)
         {
             storyModeButton.onClick.RemoveAllListeners();
-            storyModeButton.onClick.AddListener(() => OnStoryModeClicked?.Invoke());
+            storyModeButton.onClick.AddListener(() =>
+            {
+                OnStoryModeClicked?.Invoke();
+            });
         }
 
         if (pvpModeButton != null)

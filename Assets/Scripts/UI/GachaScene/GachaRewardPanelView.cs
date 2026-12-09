@@ -35,6 +35,7 @@ public class GachaRewardPanelView : MonoBehaviour
     private GameObject ResolvedPanelRoot => panelRoot != null ? panelRoot : gameObject;
 
     public GameObject TargetPanelRoot => ResolvedPanelRoot;
+    public Button ConfirmButton => confirmButton;
 
     private void Awake()
     {

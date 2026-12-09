@@ -92,7 +92,7 @@ public class HeroFormationHUDController : MonoBehaviour
             CombatBattleController.Instance.Allies.Count > 0)
         {
             var liveAllies = CombatBattleController.Instance.Allies;
-            bool needsBinding = activeHeroDetails.Count == 0 || activeHeroDetails.Exists(c => c == null || c.CombatController == null);
+            bool needsBinding = activeHeroDetails.Count != liveAllies.Count || activeHeroDetails.Exists(c => c == null || c.CombatController == null);
             if (needsBinding)
             {
                 BindLiveCombatUnits(liveAllies);

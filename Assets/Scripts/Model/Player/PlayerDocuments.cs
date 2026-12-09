@@ -474,6 +474,7 @@ public class PlayerProgressDocument
     [FirestoreProperty] public string MaxStage { get; set; } = "1-1";
     public Dictionary<string, int> StarsWon { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
     public HashSet<string> ClaimedChests { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> CompletedTutorials { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     public PlayerProgressDocument() { }
 
@@ -490,6 +491,12 @@ public class PlayerProgressDocument
     {
         if (string.IsNullOrWhiteSpace(chestId) || ClaimedChests == null) return false;
         return ClaimedChests.Contains(chestId.Trim());
+    }
+
+    public bool IsTutorialCompleted(string tutorialId)
+    {
+        if (string.IsNullOrWhiteSpace(tutorialId) || CompletedTutorials == null) return false;
+        return CompletedTutorials.Contains(tutorialId.Trim());
     }
 
     public static PlayerProgressDocument FromDictionary(IDictionary<string, object> dict)
@@ -548,6 +555,23 @@ public class PlayerProgressDocument
                 if (kvp.Value is bool b && b && !string.IsNullOrWhiteSpace(kvp.Key))
                 {
                     doc.ClaimedChests.Add(kvp.Key.Trim());
+                }
+            }
+        }
+
+        object tutObj = null;
+        if (!dict.TryGetValue("CompletedTutorials", out tutObj))
+        {
+            dict.TryGetValue("completedTutorials", out tutObj);
+        }
+
+        if (tutObj is IEnumerable<object> tutList)
+        {
+            foreach (var item in tutList)
+            {
+                if (item != null && !string.IsNullOrWhiteSpace(item.ToString()))
+                {
+                    doc.CompletedTutorials.Add(item.ToString().Trim());
                 }
             }
         }

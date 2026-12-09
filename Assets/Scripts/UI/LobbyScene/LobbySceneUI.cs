@@ -74,6 +74,20 @@ public class LobbySceneUI : MonoBehaviour
     [Tooltip("Nút Cửa hàng (ShopButton) ở sảnh chính để mở PanelShop")]
     [SerializeField] private Button shopButton;
 
+    [Header("── Panel Bảng Xếp Hạng (PanelLeaderboard) ──────")]
+    [Tooltip("Bảng Xếp Hạng (PanelLeaderboard)")]
+    [SerializeField] private GameObject panelLeaderboard;
+
+    [Tooltip("Nút Bảng Xếp Hạng (Rank) ở sảnh chính để mở PanelLeaderboard")]
+    [SerializeField] private Button leaderboardButton;
+
+    [Header("── Panel Hồ Sơ Tài Khoản (PanelAccountProfile) ──")]
+    [Tooltip("Trang Hồ sơ cá nhân, liên kết tài khoản Khách & Đăng xuất (PanelAccountProfile)")]
+    [SerializeField] private GameObject panelAccountProfile;
+
+    [Tooltip("Nút Avatar ở góc trên bên phải/cụm Avatar để mở trang Profile")]
+    [SerializeField] private Button avatarProfileButton;
+
     [Header("── Các Nút Điều Hướng Khác ──────────────────")]
     [Tooltip("Nút Valkyria ở thanh điều hướng dưới để mở Panel Tướng")]
     [SerializeField] private Button valkyriaButton;
@@ -92,6 +106,15 @@ public class LobbySceneUI : MonoBehaviour
     public GameObject PanelSelectBattle => panelSelectBattle;
     public GameObject PanelPlayerProfile => panelPlayerProfile;
     public GameObject PanelShop => panelShop;
+    public GameObject PanelLeaderboard => panelLeaderboard;
+    public GameObject PanelAccountProfile => panelAccountProfile;
+
+    public Button ValkyriaButton => valkyriaButton;
+    public Button SummonButton => summonButton;
+    public Button SetupGridButton => setupGridButton;
+    public Button LeaderboardButton => leaderboardButton;
+    public Button AvatarProfileButton => avatarProfileButton;
+    public Transform BattleButtonTransform => transform.Find("BattleButton");
 
     // ── Events phát lên LobbySceneController ─────────────────────────────────
     public event Action OnOpenHeroRequested;
@@ -109,6 +132,10 @@ public class LobbySceneUI : MonoBehaviour
     public event Action OnGoToBattleRequested;
     public event Action OnOpenShopRequested;
     public event Action OnCloseShopRequested;
+    public event Action OnOpenLeaderboardRequested;
+    public event Action OnCloseLeaderboardRequested;
+    public event Action OnOpenAccountProfileRequested;
+    public event Action OnCloseAccountProfileRequested;
 
     private void Awake()
     {
@@ -174,7 +201,9 @@ public class LobbySceneUI : MonoBehaviour
             panelGiftcode != null &&
             panelSelectBattle != null &&
             panelPlayerProfile != null &&
-            panelShop != null)
+            panelShop != null &&
+            panelLeaderboard != null &&
+            panelAccountProfile != null)
         {
             return;
         }
@@ -220,12 +249,29 @@ public class LobbySceneUI : MonoBehaviour
                 {
                     panelShop = t.gameObject;
                 }
+                else if (panelLeaderboard == null && goName.Equals("PanelLeaderboard", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelLeaderboard = t.gameObject;
+                }
+                else if (panelAccountProfile == null && goName.Equals("PanelAccountProfile", StringComparison.OrdinalIgnoreCase))
+                {
+                    panelAccountProfile = t.gameObject;
+                }
             }
         }
     }
 
     private void AutoFindNavigationButtons()
     {
+        if (leaderboardButton == null)
+        {
+            Transform directLb = transform.Find("LeaderboardButton");
+            if (directLb != null)
+            {
+                leaderboardButton = directLb.GetComponent<Button>();
+            }
+        }
+
         var buttons = GetComponentsInChildren<Button>(true);
         foreach (var btn in buttons)
         {
@@ -255,6 +301,10 @@ public class LobbySceneUI : MonoBehaviour
             else if (shopButton == null && btnName.Equals("ShopButton", StringComparison.OrdinalIgnoreCase))
             {
                 shopButton = btn;
+            }
+            else if (leaderboardButton == null && (btnName.Equals("LeaderboardButton", StringComparison.OrdinalIgnoreCase) || btnName.Equals("RankButton", StringComparison.OrdinalIgnoreCase)))
+            {
+                leaderboardButton = btn;
             }
             else if (inventoryButton == null)
             {
@@ -288,6 +338,51 @@ public class LobbySceneUI : MonoBehaviour
             if (stateTrans != null)
             {
                 letterUnreadIndicator = stateTrans.gameObject;
+            }
+        }
+
+        if (leaderboardButton == null)
+        {
+            var allTransforms = GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < allTransforms.Length; i++)
+            {
+                Transform tr = allTransforms[i];
+                if (tr == null) continue;
+                string n = tr.name;
+                if (n.Equals("LeaderboardButton", StringComparison.OrdinalIgnoreCase) ||
+                    n.Equals("RankButton", StringComparison.OrdinalIgnoreCase))
+                {
+                    leaderboardButton = tr.GetComponent<Button>();
+                    if (leaderboardButton == null)
+                    {
+                        leaderboardButton = tr.gameObject.AddComponent<Button>();
+                        var img = tr.GetComponent<Image>();
+                        if (img != null) leaderboardButton.targetGraphic = img;
+                    }
+                    break;
+                }
+            }
+        }
+
+        if (avatarProfileButton == null)
+        {
+            Transform avatarRoot = transform.Find("RawImage/Avatar");
+            if (avatarRoot == null)
+            {
+                var allTransforms = GetComponentsInChildren<Transform>(true);
+                for (int i = 0; i < allTransforms.Length; i++)
+                {
+                    if (allTransforms[i] != null && allTransforms[i].name.Equals("Avatar", StringComparison.OrdinalIgnoreCase))
+                    {
+                        avatarRoot = allTransforms[i];
+                        break;
+                    }
+                }
+            }
+
+            if (avatarRoot != null)
+            {
+                avatarProfileButton = avatarRoot.GetComponentInChildren<Button>(true);
             }
         }
     }
@@ -328,6 +423,18 @@ public class LobbySceneUI : MonoBehaviour
         {
             shopButton.onClick.RemoveListener(OpenShopPanel);
             shopButton.onClick.AddListener(OpenShopPanel);
+        }
+
+        if (leaderboardButton != null)
+        {
+            leaderboardButton.onClick.RemoveListener(OpenLeaderboardPanel);
+            leaderboardButton.onClick.AddListener(OpenLeaderboardPanel);
+        }
+
+        if (avatarProfileButton != null)
+        {
+            avatarProfileButton.onClick.RemoveListener(OpenAccountProfilePanel);
+            avatarProfileButton.onClick.AddListener(OpenAccountProfilePanel);
         }
 
         if (summonButton != null)
@@ -422,6 +529,79 @@ public class LobbySceneUI : MonoBehaviour
         {
             panelShop.SetActive(false);
         }
+        if (panelLeaderboard != null && panelLeaderboard != activePanel && panelLeaderboard.activeSelf)
+        {
+            panelLeaderboard.SetActive(false);
+        }
+        if (panelAccountProfile != null && panelAccountProfile != activePanel && panelAccountProfile.activeSelf)
+        {
+            panelAccountProfile.SetActive(false);
+        }
+    }
+
+    public void SetPanelLeaderboard(GameObject panel)
+    {
+        if (panel != null) panelLeaderboard = panel;
+    }
+
+    public void SetPanelAccountProfile(GameObject panel)
+    {
+        if (panel != null) panelAccountProfile = panel;
+    }
+
+    public Sprite GetLobbyAvatarSprite()
+    {
+        if (avatarProfileButton == null) return null;
+
+        var images = avatarProfileButton.GetComponentsInChildren<Image>(true);
+        for (int i = 0; i < images.Length; i++)
+        {
+            var img = images[i];
+            if (img != null && img.gameObject != avatarProfileButton.gameObject && img.sprite != null)
+            {
+                return img.sprite;
+            }
+        }
+
+        return avatarProfileButton.image != null ? avatarProfileButton.image.sprite : null;
+    }
+
+    public bool HasAnyOpenOverlayPanel()
+    {
+        return (panelHero != null && panelHero.activeSelf) ||
+               (panelInventory != null && panelInventory.activeSelf) ||
+               (panelEquipment != null && panelEquipment.activeSelf) ||
+               (panelLetter != null && panelLetter.activeSelf) ||
+               (panelGiftcode != null && panelGiftcode.activeSelf) ||
+               (panelSelectBattle != null && panelSelectBattle.activeSelf) ||
+               (panelPlayerProfile != null && panelPlayerProfile.activeSelf) ||
+               (panelShop != null && panelShop.activeSelf) ||
+               (panelLeaderboard != null && panelLeaderboard.activeSelf) ||
+               (panelAccountProfile != null && panelAccountProfile.activeSelf);
+    }
+
+    public bool IsStoryPanelOpen()
+    {
+        bool otherBlockingOpen =
+            (panelHero != null && panelHero.activeSelf) ||
+            (panelInventory != null && panelInventory.activeSelf) ||
+            (panelEquipment != null && panelEquipment.activeSelf) ||
+            (panelLetter != null && panelLetter.activeSelf) ||
+            (panelGiftcode != null && panelGiftcode.activeSelf) ||
+            (panelPlayerProfile != null && panelPlayerProfile.activeSelf) ||
+            (panelShop != null && panelShop.activeSelf) ||
+            (panelLeaderboard != null && panelLeaderboard.activeSelf) ||
+            (panelAccountProfile != null && panelAccountProfile.activeSelf);
+
+        if (otherBlockingOpen || panelSelectBattle == null || !panelSelectBattle.activeInHierarchy)
+        {
+            return false;
+        }
+
+        var selectBattleView = panelSelectBattle.GetComponent<SelectBattlePanelView>();
+        return selectBattleView != null &&
+               selectBattleView.PanelStory != null &&
+               selectBattleView.PanelStory.activeInHierarchy;
     }
 
     // ── UI Button Relay Callbacks (Bảo toàn Persistent OnClick trong Scene) ──
@@ -441,4 +621,8 @@ public class LobbySceneUI : MonoBehaviour
     public void CloseGiftcodePanel() => OnCloseGiftcodeRequested?.Invoke();
     public void OpenShopPanel() => OnOpenShopRequested?.Invoke();
     public void CloseShopPanel() => OnCloseShopRequested?.Invoke();
+    public void OpenLeaderboardPanel() => OnOpenLeaderboardRequested?.Invoke();
+    public void CloseLeaderboardPanel() => OnCloseLeaderboardRequested?.Invoke();
+    public void OpenAccountProfilePanel() => OnOpenAccountProfileRequested?.Invoke();
+    public void CloseAccountProfilePanel() => OnCloseAccountProfileRequested?.Invoke();
 }

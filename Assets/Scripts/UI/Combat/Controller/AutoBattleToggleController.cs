@@ -37,12 +37,14 @@ public class AutoBattleToggleController : MonoBehaviour
 
     private bool isAuto = false;
     private bool isLocked = false;
+    private bool isExternalLocked = false;
     private bool isInitialized = false;
 
     public static AutoBattleToggleController Instance { get; private set; }
 
     public bool IsAuto => isAuto;
     public bool IsLocked => isLocked;
+    public Component TargetButtonComponent => uiButton != null ? (Component)uiButton : actionButton;
 
     private void Awake()
     {
@@ -213,6 +215,30 @@ public class AutoBattleToggleController : MonoBehaviour
         }
     }
 
+    public void SetExternalLock(bool locked, bool? forceAuto = null)
+    {
+        isExternalLocked = locked;
+        EnsureReferences();
+
+        bool isArena = ArenaBattleContext.HasActiveArenaMatch;
+        bool effectiveLocked = isArena || isExternalLocked;
+
+        if (locked && forceAuto.HasValue && !isArena)
+        {
+            isAuto = forceAuto.Value;
+            if (actionButton != null)
+            {
+                actionButton.SetOn(isAuto, notify: false);
+            }
+            if (CombatBattleController.Instance != null)
+            {
+                CombatBattleController.Instance.SetAutoBattle(isAuto);
+            }
+        }
+
+        ApplyLockState(effectiveLocked);
+    }
+
     /// <summary>
     /// Áp dụng trạng thái khởi đầu: Mặc định luôn là FALSE (Thủ công), nút không nhấp nháy, chờ người chơi bấm.
     /// Riêng trong Đấu trường luôn BẬT Auto và khóa nút Auto.
@@ -220,15 +246,16 @@ public class AutoBattleToggleController : MonoBehaviour
     public void ApplyInitialState()
     {
         bool isArena = ArenaBattleContext.HasActiveArenaMatch;
+        bool effectiveLocked = isArena || isExternalLocked;
         bool shouldAuto = isArena;
 
-        if (!shouldAuto && persistInPlayerPrefs && PlayerPrefs.HasKey(prefKey))
+        if (!shouldAuto && !isExternalLocked && persistInPlayerPrefs && PlayerPrefs.HasKey(prefKey))
         {
             shouldAuto = PlayerPrefs.GetInt(prefKey, 0) == 1;
         }
 
         isAuto = shouldAuto;
-        ApplyLockState(isArena);
+        ApplyLockState(effectiveLocked);
 
         if (actionButton != null)
         {
@@ -253,10 +280,9 @@ public class AutoBattleToggleController : MonoBehaviour
     {
         if (isLocked)
         {
-            isAuto = true;
-            if (actionButton != null && !actionButton.IsOn)
+            if (actionButton != null && actionButton.IsOn != isAuto)
             {
-                actionButton.SetOn(true, notify: false);
+                actionButton.SetOn(isAuto, notify: false);
             }
             return;
         }
@@ -281,7 +307,7 @@ public class AutoBattleToggleController : MonoBehaviour
 
     private void HandleExternalAutoToggled(bool auto)
     {
-        if (isLocked && !auto) return;
+        if (isLocked && auto != isAuto) return;
         if (isAuto == auto) return;
         isAuto = auto;
 
@@ -299,7 +325,7 @@ public class AutoBattleToggleController : MonoBehaviour
 
     public void ApplyAuto(bool auto, bool saveToPrefs)
     {
-        if (isLocked && !auto) return;
+        if (isLocked && auto != isAuto) return;
 
         isAuto = auto;
 

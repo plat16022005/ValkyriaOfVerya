@@ -14,6 +14,11 @@ public class EnemySpawnEntry
     [Range(0, 2)] public int column = 0;
     public HeroStats enemyStats;
     public GameObject enemyPrefab;
+    public bool overrideDodgeParry = false;
+    public float dodgeRate = 0f;
+    public float parryRate = 0f;
+    public bool overrideCritRate = false;
+    public float critRate = 0f;
 }
 
 /// <summary>
@@ -262,6 +267,129 @@ public class CombatFormationSpawner : MonoBehaviour
     }
 
     /// <summary>
+    /// Sinh một Tướng đồng minh chi viện (Guest / Tutorial Reinforcement) giữa trận mà không đọc PlayerDataManager.
+    /// </summary>
+    public HeroCombatController SpawnGuestAllyHero(
+        string heroId,
+        int row,
+        int column,
+        ISkillPointService teamSp,
+        Transform parentRoot = null,
+        float hpOverride = 0f,
+        float atkOverride = 0f,
+        float defOverride = 0f,
+        float speedOverride = 0f)
+    {
+        HeroPrefabMapping mapping = FindMapping(heroId);
+        HeroStats templateStats = GetHeroStats(heroId)
+                               ?? (mapping != null ? mapping.heroStats : null)
+                               ?? ResolveHeroStats(heroId);
+
+        HeroStats stats;
+        if (templateStats != null)
+        {
+            if (hpOverride > 0f || atkOverride > 0f || defOverride > 0f || speedOverride > 0f)
+            {
+                stats = HeroStats.Create(
+                    id: string.IsNullOrWhiteSpace(templateStats.HeroId) ? heroId : templateStats.HeroId,
+                    name: string.IsNullOrWhiteSpace(templateStats.HeroName) ? heroId : templateStats.HeroName,
+                    hp: hpOverride > 0f ? hpOverride : templateStats.BaseHp,
+                    atk: atkOverride > 0f ? atkOverride : templateStats.BaseAtk,
+                    def: defOverride > 0f ? defOverride : templateStats.BaseDef,
+                    speed: speedOverride > 0f ? speedOverride : templateStats.BaseSpeed,
+                    critRate: templateStats.BaseCritRate,
+                    critDamage: templateStats.BaseCritDamage,
+                    maxRage: templateStats.MaxRage,
+                    skillConfig: templateStats.HeroSkillConfig,
+                    avatarImage: templateStats.AvatarImage,
+                    fullBodyImage: templateStats.FullBodyImage,
+                    rarity: templateStats.Rarity,
+                    role: templateStats.Role,
+                    dodgeRate: templateStats.BaseDodgeRate,
+                    parryRate: templateStats.BaseParryRate);
+            }
+            else
+            {
+                stats = templateStats;
+            }
+        }
+        else
+        {
+            stats = HeroStats.Create(
+                id: heroId,
+                name: heroId,
+                hp: hpOverride > 0f ? hpOverride : 1800f,
+                atk: atkOverride > 0f ? atkOverride : 220f,
+                def: defOverride > 0f ? defOverride : 60f,
+                speed: speedOverride > 0f ? speedOverride : 115f);
+        }
+
+        Vector3 spawnPos = battlefieldLayout != null
+            ? battlefieldLayout.GetSlotWorldPosition(row, column, TeamSide.Ally)
+            : new Vector3(-3f + (1 - row) * 2f, 0f, (1 - column) * 2f);
+
+        Quaternion spawnRot = battlefieldLayout != null
+            ? battlefieldLayout.GetFacingRotation(TeamSide.Ally)
+            : Quaternion.LookRotation(Vector3.right);
+
+        GameObject heroObj;
+        if (mapping != null && mapping.characterPrefab != null)
+        {
+            heroObj = Instantiate(mapping.characterPrefab, spawnPos, spawnRot, parentRoot);
+            heroObj.name = $"Hero_{stats.HeroName}_Guest_[R{row}_C{column}]";
+        }
+        else
+        {
+            heroObj = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+            heroObj.name = $"Hero_{stats.HeroName}_Guest_[R{row}_C{column}]";
+            heroObj.transform.position = spawnPos;
+            heroObj.transform.rotation = spawnRot;
+            if (parentRoot != null) heroObj.transform.SetParent(parentRoot);
+        }
+
+        spawnedGameObjects.Add(heroObj);
+
+        var draggables = heroObj.GetComponentsInChildren<DraggableHero>(true);
+        foreach (var draggable in draggables)
+        {
+            if (draggable != null)
+            {
+                draggable.CancelDrag();
+                draggable.CanDrag = false;
+                draggable.enabled = false;
+            }
+        }
+
+        HeroCombatController controller = heroObj.GetComponent<HeroCombatController>();
+        if (controller == null)
+        {
+            controller = heroObj.AddComponent<HeroCombatController>();
+        }
+
+        controller.GridRow = row;
+        controller.GridColumn = column;
+        controller.Team = TeamSide.Ally;
+        controller.Initialize(stats, null, teamSp);
+
+        if (heroObj.GetComponent<HeroCombatAnimationView>() == null)
+        {
+            heroObj.AddComponent<HeroCombatAnimationView>();
+        }
+
+        var sockets = heroObj.GetComponent<CharacterSockets>();
+        if (sockets == null)
+        {
+            sockets = heroObj.AddComponent<CharacterSockets>();
+            sockets.AutoFindSockets();
+        }
+
+        Debug.Log($"   ✨ [Chi Viện] 【{stats.HeroName}】 gia nhập tại [Hàng {row}, Cột {column}] | HP: {stats.BaseHp:F0} | ATK: {stats.BaseAtk:F0} | SPD: {stats.BaseSpeed:F0}");
+        OnUnitSpawned?.Invoke(controller, TeamSide.Ally);
+
+        return controller;
+    }
+
+    /// <summary>
     /// Sinh đội hình Kẻ địch lên Lưới Phe Địch (Enemy 3x3) đối diện phe ta.
     /// </summary>
     public List<HeroCombatController> SpawnEnemyFormation(
@@ -348,6 +476,16 @@ public class CombatFormationSpawner : MonoBehaviour
             enemyCtrl.GridColumn = entry.column;
             enemyCtrl.Team = TeamSide.Enemy;
             enemyCtrl.Initialize(eStats, null, enemySp);
+
+            if (entry.overrideDodgeParry && enemyCtrl.RuntimeStats != null)
+            {
+                enemyCtrl.RuntimeStats.DodgeRate = Mathf.Clamp(entry.dodgeRate, 0f, 100f);
+                enemyCtrl.RuntimeStats.ParryRate = Mathf.Clamp(entry.parryRate, 0f, 100f);
+            }
+            if (entry.overrideCritRate && enemyCtrl.RuntimeStats != null)
+            {
+                enemyCtrl.RuntimeStats.CritRate = Mathf.Clamp(entry.critRate, 0f, 100f);
+            }
 
             if (enemyObj.GetComponent<HeroCombatAnimationView>() == null)
             {
@@ -575,7 +713,12 @@ public class CombatFormationSpawner : MonoBehaviour
                 row = Mathf.Clamp(slot.row, 0, 2),
                 column = Mathf.Clamp(slot.column, 0, 2),
                 enemyStats = runtimeEnemyStats,
-                enemyPrefab = resolvedPrefab
+                enemyPrefab = resolvedPrefab,
+                overrideDodgeParry = slot.overrideDodgeParry,
+                dodgeRate = slot.dodgeRate,
+                parryRate = slot.parryRate,
+                overrideCritRate = slot.overrideCritRate,
+                critRate = slot.critRate
             });
         }
 

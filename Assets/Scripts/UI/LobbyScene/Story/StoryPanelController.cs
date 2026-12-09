@@ -17,10 +17,12 @@ public class StoryPanelController : MonoBehaviour
     private int currentChapterNumber = 1;
     private int currentStageIndex = 0;
     private bool hasInitializedSelection = false;
+    private bool isPlayingPreBattleDialogue = false;
 
     public event Action OnBackToSelectBattleRequested;
     public event Action OnOpenHeroPanelRequested;
     public event Action OnOpenEquipmentPanelRequested;
+    public event Action OnOpenInventoryPanelRequested;
     public event Action OnOpenSetupGridRequested;
 
     private void Awake()
@@ -34,6 +36,7 @@ public class StoryPanelController : MonoBehaviour
         EnsureView();
         BindViewEvents();
         SubscribeServiceEvents();
+        isPlayingPreBattleDialogue = false;
 
         if (!hasInitializedSelection)
         {
@@ -75,6 +78,7 @@ public class StoryPanelController : MonoBehaviour
         view.OnBackClicked += HandleBackClicked;
         view.OnQuickHeroClicked += HandleQuickHeroClicked;
         view.OnQuickEquipmentClicked += HandleQuickEquipmentClicked;
+        view.OnQuickInventoryClicked += HandleQuickInventoryClicked;
         view.OnQuickFormationClicked += HandleQuickFormationClicked;
     }
 
@@ -88,6 +92,7 @@ public class StoryPanelController : MonoBehaviour
         view.OnBackClicked -= HandleBackClicked;
         view.OnQuickHeroClicked -= HandleQuickHeroClicked;
         view.OnQuickEquipmentClicked -= HandleQuickEquipmentClicked;
+        view.OnQuickInventoryClicked -= HandleQuickInventoryClicked;
         view.OnQuickFormationClicked -= HandleQuickFormationClicked;
     }
 
@@ -104,6 +109,10 @@ public class StoryPanelController : MonoBehaviour
             PlayerDataManager.Instance.OnWalletUpdated += HandleWalletUpdated;
             PlayerDataManager.Instance.OnProfileUpdated -= HandleProfileUpdated;
             PlayerDataManager.Instance.OnProfileUpdated += HandleProfileUpdated;
+            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnHeroesUpdated += HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
+            PlayerDataManager.Instance.OnFormationUpdated += HandleFormationUpdated;
         }
     }
 
@@ -116,31 +125,62 @@ public class StoryPanelController : MonoBehaviour
             PlayerDataManager.Instance.OnProgressUpdated -= HandleProgressUpdated;
             PlayerDataManager.Instance.OnWalletUpdated -= HandleWalletUpdated;
             PlayerDataManager.Instance.OnProfileUpdated -= HandleProfileUpdated;
+            PlayerDataManager.Instance.OnHeroesUpdated -= HandleHeroesUpdated;
+            PlayerDataManager.Instance.OnFormationUpdated -= HandleFormationUpdated;
         }
     }
 
     private void HandleProgressUpdated(PlayerProgressDocument _) => RefreshAll();
     private void HandleWalletUpdated(PlayerWalletDocument _) => RefreshAll();
     private void HandleProfileUpdated(PlayerProfileDocument _) => RefreshAll();
+    private void HandleHeroesUpdated(PlayerHeroesDocument _) => RefreshAll();
+    private void HandleFormationUpdated(PlayerFormationDocument _) => RefreshAll();
 
-    public void OpenStoryPanel(int chapterNumber = 1)
+    public void OpenStoryPanel(int chapterNumber = 1, string preferredStageId = null)
     {
         EnsureView();
         view?.CloseAllChestDetailPopups();
         currentChapterNumber = Mathf.Max(1, chapterNumber);
         hasInitializedSelection = true;
-        SelectHighestUnlockedStageInCurrentChapter();
+        SelectStageOrHighestUnlocked(preferredStageId);
         gameObject.SetActive(true);
         RefreshAll();
     }
 
     public void CloseStoryPanel()
     {
+        isPlayingPreBattleDialogue = false;
         view?.CloseAllChestDetailPopups();
         if (gameObject.activeSelf)
         {
             gameObject.SetActive(false);
         }
+    }
+
+    private void SelectStageOrHighestUnlocked(string preferredStageId)
+    {
+        if (!string.IsNullOrWhiteSpace(preferredStageId))
+        {
+            string normalized = CampaignDatabaseSO.NormalizeStageId(preferredStageId);
+            var chapter = CampaignService.Instance.GetChapter(currentChapterNumber)
+                       ?? CampaignService.Instance.GetChapter(1);
+            if (chapter != null && chapter.Stages != null)
+            {
+                for (int i = 0; i < chapter.Stages.Count; i++)
+                {
+                    var st = chapter.Stages[i];
+                    if (st != null &&
+                        string.Equals(CampaignDatabaseSO.NormalizeStageId(st.stageId), normalized, StringComparison.OrdinalIgnoreCase) &&
+                        CampaignService.Instance.IsStageUnlocked(st.stageId))
+                    {
+                        currentStageIndex = i;
+                        return;
+                    }
+                }
+            }
+        }
+
+        SelectHighestUnlockedStageInCurrentChapter();
     }
 
     private void SelectHighestUnlockedStageInCurrentChapter()
@@ -238,10 +278,13 @@ public class StoryPanelController : MonoBehaviour
 
     private void HandleEnterStageClicked()
     {
+        if (isPlayingPreBattleDialogue) return;
+
         var chapter = CampaignService.Instance.GetChapter(currentChapterNumber);
         var stage = chapter != null ? chapter.GetStageByIndex(currentStageIndex) : null;
         if (stage == null) return;
 
+        bool isStageClearedBefore = CampaignService.Instance.IsStageCleared(stage.stageId);
         RefreshAll();
 
         CampaignService.Instance.EnterStageBattle(
@@ -249,10 +292,23 @@ public class StoryPanelController : MonoBehaviour
             stage,
             onReadyToLoadBattle: () =>
             {
-                BattleLoadingPreloadService.Instance.EnterBattleWithLoading("BattleScene");
+                if (stage.ShouldPlayPreBattleDialogue(isStageClearedBefore))
+                {
+                    isPlayingPreBattleDialogue = true;
+                    DialogueController.EnsureInstance().Play(stage.preBattleDialogue, () =>
+                    {
+                        isPlayingPreBattleDialogue = false;
+                        BattleLoadingPreloadService.Instance.EnterBattleWithLoading("BattleScene");
+                    });
+                }
+                else
+                {
+                    BattleLoadingPreloadService.Instance.EnterBattleWithLoading("BattleScene");
+                }
             },
             onFailure: err =>
             {
+                isPlayingPreBattleDialogue = false;
                 Debug.LogWarning($"[StoryPanelController] Không thể vào ải {stage.stageId}: {err}");
                 RefreshAll();
             });
@@ -268,6 +324,11 @@ public class StoryPanelController : MonoBehaviour
             chestIndex,
             onSuccess: outcome =>
             {
+                if (outcome != null && outcome.GrantedRewards != null && outcome.GrantedRewards.HasAnyReward)
+                {
+                    RewardToastPopup.ShowRewardsBundle(outcome.GrantedRewards);
+                }
+
                 string summary = CampaignService.BuildGrantedRewardSummary(outcome?.GrantedRewards);
                 Debug.Log($"[StoryPanelController] Nhận thưởng rương mốc sao thành công: {summary}");
                 RefreshAll();
@@ -293,6 +354,11 @@ public class StoryPanelController : MonoBehaviour
     private void HandleQuickEquipmentClicked()
     {
         OnOpenEquipmentPanelRequested?.Invoke();
+    }
+
+    private void HandleQuickInventoryClicked()
+    {
+        OnOpenInventoryPanelRequested?.Invoke();
     }
 
     private void HandleQuickFormationClicked()

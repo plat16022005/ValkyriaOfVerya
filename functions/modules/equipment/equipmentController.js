@@ -11,6 +11,9 @@ const {
 const E = require("../shared/equipmentConfig");
 const {buildSeedConfigs} = require("../shared/equipmentSeed");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {
+  syncPlayerLeaderboardSummary,
+} = require("../leaderboard/leaderboardSync");
 
 const UID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SLOT_KEYS = [1, 2, 3, 4, 5, 6];
@@ -299,6 +302,7 @@ exports.equipHeroEquipment = onCall(async (request) => {
   const equipUid = parseId(data.equipUid, "equipUid");
   const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
+  let syncDocs = null;
 
   const result = await runEquipTx("equipHeroEquipment", shardDb, async (tx) => {
     const {heroes, equips, formationSnap} = await readCore(tx, refs);
@@ -318,6 +322,11 @@ exports.equipHeroEquipment = onCall(async (request) => {
 
     const cp = await computeActiveCp(formationSnap, state.heroes, state.equips);
     writeState(tx, refs, state, cp);
+    syncDocs = {
+      heroes: state.heroes,
+      equipments: state.equips,
+      formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+    };
 
     recordPlayerActivityInTx(tx, shardDb, uid, {
       serverId,
@@ -336,6 +345,8 @@ exports.equipHeroEquipment = onCall(async (request) => {
     return {slot, ...buildDelta(state, cp)};
   });
 
+  await syncPlayerLeaderboardSummary(shardDb, uid, syncDocs, {serverId});
+
   logger.info(`[equipHeroEquipment] ${uid} (${serverId}) ${heroId} <- ${equipUid}`);
   return {
     success: true,
@@ -352,8 +363,9 @@ exports.unequipHeroEquipment = onCall(async (request) => {
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
   const slot = parseSlot(data.slot);
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
+  let syncDocs = null;
 
   const result = await runEquipTx("unequipHeroEquipment", shardDb, async (tx) => {
     const {heroes, equips, formationSnap} = await readCore(tx, refs);
@@ -365,8 +377,15 @@ exports.unequipHeroEquipment = onCall(async (request) => {
 
     const cp = await computeActiveCp(formationSnap, state.heroes, state.equips);
     writeState(tx, refs, state, cp);
+    syncDocs = {
+      heroes: state.heroes,
+      equipments: state.equips,
+      formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+    };
     return buildDelta(state, cp);
   });
+
+  await syncPlayerLeaderboardSummary(shardDb, uid, syncDocs, {serverId});
 
   return {
     success: true,
@@ -382,8 +401,9 @@ exports.unequipAllHeroEquipments = onCall(async (request) => {
   const uid = requireUid(request, "tháo trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
+  let syncDocs = null;
 
   const result = await runEquipTx("unequipAllHeroEquipments", shardDb, async (tx) => {
     const {heroes, equips, formationSnap} = await readCore(tx, refs);
@@ -395,8 +415,15 @@ exports.unequipAllHeroEquipments = onCall(async (request) => {
 
     const cp = await computeActiveCp(formationSnap, state.heroes, state.equips);
     writeState(tx, refs, state, cp);
+    syncDocs = {
+      heroes: state.heroes,
+      equipments: state.equips,
+      formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+    };
     return buildDelta(state, cp);
   });
+
+  await syncPlayerLeaderboardSummary(shardDb, uid, syncDocs, {serverId});
 
   return {
     success: true,
@@ -413,8 +440,9 @@ exports.autoEquipBestHero = onCall(async (request) => {
   const uid = requireUid(request, "mặc nhanh trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
+  let syncDocs = null;
 
   const result = await runEquipTx("autoEquipBestHero", shardDb, async (tx) => {
     const {heroes, equips, formationSnap} = await readCore(tx, refs);
@@ -449,8 +477,15 @@ exports.autoEquipBestHero = onCall(async (request) => {
 
     const cp = await computeActiveCp(formationSnap, state.heroes, state.equips);
     writeState(tx, refs, state, cp);
+    syncDocs = {
+      heroes: state.heroes,
+      equipments: state.equips,
+      formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+    };
     return buildDelta(state, cp);
   });
+
+  await syncPlayerLeaderboardSummary(shardDb, uid, syncDocs, {serverId});
 
   return {
     success: true,
@@ -476,6 +511,8 @@ exports.enhanceEquipment = onCall(async (request) => {
   }
   const {serverId, shardDb} = await resolveShard(data.serverId);
   const refs = getRefs(shardDb, uid);
+  let syncDocs = null;
+  let isEquipped = false;
 
   const result = await runEquipTx("enhanceEquipment", shardDb, async (tx) => {
     const {heroes, equips, formationSnap} = await readCore(tx, refs);
@@ -542,12 +579,20 @@ exports.enhanceEquipment = onCall(async (request) => {
       }
     }
 
-    const cp = findOwner(state, equipUid) ?
+    isEquipped = Boolean(findOwner(state, equipUid));
+    const cp = isEquipped ?
       await computeActiveCp(formationSnap, state.heroes, state.equips) : null;
 
     const newGold = gold - cost.gold;
     const remainStones = stones - cost.stones;
     writeState(tx, refs, state, cp);
+    if (isEquipped) {
+      syncDocs = {
+        heroes: state.heroes,
+        equipments: state.equips,
+        formation: formationSnap.exists ? (formationSnap.data() || {}) : {},
+      };
+    }
     tx.set(refs.walletRef, {Gold: newGold}, {merge: true});
     tx.set(refs.invRef, {
       [E.ENHANCE_STONE_ITEM_ID]: remainStones > 0 ?
@@ -601,6 +646,10 @@ exports.enhanceEquipment = onCall(async (request) => {
       upgradedMilestones,
     };
   });
+
+  if (isEquipped) {
+    await syncPlayerLeaderboardSummary(shardDb, uid, syncDocs, {serverId});
+  }
 
   let msg = `Cường hóa thành công lên +${result.newLevel}!`;
   if (result.upgradedMilestones.length > 0) {

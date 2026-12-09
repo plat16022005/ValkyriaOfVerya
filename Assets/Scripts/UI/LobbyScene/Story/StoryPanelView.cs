@@ -86,6 +86,9 @@ public class StoryPanelView : MonoBehaviour
     [Tooltip("Nút mở nhanh Panel Trang bị (Gear)")]
     [SerializeField] private Button quickEquipmentButton;
 
+    [Tooltip("Nút mở nhanh Panel Túi đồ (Inventory)")]
+    [SerializeField] private Button quickInventoryButton;
+
     [Tooltip("Nút mở nhanh màn Xếp đội hình 3x3 (Infor / Đội hình)")]
     [SerializeField] private Button quickFormationButton;
 
@@ -122,7 +125,14 @@ public class StoryPanelView : MonoBehaviour
     public event Action OnBackClicked;
     public event Action OnQuickHeroClicked;
     public event Action OnQuickEquipmentClicked;
+    public event Action OnQuickInventoryClicked;
     public event Action OnQuickFormationClicked;
+
+    public Button EnterStageButton => enterStageButton;
+    public Button QuickHeroButton => quickHeroButton;
+    public Button QuickEquipmentButton => quickEquipmentButton;
+    public Button QuickInventoryButton => quickInventoryButton;
+    public Button QuickFormationButton => quickFormationButton;
 
     private void Awake()
     {
@@ -317,6 +327,13 @@ public class StoryPanelView : MonoBehaviour
                 Transform gTr = btnGroupTr.Find("Gear");
                 if (gTr != null) quickEquipmentButton = gTr.GetComponent<Button>();
             }
+            if (quickInventoryButton == null)
+            {
+                Transform invTr = btnGroupTr.Find("Inventory")
+                               ?? btnGroupTr.Find("InventoryButton")
+                               ?? btnGroupTr.Find("Bag");
+                if (invTr != null) quickInventoryButton = invTr.GetComponent<Button>();
+            }
             if (quickFormationButton == null)
             {
                 Transform iTr = btnGroupTr.Find("Infor");
@@ -421,34 +438,47 @@ public class StoryPanelView : MonoBehaviour
 
         if (enterStageButton != null)
         {
-            enterStageButton.onClick.RemoveAllListeners();
-            enterStageButton.onClick.AddListener(() => OnEnterStageClicked?.Invoke());
+            enterStageButton.onClick.RemoveListener(HandleEnterStageButtonClicked);
+            enterStageButton.onClick.AddListener(HandleEnterStageButtonClicked);
         }
 
         if (backButton != null)
         {
-            backButton.onClick.RemoveAllListeners();
-            backButton.onClick.AddListener(() => OnBackClicked?.Invoke());
+            backButton.onClick.RemoveListener(HandleBackButtonClicked);
+            backButton.onClick.AddListener(HandleBackButtonClicked);
         }
 
         if (quickHeroButton != null)
         {
-            quickHeroButton.onClick.RemoveAllListeners();
-            quickHeroButton.onClick.AddListener(() => OnQuickHeroClicked?.Invoke());
+            quickHeroButton.onClick.RemoveListener(HandleQuickHeroButtonClicked);
+            quickHeroButton.onClick.AddListener(HandleQuickHeroButtonClicked);
         }
 
         if (quickEquipmentButton != null)
         {
-            quickEquipmentButton.onClick.RemoveAllListeners();
-            quickEquipmentButton.onClick.AddListener(() => OnQuickEquipmentClicked?.Invoke());
+            quickEquipmentButton.onClick.RemoveListener(HandleQuickEquipmentButtonClicked);
+            quickEquipmentButton.onClick.AddListener(HandleQuickEquipmentButtonClicked);
+        }
+
+        if (quickInventoryButton != null)
+        {
+            quickInventoryButton.onClick.RemoveListener(HandleQuickInventoryButtonClicked);
+            quickInventoryButton.onClick.AddListener(HandleQuickInventoryButtonClicked);
         }
 
         if (quickFormationButton != null)
         {
-            quickFormationButton.onClick.RemoveAllListeners();
-            quickFormationButton.onClick.AddListener(() => OnQuickFormationClicked?.Invoke());
+            quickFormationButton.onClick.RemoveListener(HandleQuickFormationButtonClicked);
+            quickFormationButton.onClick.AddListener(HandleQuickFormationButtonClicked);
         }
     }
+
+    private void HandleEnterStageButtonClicked() => OnEnterStageClicked?.Invoke();
+    private void HandleBackButtonClicked() => OnBackClicked?.Invoke();
+    private void HandleQuickHeroButtonClicked() => OnQuickHeroClicked?.Invoke();
+    private void HandleQuickEquipmentButtonClicked() => OnQuickEquipmentClicked?.Invoke();
+    private void HandleQuickInventoryButtonClicked() => OnQuickInventoryClicked?.Invoke();
+    private void HandleQuickFormationButtonClicked() => OnQuickFormationClicked?.Invoke();
 
     // ── Pure View Render Methods (Được gọi từ StoryPanelController) ──────────
 

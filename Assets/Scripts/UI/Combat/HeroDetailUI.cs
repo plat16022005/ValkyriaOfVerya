@@ -83,6 +83,9 @@ public class HeroDetailUI : MonoBehaviour, IPointerClickHandler, IPointerDownHan
     public event Action<HeroDetailUI, HeroStats, HeroCombatController> OnAvatarClicked;
     public event Action<HeroDetailUI, HeroStats, HeroCombatController> OnSkillClicked;
 
+    public Button SkillButton => skillButton;
+    public Button AvatarButton => avatarButton;
+
     // Runtime state
     public HeroStats Stats { get; private set; }
     public HeroCombatController CombatController { get; private set; }
@@ -418,6 +421,7 @@ public class HeroDetailUI : MonoBehaviour, IPointerClickHandler, IPointerDownHan
             trigger.owner = this;
 
             Debug.Log($"🔧 [HeroDetailUI] Đã gán Listener & Trigger cho nút Skill của 【{Stats?.HeroName ?? gameObject.name}】 (interactable: {skillButton.interactable}, raycast: {skillButton.targetGraphic?.raycastTarget})");
+
         }
         else
         {

@@ -9,6 +9,9 @@ const {
   getMaxLevelForQuality,
 } = require("../shared/heroQuality");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {
+  syncPlayerLeaderboardSummary,
+} = require("../leaderboard/leaderboardSync");
 
 // ── Hằng số cấu hình logic game (nguồn sự thật nằm ở Server) ─────────────────
 const ITEM_TYPE_CONSUMABLE = 0;
@@ -335,6 +338,14 @@ exports.useItem = onCall(async (request) => {
       return {itemId, amountUsed: amount, remainingQty: newQty, effects};
     });
 
+    if (result && result.effects &&
+        (result.effects.playerExp ||
+         result.effects.heroExp ||
+         result.effects.expGained ||
+         result.effects.newLevel)) {
+      await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
+    }
+
     logger.info(
         `[useItem] UID ${callerUid} (${serverId}) đã dùng ${amount}x ${itemId}`);
     return {
@@ -364,7 +375,7 @@ exports.equipHeroItem = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Thiếu heroId hoặc equipmentItemId.");
   }
 
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
 
   const itemConfig = await loadItemConfig(equipmentItemId);
   if (Number(itemConfig.Type) !== ITEM_TYPE_EQUIPMENT) {
@@ -410,6 +421,8 @@ exports.equipHeroItem = onCall(async (request) => {
       });
     });
 
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
+
     return {
       success: true,
       message: "Mặc trang bị thành công!",
@@ -436,7 +449,7 @@ exports.unequipHeroItem = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Thiếu heroId hoặc equipmentItemId.");
   }
 
-  const {shardDb} = await resolveShard(data.serverId);
+  const {serverId, shardDb} = await resolveShard(data.serverId);
   const heroesRef = shardDb.collection("Users").doc(callerUid)
       .collection("UserData").doc("Heroes");
 
@@ -456,6 +469,8 @@ exports.unequipHeroItem = onCall(async (request) => {
         [`${heroId}.EquippedItemIds`]: equipped,
       });
     });
+
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
 
     return {
       success: true,
@@ -610,6 +625,8 @@ exports.useHeroExpBatch = onCall(async (request) => {
         usedItems,
       };
     });
+
+    await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
 
     logger.info(
         `[useHeroExpBatch] UID ${callerUid} (${serverId}) nâng tướng ` +

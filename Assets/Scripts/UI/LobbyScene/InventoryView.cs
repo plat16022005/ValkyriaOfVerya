@@ -39,6 +39,12 @@ public class InventoryView : MonoBehaviour
     [Tooltip("Mô tả công dụng và nguồn gốc")]
     [SerializeField] private TextMeshProUGUI detailDescText;
 
+    [Tooltip("Nút Ghép mảnh tướng trong bảng chi tiết (chỉ hiện khi chọn Mảnh)")]
+    [SerializeField] private Button craftShardButton;
+
+    [Tooltip("Text hiển thị trên nút Ghép mảnh")]
+    [SerializeField] private TextMeshProUGUI craftShardButtonLabel;
+
     [Header("── Bộ Lọc Phân Loại (Tùy Chọn) ──────────────────────")]
     [Tooltip("Mặc định false: Hiển thị toàn bộ vật phẩm trong túi mà không lọc")]
     [SerializeField] private bool filterByType = false;
@@ -109,6 +115,8 @@ public class InventoryView : MonoBehaviour
     public bool IsFilteringByType => filterByType;
     public ItemType TargetItemType => targetItemType;
     public EquipSlot ActiveEquipSlot => activeEquipSlot;
+    public Button CloseButton => closeButton;
+    public Button CraftShardButton => craftShardButton;
 
     // ── Events phát lên InventoryController ──────────────────────────────────
     public event Action OnCloseRequested;
@@ -117,7 +125,50 @@ public class InventoryView : MonoBehaviour
     public event Action<EquipSlot> OnEquipSlotFilterToggled;
     public event Action<ItemDisplayData> OnItemSelected;
     public event Action<EquipmentDisplayData> OnEquipmentSelected;
+    public event Action<ItemDisplayData> OnCraftShardRequested;
     public event Action OnRefreshRequested;
+    public event Action OnItemsRendered;
+
+    public Button GetTabButton(ItemType type)
+    {
+        if (tabBindings.Count == 0)
+        {
+            SetupTabs();
+        }
+        for (int i = 0; i < tabBindings.Count; i++)
+        {
+            var b = tabBindings[i];
+            if (b != null && !b.IsAllTab && b.FilterType == type && b.Button != null)
+            {
+                return b.Button;
+            }
+        }
+        return null;
+    }
+
+    public Button GetItemSlotButton(string itemId)
+    {
+        if (string.IsNullOrWhiteSpace(itemId)) return null;
+        string clean = itemId.Trim();
+        for (int i = 0; i < spawnedSlots.Count; i++)
+        {
+            var slot = spawnedSlots[i];
+            if (slot != null &&
+                slot.Data != null &&
+                string.Equals(slot.Data.ItemId, clean, StringComparison.OrdinalIgnoreCase))
+            {
+                return slot.ClickButton != null ? slot.ClickButton : slot.GetComponentInChildren<Button>(true);
+            }
+        }
+        return null;
+    }
+
+    public ItemDisplayData SelectedItem => selectedItem;
+
+    private GameObject toastRoot;
+    private Image toastBackground;
+    private TextMeshProUGUI toastText;
+    private Coroutine toastCoroutine;
 
     private void Awake()
     {
@@ -148,9 +199,41 @@ public class InventoryView : MonoBehaviour
             closeButton.onClick.AddListener(HandleCloseButtonClicked);
         }
 
+        if (craftShardButton != null)
+        {
+            craftShardButton.onClick.RemoveListener(HandleCraftShardButtonClicked);
+            craftShardButton.onClick.AddListener(HandleCraftShardButtonClicked);
+        }
+
         activeEquipSlot = EquipSlot.None;
         SetupTabs();
         SetupEquipSlotTabs();
+    }
+
+    private void OnDisable()
+    {
+        if (craftShardButton != null)
+        {
+            craftShardButton.onClick.RemoveListener(HandleCraftShardButtonClicked);
+        }
+
+        if (toastCoroutine != null)
+        {
+            StopCoroutine(toastCoroutine);
+            toastCoroutine = null;
+        }
+        if (toastRoot != null)
+        {
+            toastRoot.SetActive(false);
+        }
+    }
+
+    private void HandleCraftShardButtonClicked()
+    {
+        if (selectedItem != null)
+        {
+            OnCraftShardRequested?.Invoke(selectedItem);
+        }
     }
 
     private void EnsureControllerAttached()
@@ -244,6 +327,24 @@ public class InventoryView : MonoBehaviour
                 if (nameT != null) detailNameText = nameT.GetComponent<TextMeshProUGUI>();
             }
 
+            if (craftShardButton == null)
+            {
+                var craftBtnT = detailPanelRoot.transform.Find("Button");
+                if (craftBtnT != null)
+                {
+                    craftShardButton = craftBtnT.GetComponent<Button>();
+                }
+                if (craftShardButton == null)
+                {
+                    craftShardButton = detailPanelRoot.GetComponentInChildren<Button>(true);
+                }
+            }
+
+            if (craftShardButtonLabel == null && craftShardButton != null)
+            {
+                craftShardButtonLabel = craftShardButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            }
+
             if (detailDescText == null)
             {
                 var scrollTransform = detailPanelRoot.transform.Find("Scroll View");
@@ -257,7 +358,7 @@ public class InventoryView : MonoBehaviour
                     var allTmps = detailPanelRoot.GetComponentsInChildren<TextMeshProUGUI>(true);
                     foreach (var t in allTmps)
                     {
-                        if (t != detailNameText && t != detailQuantityText)
+                        if (t != detailNameText && t != detailQuantityText && t != craftShardButtonLabel)
                         {
                             detailDescText = t;
                             break;
@@ -789,10 +890,10 @@ public class InventoryView : MonoBehaviour
 
         if (items.Count > 0)
         {
-            if (selectedItem == null || !items.Exists(it => it.ItemId == selectedItem.ItemId))
-            {
-                selectedItem = items[0];
-            }
+            ItemDisplayData refreshed = selectedItem != null
+                ? items.Find(it => it.ItemId == selectedItem.ItemId)
+                : null;
+            selectedItem = refreshed ?? items[0];
             HandleSelectItem(selectedItem);
         }
         else
@@ -800,6 +901,8 @@ public class InventoryView : MonoBehaviour
             selectedItem = null;
             ClearItemDetail();
         }
+
+        OnItemsRendered?.Invoke();
     }
 
     /// <summary>
@@ -914,6 +1017,8 @@ public class InventoryView : MonoBehaviour
         {
             detailDescText.text = EquipmentUiHelper.BuildDetailMetaAndStatsText(equip, includeDescription: true);
         }
+
+        SetCraftShardButtonState(false, false, string.Empty);
     }
 
     private void HandleSelectItem(ItemDisplayData item)
@@ -978,6 +1083,11 @@ public class InventoryView : MonoBehaviour
         {
             detailDescText.text = item.Description;
         }
+
+        if (item.Type != ItemType.Shard)
+        {
+            SetCraftShardButtonState(false, false, string.Empty);
+        }
     }
 
     public void ClearItemDetail()
@@ -986,6 +1096,115 @@ public class InventoryView : MonoBehaviour
         if (detailQuantityText != null) detailQuantityText.text = "";
         if (detailNameText != null) detailNameText.text = "";
         if (detailDescText != null) detailDescText.text = "";
+        SetCraftShardButtonState(false, false, string.Empty);
+    }
+
+    /// <summary>
+    /// Cập nhật trạng thái hiển thị & tương tác của nút Ghép mảnh tướng trên bảng chi tiết.
+    /// </summary>
+    public void SetCraftShardButtonState(bool visible, bool interactable, string labelText, string extraDescLine = null)
+    {
+        if (craftShardButton != null)
+        {
+            if (craftShardButton.gameObject.activeSelf != visible)
+            {
+                craftShardButton.gameObject.SetActive(visible);
+            }
+            craftShardButton.interactable = visible && interactable;
+        }
+
+        if (craftShardButtonLabel != null && !string.IsNullOrEmpty(labelText))
+        {
+            craftShardButtonLabel.text = labelText;
+        }
+
+        if (detailDescText != null && selectedItem != null && selectedItem.Type == ItemType.Shard && !string.IsNullOrEmpty(extraDescLine))
+        {
+            string baseDesc = selectedItem.Description ?? string.Empty;
+            detailDescText.text = string.IsNullOrEmpty(baseDesc)
+                ? extraDescLine.TrimStart()
+                : baseDesc + extraDescLine;
+        }
+    }
+
+    /// <summary>
+    /// Hiển thị thông báo nổi ngắn gọn khi ghép mảnh thành công hoặc có lỗi.
+    /// </summary>
+    public void ShowFeedbackToast(string message, bool isError = false)
+    {
+        if (string.IsNullOrEmpty(message)) return;
+        EnsureToastCreated();
+        if (toastRoot == null || toastText == null) return;
+
+        toastText.text = message;
+        if (toastBackground != null)
+        {
+            toastBackground.color = isError
+                ? new Color(0.55f, 0.14f, 0.16f, 0.94f)
+                : new Color(0.11f, 0.34f, 0.22f, 0.94f);
+        }
+        toastText.color = isError
+            ? new Color(1f, 0.88f, 0.88f, 1f)
+            : new Color(0.95f, 1f, 0.90f, 1f);
+
+        toastRoot.SetActive(true);
+        toastRoot.transform.SetAsLastSibling();
+
+        if (toastCoroutine != null)
+        {
+            StopCoroutine(toastCoroutine);
+        }
+        if (gameObject.activeInHierarchy)
+        {
+            toastCoroutine = StartCoroutine(HideToastAfterDelay(2.6f));
+        }
+    }
+
+    private void EnsureToastCreated()
+    {
+        if (toastRoot != null) return;
+
+        toastRoot = new GameObject("ShardFeedbackToast", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        toastRoot.transform.SetParent(transform, false);
+        var rt = toastRoot.GetComponent<RectTransform>();
+        rt.anchorMin = new Vector2(0.5f, 0.08f);
+        rt.anchorMax = new Vector2(0.5f, 0.08f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = new Vector2(760f, 84f);
+        rt.anchoredPosition = Vector2.zero;
+
+        toastBackground = toastRoot.GetComponent<Image>();
+        toastBackground.raycastTarget = false;
+
+        var textGo = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+        textGo.transform.SetParent(toastRoot.transform, false);
+        var textRt = textGo.GetComponent<RectTransform>();
+        textRt.anchorMin = Vector2.zero;
+        textRt.anchorMax = Vector2.one;
+        textRt.offsetMin = new Vector2(24f, 8f);
+        textRt.offsetMax = new Vector2(-24f, -8f);
+
+        toastText = textGo.GetComponent<TextMeshProUGUI>();
+        if (detailNameText != null && detailNameText.font != null)
+        {
+            toastText.font = detailNameText.font;
+        }
+        toastText.fontSize = 30f;
+        toastText.alignment = TextAlignmentOptions.Center;
+        toastText.enableWordWrapping = true;
+        toastText.raycastTarget = false;
+
+        toastRoot.SetActive(false);
+    }
+
+    private System.Collections.IEnumerator HideToastAfterDelay(float seconds)
+    {
+        yield return new WaitForSecondsRealtime(seconds);
+        if (toastRoot != null)
+        {
+            toastRoot.SetActive(false);
+        }
+        toastCoroutine = null;
     }
 
     public void ClosePanel()

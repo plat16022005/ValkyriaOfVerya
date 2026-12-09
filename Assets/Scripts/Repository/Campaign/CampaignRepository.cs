@@ -236,7 +236,21 @@ public class CampaignRepository : ICampaignRepository
 
                     if (data.TryGetValue("progress", out object progObj) && progObj is IDictionary<string, object> progDict)
                     {
-                        mgr.ApplyProgress(PlayerProgressDocument.FromDictionary(progDict));
+                        var parsedProgress = PlayerProgressDocument.FromDictionary(progDict);
+                        if (!progDict.ContainsKey("CompletedTutorials") &&
+                            !progDict.ContainsKey("completedTutorials") &&
+                            mgr.Progress != null &&
+                            mgr.Progress.CompletedTutorials != null)
+                        {
+                            foreach (string completedId in mgr.Progress.CompletedTutorials)
+                            {
+                                if (!string.IsNullOrWhiteSpace(completedId))
+                                {
+                                    parsedProgress.CompletedTutorials.Add(completedId);
+                                }
+                            }
+                        }
+                        mgr.ApplyProgress(parsedProgress);
                     }
                 }
             }

@@ -12,6 +12,11 @@ const MAX_TEAM_SIZE = 5;
 const DEFAULT_HERO_ID = "hero_hitomi";
 const DEFAULT_SLOT_INDEX = 4;
 const ARENA_VICTORY_GOLD_REWARD = 20000;
+const ARENA_TOP_LIMIT = 50;
+const ARENA_NEARBY_ABOVE = 10;
+const ARENA_NEARBY_BELOW = 5;
+const ARENA_TOP_RAM_TTL_MS = 15 * 1000;
+const arenaTopRamCache = new Map();
 
 /**
  * Bắt buộc người gọi phải đăng nhập Firebase Auth và trả về UID thật.
@@ -35,6 +40,61 @@ function requireUid(request, label) {
  */
 function getTodayUtcKey() {
   return new Date().toISOString().slice(0, 10);
+}
+
+/**
+ * So sánh 2 đội hình ArenaTeam theo danh sách HeroId và SlotIndex.
+ * @param {Array} a Đội hình thứ nhất
+ * @param {Array} b Đội hình thứ hai
+ * @return {boolean} True nếu giống nhau hoàn toàn
+ */
+function isSameArenaTeam(a, b) {
+  const arrA = Array.isArray(a) ? a : [];
+  const arrB = Array.isArray(b) ? b : [];
+  if (arrA.length !== arrB.length) return false;
+  for (let i = 0; i < arrA.length; i++) {
+    const itemA = arrA[i] || {};
+    const itemB = arrB[i] || {};
+    const heroA = String(itemA.HeroId || itemA.heroId || "").trim();
+    const heroB = String(itemB.HeroId || itemB.heroId || "").trim();
+    const slotA = Math.trunc(
+        Number(itemA.SlotIndex !== undefined ? itemA.SlotIndex : itemA.slotIndex) || 0,
+    );
+    const slotB = Math.trunc(
+        Number(itemB.SlotIndex !== undefined ? itemB.SlotIndex : itemB.slotIndex) || 0,
+    );
+    if (heroA !== heroB || slotA !== slotB) return false;
+  }
+  return true;
+}
+
+/**
+ * Nạp Top 50 Đấu Trường với RAM cache 15 giây theo từng shard máy chủ.
+ * @param {string} serverId Mã shard máy chủ
+ * @param {object} rankingsCol Collection Leaderboards/Arena/Rankings
+ * @return {Promise<Array<object>>} Danh sách Top 50 đã chuẩn hóa
+ */
+async function loadArenaTopEntries(serverId, rankingsCol) {
+  const now = Date.now();
+  const cached = arenaTopRamCache.get(serverId);
+  if (cached && now - cached.updatedAtMs < ARENA_TOP_RAM_TTL_MS) {
+    return cached.entries;
+  }
+
+  const topSnap = await rankingsCol
+      .orderBy("Rank", "asc")
+      .limit(ARENA_TOP_LIMIT)
+      .get();
+  const entries = [];
+  topSnap.forEach((doc) => {
+    entries.push(formatRankingEntry(doc.id, doc.data()));
+  });
+
+  arenaTopRamCache.set(serverId, {
+    updatedAtMs: now,
+    entries,
+  });
+  return entries;
 }
 
 /**
@@ -340,9 +400,23 @@ exports.enterArenaAndGetRankings = onCall(async (request) => {
         remainingAttempts = MAX_DAILY_ATTEMPTS;
         return formatRankingEntry(callerUid, newRankDoc);
       });
+      arenaTopRamCache.delete(serverId);
     } else {
       const attempts = computeDailyAttempts(existingRankData, todayKey);
       remainingAttempts = attempts.remaining;
+
+      const prevCp = Math.round(Number(existingRankData.ArenaCombatPower) || 0);
+      const nextCp = Math.round(arenaCombatPower);
+      const prevLv = Math.max(1, Math.trunc(Number(existingRankData.Level) || 1));
+      const rankNeedsUpdate =
+        String(existingRankData.InGameName || "") !== inGameName ||
+        prevLv !== level ||
+        String(existingRankData.AvatarHeroId || "") !== avatarHeroId ||
+        prevCp !== nextCp ||
+        !isSameArenaTeam(existingRankData.ArenaTeam, resolvedTeam) ||
+        attempts.needsReset;
+      const formationNeedsUpdate =
+        !isSameArenaTeam(formationData.ArenaTeam, resolvedTeam);
 
       const updateFields = {
         InGameName: inGameName,
@@ -350,21 +424,30 @@ exports.enterArenaAndGetRankings = onCall(async (request) => {
         AvatarHeroId: avatarHeroId,
         ArenaCombatPower: arenaCombatPower,
         ArenaTeam: resolvedTeam,
-        UpdatedAt: nowIso,
       };
       if (attempts.needsReset) {
         updateFields.DailyAttemptsUsed = 0;
         updateFields.DailyAttemptsResetDate = todayKey;
       }
 
-      const batch = shardDb.batch();
-      batch.set(myRankRef, updateFields, {merge: true});
-      batch.set(
-          userDataCol.doc("Formation"),
-          {ArenaTeam: resolvedTeam},
-          {merge: true},
-      );
-      await batch.commit();
+      if (rankNeedsUpdate || formationNeedsUpdate) {
+        updateFields.UpdatedAt = nowIso;
+        const batch = shardDb.batch();
+        if (rankNeedsUpdate) {
+          batch.set(myRankRef, updateFields, {merge: true});
+        }
+        if (formationNeedsUpdate) {
+          batch.set(
+              userDataCol.doc("Formation"),
+              {ArenaTeam: resolvedTeam},
+              {merge: true},
+          );
+        }
+        await batch.commit();
+        if (rankNeedsUpdate) {
+          arenaTopRamCache.delete(serverId);
+        }
+      }
 
       myEntry = formatRankingEntry(callerUid, {
         ...existingRankData,
@@ -372,11 +455,36 @@ exports.enterArenaAndGetRankings = onCall(async (request) => {
       });
     }
 
-    const allRankingsSnap = await rankingsCol.orderBy("Rank", "asc").get();
-    const players = [];
-    allRankingsSnap.forEach((doc) => {
-      players.push(formatRankingEntry(doc.id, doc.data()));
-    });
+    const topEntries = await loadArenaTopEntries(serverId, rankingsCol);
+    const byUserId = new Map();
+    for (let i = 0; i < topEntries.length; i++) {
+      byUserId.set(topEntries[i].userId, topEntries[i]);
+    }
+
+    if (myEntry && myEntry.rank > ARENA_TOP_LIMIT) {
+      const minRank = Math.max(
+          ARENA_TOP_LIMIT + 1,
+          myEntry.rank - ARENA_NEARBY_ABOVE,
+      );
+      const maxRank = myEntry.rank + ARENA_NEARBY_BELOW;
+      const nearbySnap = await rankingsCol
+          .where("Rank", ">=", minRank)
+          .where("Rank", "<=", maxRank)
+          .orderBy("Rank", "asc")
+          .limit(ARENA_NEARBY_ABOVE + ARENA_NEARBY_BELOW + 1)
+          .get();
+      nearbySnap.forEach((doc) => {
+        const entry = formatRankingEntry(doc.id, doc.data());
+        byUserId.set(entry.userId, entry);
+      });
+    }
+
+    if (myEntry && myEntry.userId) {
+      byUserId.set(myEntry.userId, myEntry);
+    }
+
+    const players = Array.from(byUserId.values());
+    players.sort((a, b) => a.rank - b.rank);
 
     logger.info(
         `[enterArenaAndGetRankings] UID: ${callerUid} (${serverId}) - ` +
@@ -570,6 +678,8 @@ exports.saveArenaFormation = onCall(async (request) => {
       });
       await batch.commit();
     }
+
+    arenaTopRamCache.delete(serverId);
 
     logger.info(
         `[saveArenaFormation] UID: ${callerUid} (${serverId}) - ` +
@@ -977,6 +1087,8 @@ exports.completeArenaChallenge = onCall(async (request) => {
         wallet: updatedWallet,
       };
     });
+
+    arenaTopRamCache.delete(serverId);
 
     logger.info(
         `[completeArenaChallenge] ${callerUid} vs ${targetUserId} | ` +

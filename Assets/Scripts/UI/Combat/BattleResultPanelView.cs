@@ -92,6 +92,8 @@ public class BattleResultPanelView : MonoBehaviour
         (panelVictoryRoot != null && panelVictoryRoot.activeSelf) ||
         (panelDefeatRoot != null && panelDefeatRoot.activeSelf);
 
+    public Button VictoryHomeButton => victoryHomeButton;
+
     private void Awake()
     {
         AutoFindReferences();
@@ -332,7 +334,9 @@ public class BattleResultPanelView : MonoBehaviour
         UnbindUIEvents();
 
         if (victoryHomeButton != null)
+        {
             victoryHomeButton.onClick.AddListener(HandleHomeButtonClicked);
+        }
 
         if (victoryReplayButton != null)
             victoryReplayButton.onClick.AddListener(HandleReplayButtonClicked);

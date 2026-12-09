@@ -35,7 +35,10 @@ public class MailboxPanelController : MonoBehaviour
 
         statusToastMessage = "";
         RefreshAll();
-        MailService.Instance.RefreshMailbox();
+        if (!MailService.Instance.HasLoadedOnce)
+        {
+            MailService.Instance.InitializeAndFetch();
+        }
     }
 
     private void OnDisable()
@@ -185,6 +188,11 @@ public class MailboxPanelController : MonoBehaviour
             RefreshDetailOnly();
             MailService.Instance.ClaimMailReward(selectedMail, (ok, msg, outcome) =>
             {
+                if (ok && outcome != null && outcome.TotalRewards != null && outcome.TotalRewards.HasAnyReward)
+                {
+                    RewardToastPopup.ShowRewardsBundle(outcome.TotalRewards);
+                }
+
                 ShowStatusToast(ok
                     ? $"<color=#6BFF8D>{BuildClaimSummaryMessage(outcome, msg)}</color>"
                     : $"<color=#FF7B7B>{msg}</color>");
@@ -199,6 +207,11 @@ public class MailboxPanelController : MonoBehaviour
             RefreshDetailOnly();
             MailService.Instance.ClaimAllMailRewards((ok, msg, outcome) =>
             {
+                if (ok && outcome != null && outcome.TotalRewards != null && outcome.TotalRewards.HasAnyReward)
+                {
+                    RewardToastPopup.ShowRewardsBundle(outcome.TotalRewards);
+                }
+
                 ShowStatusToast(ok
                     ? $"<color=#6BFF8D>{BuildClaimSummaryMessage(outcome, msg)}</color>"
                     : $"<color=#FF7B7B>{msg}</color>");

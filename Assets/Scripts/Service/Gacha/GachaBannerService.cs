@@ -1003,7 +1003,8 @@ public class GachaBannerService
         GachaBannerConfig banner,
         int rollCount,
         Action<GachaRollOutcome> onSuccess,
-        Action<string> onFailure)
+        Action<string> onFailure,
+        bool isTutorialRoll = false)
     {
         if (!CanRollCount(banner, rollCount, out string invalidReason))
         {
@@ -1053,7 +1054,8 @@ public class GachaBannerService
                 string message = string.IsNullOrEmpty(err) ? "Lỗi kết nối máy chủ Gacha." : err;
                 Debug.LogWarning($"[GachaBannerService] ExecuteRoll thất bại: {message}");
                 onFailure?.Invoke(message);
-            }
+            },
+            isTutorialRoll
         );
     }
 

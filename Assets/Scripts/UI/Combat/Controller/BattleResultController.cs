@@ -43,9 +43,15 @@ public class BattleResultController : MonoBehaviour
 
     private bool hasHandledCurrentBattleEnd;
     private bool isNavigatingOrRequestingStage;
+    private bool hasConfirmedServerVictory;
+    private int confirmedServerStars;
+    private List<CampaignRewardDisplayItem> confirmedServerRewards;
     private Coroutine showResultCoroutine;
 
     public bool IsResultPanelOpen => view != null && view.IsResultVisible;
+    public string ActiveStageId => activeStageId;
+
+    public event Action OnCampaignVictoryShown;
 
     private void Awake()
     {
@@ -197,6 +203,7 @@ public class BattleResultController : MonoBehaviour
     {
         hasHandledCurrentBattleEnd = false;
         isNavigatingOrRequestingStage = false;
+        ResetConfirmedServerVictory();
 
         if (showResultCoroutine != null)
         {
@@ -212,6 +219,7 @@ public class BattleResultController : MonoBehaviour
     {
         hasHandledCurrentBattleEnd = false;
         isNavigatingOrRequestingStage = false;
+        ResetConfirmedServerVictory();
         CaptureCurrentStageContext();
         view?.HideAllResultPanels(restoreCombatHud: true);
     }
@@ -346,13 +354,20 @@ public class BattleResultController : MonoBehaviour
                         ? BuildDisplayRewardsFromServerOutcome(outcome.GrantedRewards)
                         : previewRewards;
 
-                GetPlayerLevelAndExp(out int lv, out float expNorm);
-                view.UpdateVictoryServerData(
-                    finalStars,
-                    lv,
-                    expNorm,
-                    confirmedRewards,
-                    canGoNextStage);
+                hasConfirmedServerVictory = true;
+                confirmedServerStars = finalStars;
+                confirmedServerRewards = confirmedRewards;
+
+                if (view.IsResultVisible)
+                {
+                    GetPlayerLevelAndExp(out int lv, out float expNorm);
+                    view.UpdateVictoryServerData(
+                        finalStars,
+                        lv,
+                        expNorm,
+                        confirmedRewards,
+                        canGoNextStage);
+                }
             });
 
         // 2. Hiển thị PanelVictory hoặc PanelDefeat sau nhịp trễ kết liễu
@@ -407,11 +422,18 @@ public class BattleResultController : MonoBehaviour
         }
         else
         {
-            GetPlayerLevelAndExp(out int playerLevel, out float expNormalized);
-
             if (isVictory)
             {
-                view.ShowVictory(earnedStars, playerLevel, expNormalized, rewardItems, canGoNextStage);
+                if (activeStageConfig != null && activeStageConfig.ShouldPlayPostBattleDialogue(wasStageClearedBeforeBattle))
+                {
+                    showResultCoroutine = null;
+                    DialogueController.EnsureInstance().Play(
+                        activeStageConfig.postBattleDialogue,
+                        () => ShowCampaignVictoryPanel(earnedStars, rewardItems, canGoNextStage));
+                    yield break;
+                }
+
+                ShowCampaignVictoryPanel(earnedStars, rewardItems, canGoNextStage);
             }
             else
             {
@@ -420,6 +442,32 @@ public class BattleResultController : MonoBehaviour
         }
 
         showResultCoroutine = null;
+    }
+
+    private void ShowCampaignVictoryPanel(
+        int fallbackStars,
+        List<CampaignRewardDisplayItem> fallbackRewards,
+        bool canGoNextStage)
+    {
+        if (this == null || view == null) return;
+
+        GetPlayerLevelAndExp(out int playerLevel, out float expNormalized);
+        int finalStars = hasConfirmedServerVictory && confirmedServerStars > 0
+            ? confirmedServerStars
+            : fallbackStars;
+        var finalRewards = hasConfirmedServerVictory && confirmedServerRewards != null
+            ? confirmedServerRewards
+            : fallbackRewards;
+
+        view.ShowVictory(finalStars, playerLevel, expNormalized, finalRewards, canGoNextStage);
+        OnCampaignVictoryShown?.Invoke();
+    }
+
+    private void ResetConfirmedServerVictory()
+    {
+        hasConfirmedServerVictory = false;
+        confirmedServerStars = 0;
+        confirmedServerRewards = null;
     }
 
     // ── XỬ LÝ 3 NÚT ĐIỀU HƯỚNG (VỀ SẢNH / ĐÁNH LẠI / ẢI TIẾP THEO) ──────────
@@ -502,6 +550,13 @@ public class BattleResultController : MonoBehaviour
     {
         if (isNavigatingOrRequestingStage) return;
 
+        if (TutorialService.Instance.GetNextEligibleSequence("LobbyScene") != null)
+        {
+            Debug.Log("[BattleResultController] Có Tutorial chờ ở LobbyScene -> Quay về LobbyScene trước khi sang ải tiếp theo.");
+            HandleHomeClicked();
+            return;
+        }
+
         string nextStageId = CampaignService.Instance.GetNextStageId(activeStageId);
         if (string.IsNullOrWhiteSpace(nextStageId) ||
             string.Equals(nextStageId, activeStageId, StringComparison.OrdinalIgnoreCase))
@@ -538,6 +593,7 @@ public class BattleResultController : MonoBehaviour
             return;
         }
 
+        bool isTargetCleared = CampaignService.Instance.IsStageCleared(targetStage.stageId);
         isNavigatingOrRequestingStage = true;
         view?.SetButtonsInteractable(false, HasValidNextStage(targetStage.stageId));
 
@@ -546,8 +602,22 @@ public class BattleResultController : MonoBehaviour
             targetStage,
             onReadyToLoadBattle: () =>
             {
-                isNavigatingOrRequestingStage = false;
-                RestartBattleInPlace(targetChapterNum, targetStage);
+                if (targetStage.ShouldPlayPreBattleDialogue(isTargetCleared))
+                {
+                    view?.HideAllResultPanels(restoreCombatHud: false);
+                    Time.timeScale = 1f;
+                    DialogueController.EnsureInstance().Play(targetStage.preBattleDialogue, () =>
+                    {
+                        if (this == null) return;
+                        isNavigatingOrRequestingStage = false;
+                        RestartBattleInPlace(targetChapterNum, targetStage);
+                    });
+                }
+                else
+                {
+                    isNavigatingOrRequestingStage = false;
+                    RestartBattleInPlace(targetChapterNum, targetStage);
+                }
             },
             onFailure: err =>
             {
@@ -570,6 +640,7 @@ public class BattleResultController : MonoBehaviour
         wasStageClearedBeforeBattle = CampaignService.Instance.IsStageCleared(activeStageId);
         hasHandledCurrentBattleEnd = false;
         isNavigatingOrRequestingStage = false;
+        ResetConfirmedServerVictory();
 
         view?.HideAllResultPanels(restoreCombatHud: true);
 

@@ -23,6 +23,9 @@ public class MailService
     private Sprite cachedGoldSprite;
     private Sprite cachedGemsSprite;
 
+    private const float RefreshCooldownSeconds = 30f;
+    private float lastFetchedAtRealtime = -999f;
+
     public bool IsLoading { get; private set; }
     public bool IsClaiming { get; private set; }
     public bool HasLoadedOnce { get; private set; }
@@ -142,26 +145,64 @@ public class MailService
             return;
         }
 
-        LoadLocalStateCache();
-
-        MailRepository.Instance.StartRealtimeListeners(uid, serverId, () =>
+        if (MailRepository.Instance.IsListeningFor(uid, serverId) && HasLoadedOnce)
         {
-            RefreshMailbox(null, null);
-        });
+            onComplete?.Invoke(mails);
+            return;
+        }
 
-        RefreshMailbox(onComplete, onError);
+        LoadLocalStateCache();
+        IsLoading = true;
+        Action<IReadOnlyList<SystemMailData>> pendingInitComplete = onComplete;
+
+        bool started = MailRepository.Instance.StartRealtimeListeners(
+            uid,
+            serverId,
+            onSnapshotUpdated: (fetchedList, stateDoc) =>
+            {
+                IsLoading = false;
+                ApplyFetchedMailbox(fetchedList, stateDoc);
+                if (pendingInitComplete != null)
+                {
+                    var cb = pendingInitComplete;
+                    pendingInitComplete = null;
+                    cb.Invoke(mails);
+                }
+            },
+            onError: err =>
+            {
+                IsLoading = false;
+                Debug.LogWarning($"[MailService] Lỗi listener Mailbox ({err}), fallback sang RefreshMailbox...");
+                var cb = pendingInitComplete;
+                pendingInitComplete = null;
+                RefreshMailbox(cb, onError, force: true);
+            });
+
+        if (!started)
+        {
+            RefreshMailbox(onComplete, onError, force: true);
+        }
     }
 
     /// <summary>
-    /// Làm mới danh sách thư từ Server Shard hiện tại.
+    /// Làm mới danh sách thư từ Server Shard hiện tại (bỏ qua nếu listener realtime đang hoạt động hoặc chưa hết cooldown 30s).
     /// </summary>
-    public void RefreshMailbox(Action<IReadOnlyList<SystemMailData>> onComplete = null, Action<string> onError = null)
+    public void RefreshMailbox(Action<IReadOnlyList<SystemMailData>> onComplete = null, Action<string> onError = null, bool force = false)
     {
         string uid = GetCurrentUserId();
         string serverId = GetCurrentServerId();
         if (string.IsNullOrEmpty(uid))
         {
             onError?.Invoke("Chưa đăng nhập.");
+            return;
+        }
+
+        if (!force &&
+            HasLoadedOnce &&
+            (MailRepository.Instance.IsListeningFor(uid, serverId) ||
+             (Time.realtimeSinceStartup - lastFetchedAtRealtime) < RefreshCooldownSeconds))
+        {
+            onComplete?.Invoke(mails);
             return;
         }
 
@@ -174,36 +215,7 @@ public class MailService
             onSuccess: (fetchedList, stateDoc) =>
             {
                 IsLoading = false;
-                HasLoadedOnce = true;
-
-                mails.Clear();
-                if (fetchedList != null)
-                {
-                    for (int i = 0; i < fetchedList.Count; i++)
-                    {
-                        var mail = fetchedList[i];
-                        if (mail == null) continue;
-
-                        if (localReadIds.Contains(mail.MailId))
-                        {
-                            mail.IsRead = true;
-                        }
-                        if (localClaimedIds.Contains(mail.MailId))
-                        {
-                            mail.IsClaimed = true;
-                            mail.IsRead = true;
-                        }
-
-                        if (mail.IsRead) localReadIds.Add(mail.MailId);
-                        if (mail.IsClaimed) localClaimedIds.Add(mail.MailId);
-
-                        mails.Add(mail);
-                    }
-                }
-
-                MailRepository.SortMailList(mails);
-                SaveLocalStateCache();
-                OnMailboxUpdated?.Invoke();
+                ApplyFetchedMailbox(fetchedList, stateDoc);
                 onComplete?.Invoke(mails);
             },
             onFailure: err =>
@@ -213,6 +225,41 @@ public class MailService
                 OnMailboxUpdated?.Invoke();
                 onError?.Invoke(err);
             });
+    }
+
+    private void ApplyFetchedMailbox(List<SystemMailData> fetchedList, PlayerMailStateDocument stateDoc)
+    {
+        HasLoadedOnce = true;
+        lastFetchedAtRealtime = Time.realtimeSinceStartup;
+
+        mails.Clear();
+        if (fetchedList != null)
+        {
+            for (int i = 0; i < fetchedList.Count; i++)
+            {
+                var mail = fetchedList[i];
+                if (mail == null) continue;
+
+                if (localReadIds.Contains(mail.MailId))
+                {
+                    mail.IsRead = true;
+                }
+                if (localClaimedIds.Contains(mail.MailId))
+                {
+                    mail.IsClaimed = true;
+                    mail.IsRead = true;
+                }
+
+                if (mail.IsRead) localReadIds.Add(mail.MailId);
+                if (mail.IsClaimed) localClaimedIds.Add(mail.MailId);
+
+                mails.Add(mail);
+            }
+        }
+
+        MailRepository.SortMailList(mails);
+        SaveLocalStateCache();
+        OnMailboxUpdated?.Invoke();
     }
 
     /// <summary>

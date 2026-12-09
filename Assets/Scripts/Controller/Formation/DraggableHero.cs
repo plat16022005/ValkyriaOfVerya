@@ -226,7 +226,7 @@ public class DraggableHero : MonoBehaviour
             lastInputFrame = Time.frameCount;
 
             DraggableHero targetHero = FindHeroUnderPointer();
-            if (targetHero != null)
+            if (targetHero != null && FormationGridController.IsTutorialHeroDragAllowed(targetHero.HeroId))
             {
                 targetHero.StartDrag();
             }
@@ -317,7 +317,7 @@ public class DraggableHero : MonoBehaviour
 
     public void StartDrag(Vector2? screenPos = null)
     {
-        if (!canDrag || IsCombatActive())
+        if (!canDrag || IsCombatActive() || !FormationGridController.IsTutorialHeroDragAllowed(HeroId))
         {
             return;
         }

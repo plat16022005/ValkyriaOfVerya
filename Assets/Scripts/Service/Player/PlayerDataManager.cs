@@ -607,6 +607,71 @@ public class PlayerDataManager : MonoBehaviour
     }
 
     /// <summary>
+    /// Cấp tướng vào kho sở hữu cục bộ và tự động xếp vào ô trống (ưu tiên <paramref name="preferredSlotIndex"/>)
+    /// trong đội hình đang kích hoạt mà không ghi đè tướng đang đứng sẵn.
+    /// </summary>
+    public bool GrantHeroAndAutoDeployLocally(string heroId, bool autoDeployToFormation, int preferredSlotIndex = 1)
+    {
+        if (string.IsNullOrWhiteSpace(heroId)) return false;
+        string cleanHeroId = heroId.Trim();
+
+        if (Heroes == null) Heroes = new PlayerHeroesDocument();
+        if (Formation == null) Formation = new PlayerFormationDocument();
+
+        bool heroesChanged = false;
+        if (!Heroes.HasHero(cleanHeroId))
+        {
+            Heroes.Heroes[cleanHeroId] = new UserHeroData(cleanHeroId, 1, 1);
+            heroesChanged = true;
+        }
+
+        bool formationChanged = false;
+        if (autoDeployToFormation)
+        {
+            var activeTeam = Formation.GetActiveTeam();
+            bool alreadyInTeam = activeTeam.Exists(s =>
+                s != null && string.Equals(s.HeroId, cleanHeroId, StringComparison.OrdinalIgnoreCase));
+
+            if (!alreadyInTeam && activeTeam.Count < PlayerFormationDocument.MAX_TEAM_HEROES)
+            {
+                int[] fallbackOrder = { 1, 0, 2, 3, 5, 4, 6, 7, 8 };
+                int chosenSlot = -1;
+
+                if (preferredSlotIndex >= 0 && preferredSlotIndex <= 8 &&
+                    !activeTeam.Exists(s => s != null && s.SlotIndex == preferredSlotIndex))
+                {
+                    chosenSlot = preferredSlotIndex;
+                }
+                else
+                {
+                    for (int i = 0; i < fallbackOrder.Length; i++)
+                    {
+                        int candidate = fallbackOrder[i];
+                        if (!activeTeam.Exists(s => s != null && s.SlotIndex == candidate))
+                        {
+                            chosenSlot = candidate;
+                            break;
+                        }
+                    }
+                }
+
+                if (chosenSlot >= 0)
+                {
+                    activeTeam.Add(new FormationSlotData(cleanHeroId, chosenSlot));
+                    formationChanged = true;
+                }
+            }
+        }
+
+        CalculateActiveTeamCombatPower();
+        if (heroesChanged) OnHeroesUpdated?.Invoke(Heroes);
+        if (formationChanged) OnFormationUpdated?.Invoke(Formation);
+        RefreshDebugView();
+
+        return heroesChanged || formationChanged;
+    }
+
+    /// <summary>
     /// Hoán đổi vị trí giữa 2 ô [rowA, colA] và [rowB, colB] trên bàn cờ 3x3 và đồng bộ Firebase.
     /// </summary>
     public void SwapHeroesInFormation(int rowA, int colA, int rowB, int colB, bool syncToServer = true)

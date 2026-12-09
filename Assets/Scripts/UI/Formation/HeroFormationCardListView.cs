@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -11,6 +12,8 @@ public class HeroFormationCardListView : MonoBehaviour
     [SerializeField] private GameObject heroCardPrefab;
 
     private readonly List<GridHeroCard> cardList = new List<GridHeroCard>();
+
+    public static event Action OnCardsRendered;
 
     public void SyncReferencesFromController(RectTransform container, GameObject prefab)
     {
@@ -60,5 +63,7 @@ public class HeroFormationCardListView : MonoBehaviour
                 cardList[i].gameObject.SetActive(false);
             }
         }
+
+        OnCardsRendered?.Invoke();
     }
 }

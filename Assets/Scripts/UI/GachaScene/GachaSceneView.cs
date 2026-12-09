@@ -62,6 +62,12 @@ public class GachaSceneView : MonoBehaviour
     public event Action OnSingleRollClicked;
     public event Action OnMultiRollClicked;
     public event Action OnRewardPanelConfirmed;
+    public event Action OnRewardPanelShown;
+
+    public Button SingleRollButton => singleRollButton;
+    public Button MultiRollButton => multiRollButton;
+    public Button CloseButton => closeButton;
+    public Button RewardConfirmButton => rewardPanelView != null ? rewardPanelView.ConfirmButton : null;
 
     private static readonly int BaseMapPropertyId = Shader.PropertyToID("_BaseMap");
     private static readonly int MainTexPropertyId = Shader.PropertyToID("_MainTex");
@@ -1241,6 +1247,7 @@ public class GachaSceneView : MonoBehaviour
         rewardPanelView.OnConfirmClicked -= HandleRewardPanelConfirmed;
         rewardPanelView.OnConfirmClicked += HandleRewardPanelConfirmed;
         rewardPanelView.Show(outcome.Results, spriteConfig);
+        OnRewardPanelShown?.Invoke();
     }
 
     public void HideRollRewards()

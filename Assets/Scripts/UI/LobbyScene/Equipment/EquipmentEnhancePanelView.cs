@@ -69,6 +69,10 @@ public class EquipmentEnhancePanelView : MonoBehaviour
     private string currentEquipUid;
 
     public bool IsVisible => (panelRoot != null ? panelRoot : gameObject).activeSelf;
+    public Button BackButton => backButton;
+    public Button Enhance1Button => enhance1Button;
+
+    public static event Action OnPanelOpened;
 
     public event Action OnBackClicked;
     public event Action<EquipmentDisplayData> OnEquipmentSelected;
@@ -103,6 +107,7 @@ public class EquipmentEnhancePanelView : MonoBehaviour
         if (visible)
         {
             if (feedbackText != null) feedbackText.text = "";
+            OnPanelOpened?.Invoke();
         }
         else
         {
@@ -435,25 +440,34 @@ public class EquipmentEnhancePanelView : MonoBehaviour
     {
         if (backButton != null)
         {
-            backButton.onClick.RemoveAllListeners();
-            backButton.onClick.AddListener(() => OnBackClicked?.Invoke());
+            backButton.onClick.RemoveListener(HandleBackButtonClicked);
+            backButton.onClick.AddListener(HandleBackButtonClicked);
         }
         if (enhance1Button != null)
         {
-            enhance1Button.onClick.RemoveAllListeners();
-            enhance1Button.onClick.AddListener(() =>
-            {
-                if (!string.IsNullOrEmpty(currentEquipUid)) OnEnhanceRequested?.Invoke(currentEquipUid, 1);
-            });
+            enhance1Button.onClick.RemoveListener(HandleEnhance1ButtonClicked);
+            enhance1Button.onClick.AddListener(HandleEnhance1ButtonClicked);
         }
         if (enhance5Button != null)
         {
-            enhance5Button.onClick.RemoveAllListeners();
-            enhance5Button.onClick.AddListener(() =>
-            {
-                if (!string.IsNullOrEmpty(currentEquipUid)) OnEnhanceRequested?.Invoke(currentEquipUid, 5);
-            });
+            enhance5Button.onClick.RemoveListener(HandleEnhance5ButtonClicked);
+            enhance5Button.onClick.AddListener(HandleEnhance5ButtonClicked);
         }
+    }
+
+    private void HandleBackButtonClicked()
+    {
+        OnBackClicked?.Invoke();
+    }
+
+    private void HandleEnhance1ButtonClicked()
+    {
+        if (!string.IsNullOrEmpty(currentEquipUid)) OnEnhanceRequested?.Invoke(currentEquipUid, 1);
+    }
+
+    private void HandleEnhance5ButtonClicked()
+    {
+        if (!string.IsNullOrEmpty(currentEquipUid)) OnEnhanceRequested?.Invoke(currentEquipUid, 5);
     }
 
     private void BuildDefaultLayout()

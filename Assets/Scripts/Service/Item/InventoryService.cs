@@ -995,6 +995,207 @@ public class InventoryService
             });
     }
 
+    /// <summary>
+    /// Phân giải mã Tướng mục tiêu từ cấu hình Mảnh Tướng.
+    /// Ưu tiên TargetHeroId; fallback từ prefix shard_hero_ / shard_.
+    /// </summary>
+    public string ResolveTargetHeroIdForShard(ItemConfigSO shardConfig)
+    {
+        if (shardConfig == null) return string.Empty;
+        if (!string.IsNullOrEmpty(shardConfig.TargetHeroId))
+        {
+            return shardConfig.TargetHeroId.Trim();
+        }
+
+        string id = shardConfig.ItemId != null ? shardConfig.ItemId.Trim() : string.Empty;
+        if (id.StartsWith("shard_hero_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "hero_" + id.Substring("shard_hero_".Length);
+        }
+        if (id.StartsWith("shard_", StringComparison.OrdinalIgnoreCase))
+        {
+            return "hero_" + id.Substring("shard_".Length);
+        }
+        return string.Empty;
+    }
+
+    /// <summary>
+    /// Lấy số lượng Mảnh Tướng cần để ghép thành 1 Tướng hoàn chỉnh.
+    /// </summary>
+    public int GetRequiredShardsToSummon(ItemConfigSO shardConfig)
+    {
+        if (shardConfig == null) return 0;
+        string targetHeroId = ResolveTargetHeroIdForShard(shardConfig);
+        HeroStats heroStats = PlayerDataManager.Instance != null && !string.IsNullOrEmpty(targetHeroId)
+            ? PlayerDataManager.Instance.ResolveHeroStats(targetHeroId)
+            : null;
+        return HeroStarConfig.GetBaseShardUnit(heroStats, shardConfig);
+    }
+
+    /// <summary>
+    /// Kiểm tra người chơi đã sở hữu Tướng mục tiêu hay chưa (khớp chính xác, không phân biệt hoa thường và bỏ qua prefix hero_).
+    /// </summary>
+    public bool IsHeroOwned(string heroId)
+    {
+        if (string.IsNullOrEmpty(heroId)) return false;
+        var playerMgr = PlayerDataManager.Instance;
+        if (playerMgr == null || playerMgr.Heroes == null || playerMgr.Heroes.Heroes == null)
+        {
+            return false;
+        }
+
+        if (playerMgr.Heroes.Heroes.ContainsKey(heroId))
+        {
+            return true;
+        }
+
+        string targetBare = StripHeroPrefix(heroId);
+        foreach (var kv in playerMgr.Heroes.Heroes)
+        {
+            if (string.Equals(kv.Key, heroId, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(StripHeroPrefix(kv.Key), targetBare, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static string StripHeroPrefix(string heroId)
+    {
+        if (string.IsNullOrEmpty(heroId)) return string.Empty;
+        string trimmed = heroId.Trim().ToLowerInvariant();
+        return trimmed.StartsWith("hero_", StringComparison.Ordinal)
+            ? trimmed.Substring("hero_".Length)
+            : trimmed;
+    }
+
+    /// <summary>
+    /// Ghép đủ Mảnh Tướng trong túi đồ để triệu hồi Tướng mới qua Cloud Function 'summonHeroFromShard'.
+    /// </summary>
+    public void SummonHeroFromShard(string shardItemId, Action<bool, HeroShardSummonResult, string> onComplete)
+    {
+        var playerMgr = PlayerDataManager.Instance;
+        if (playerMgr == null)
+        {
+            onComplete?.Invoke(false, null, "Hệ thống dữ liệu người chơi chưa sẵn sàng.");
+            return;
+        }
+
+        if (string.IsNullOrEmpty(shardItemId))
+        {
+            onComplete?.Invoke(false, null, "Mã mảnh tướng không hợp lệ.");
+            return;
+        }
+
+        var shardConfig = ItemDatabaseSO.Instance != null ? ItemDatabaseSO.Instance.GetItem(shardItemId) : null;
+        if (shardConfig == null || shardConfig.Type != ItemType.Shard)
+        {
+            onComplete?.Invoke(false, null, "Vật phẩm này không phải là mảnh tướng.");
+            return;
+        }
+
+        string targetHeroId = ResolveTargetHeroIdForShard(shardConfig);
+        if (string.IsNullOrEmpty(targetHeroId))
+        {
+            onComplete?.Invoke(false, null, "Mảnh tướng chưa liên kết với tướng mục tiêu.");
+            return;
+        }
+
+        if (IsHeroOwned(targetHeroId))
+        {
+            onComplete?.Invoke(false, null, "Bạn đã sở hữu tướng này rồi. Hãy dùng mảnh để Tăng Sao!");
+            return;
+        }
+
+        int requiredShards = GetRequiredShardsToSummon(shardConfig);
+        int ownedShards = GetItemCount(shardItemId);
+        if (requiredShards <= 0 || ownedShards < requiredShards)
+        {
+            onComplete?.Invoke(false, null, $"Không đủ mảnh để ghép (Hiện có: {ownedShards}/{requiredShards}).");
+            return;
+        }
+
+        string jsonPayload = JsonUtility.ToJson(new SummonHeroFromShardPayload
+        {
+            serverId = GetCurrentServerId(),
+            shardItemId = shardItemId
+        });
+
+        FirebaseFunctionsCaller.CallFunction("summonHeroFromShard", jsonPayload,
+            onSuccess: (resp) =>
+            {
+                string resolvedHeroId = targetHeroId;
+                string resolvedShardId = shardItemId;
+                int shardsUsed = requiredShards;
+                int fallbackRemaining = Mathf.Max(0, ownedShards - requiredShards);
+
+                var heroStats = playerMgr.ResolveHeroStats(resolvedHeroId);
+                string heroName = heroStats != null && !string.IsNullOrEmpty(heroStats.HeroName)
+                    ? heroStats.HeroName
+                    : resolvedHeroId;
+
+                var data = TryExtractCloudResultData(resp, "summonHeroFromShard");
+                if (data != null)
+                {
+                    if (data.TryGetValue("heroId", out var hi) && hi != null && !string.IsNullOrEmpty(hi.ToString()))
+                    {
+                        resolvedHeroId = hi.ToString();
+                    }
+                    if (data.TryGetValue("shardItemId", out var si) && si != null && !string.IsNullOrEmpty(si.ToString()))
+                    {
+                        resolvedShardId = si.ToString();
+                    }
+                    if (data.TryGetValue("shardsUsed", out var su) && su != null)
+                    {
+                        shardsUsed = Convert.ToInt32(su);
+                    }
+                    if (data.TryGetValue("heroName", out var hn) && hn != null && !string.IsNullOrEmpty(hn.ToString()))
+                    {
+                        heroName = hn.ToString();
+                    }
+                }
+
+                int remainingShards = SyncRemainingItemFromServer(
+                    playerMgr,
+                    resolvedShardId,
+                    data,
+                    "remainingShardQty",
+                    shardsUsed,
+                    fallbackRemaining);
+
+                var heroesDoc = playerMgr.Heroes ?? new PlayerHeroesDocument();
+                if (heroesDoc.Heroes == null)
+                {
+                    heroesDoc.Heroes = new Dictionary<string, UserHeroData>();
+                }
+
+                var newHero = new UserHeroData(resolvedHeroId, 1, 1, 0, 0);
+                heroesDoc.Heroes[resolvedHeroId] = newHero;
+
+                var result = new HeroShardSummonResult
+                {
+                    IsSuccess = true,
+                    Message = $"Ghép thành công tướng {heroName}!",
+                    HeroId = resolvedHeroId,
+                    HeroName = heroName,
+                    ShardItemId = resolvedShardId,
+                    ShardsUsed = shardsUsed,
+                    RemainingShards = remainingShards,
+                    NewHero = newHero
+                };
+
+                playerMgr.ApplyHeroes(heroesDoc);
+                playerMgr.ApplyInventory(playerMgr.Inventory);
+                OnInventoryChanged?.Invoke();
+                onComplete?.Invoke(true, result, result.Message);
+            },
+            onFailure: (err) =>
+            {
+                onComplete?.Invoke(false, null, $"Lỗi từ máy chủ: {err}");
+            });
+    }
+
     private static bool TryValidatePromoteHero(string heroId, out PlayerDataManager playerMgr, out UserHeroData hero, out string errorMsg)
     {
         playerMgr = PlayerDataManager.Instance;
@@ -1099,5 +1300,12 @@ public class InventoryService
     {
         public string serverId;
         public string heroId;
+    }
+
+    [Serializable]
+    private class SummonHeroFromShardPayload
+    {
+        public string serverId;
+        public string shardItemId;
     }
 }

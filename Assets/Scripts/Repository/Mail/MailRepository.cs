@@ -24,6 +24,13 @@ public class MailRepository : IMailRepository
     private string listeningUserId = "";
     private string listeningServerId = "";
 
+    private List<DocumentSnapshot> latestGlobalDocs;
+    private List<DocumentSnapshot> latestPersonalDocs;
+    private PlayerMailStateDocument latestMailState;
+    private bool hasGlobalSnapshot;
+    private bool hasPersonalSnapshot;
+    private bool hasStateSnapshot;
+
     [Serializable]
     private class ServerOnlyPayload
     {
@@ -106,37 +113,11 @@ public class MailRepository : IMailRepository
                     ? PlayerMailStateDocument.FromDictionary(taskState.Result.ToDictionary())
                     : new PlayerMailStateDocument();
 
-                var byId = new Dictionary<string, SystemMailData>(StringComparer.Ordinal);
-                DateTime utcNow = DateTime.UtcNow;
-
-                if (taskGlobal.Result != null && taskGlobal.Result.Documents != null)
-                {
-                    foreach (DocumentSnapshot doc in taskGlobal.Result.Documents)
-                    {
-                        if (doc == null || !doc.Exists) continue;
-                        var parsed = SystemMailData.FromDictionary(doc.Id, doc.ToDictionary(), cleanServerId, "global", mailState);
-                        if (parsed != null && parsed.IsActiveAndValid(utcNow))
-                        {
-                            byId[parsed.MailId] = parsed;
-                        }
-                    }
-                }
-
-                if (taskPersonal.Result != null && taskPersonal.Result.Documents != null)
-                {
-                    foreach (DocumentSnapshot doc in taskPersonal.Result.Documents)
-                    {
-                        if (doc == null || !doc.Exists) continue;
-                        var parsed = SystemMailData.FromDictionary(doc.Id, doc.ToDictionary(), cleanServerId, "personal", mailState);
-                        if (parsed != null && parsed.IsActiveAndValid(utcNow))
-                        {
-                            byId[parsed.MailId] = parsed;
-                        }
-                    }
-                }
-
-                var list = new List<SystemMailData>(byId.Values);
-                SortMailList(list);
+                var list = BuildMergedMailbox(
+                    cleanServerId,
+                    taskGlobal.Result != null ? taskGlobal.Result.Documents : null,
+                    taskPersonal.Result != null ? taskPersonal.Result.Documents : null,
+                    mailState);
                 onSuccess?.Invoke(list, mailState);
             }
             catch (Exception ex)
@@ -200,19 +181,79 @@ public class MailRepository : IMailRepository
             onFailure: err => onFailure?.Invoke(err));
     }
 
+    private static List<SystemMailData> BuildMergedMailbox(
+        string cleanServerId,
+        IEnumerable<DocumentSnapshot> globalDocs,
+        IEnumerable<DocumentSnapshot> personalDocs,
+        PlayerMailStateDocument mailState)
+    {
+        var byId = new Dictionary<string, SystemMailData>(StringComparer.Ordinal);
+        DateTime utcNow = DateTime.UtcNow;
+
+        if (globalDocs != null)
+        {
+            foreach (DocumentSnapshot doc in globalDocs)
+            {
+                if (doc == null || !doc.Exists) continue;
+                var parsed = SystemMailData.FromDictionary(doc.Id, doc.ToDictionary(), cleanServerId, "global", mailState);
+                if (parsed != null && parsed.IsActiveAndValid(utcNow))
+                {
+                    byId[parsed.MailId] = parsed;
+                }
+            }
+        }
+
+        if (personalDocs != null)
+        {
+            foreach (DocumentSnapshot doc in personalDocs)
+            {
+                if (doc == null || !doc.Exists) continue;
+                var parsed = SystemMailData.FromDictionary(doc.Id, doc.ToDictionary(), cleanServerId, "personal", mailState);
+                if (parsed != null && parsed.IsActiveAndValid(utcNow))
+                {
+                    byId[parsed.MailId] = parsed;
+                }
+            }
+        }
+
+        var list = new List<SystemMailData>(byId.Values);
+        SortMailList(list);
+        return list;
+    }
+
+    public bool IsListeningFor(string userId, string serverId)
+    {
+        string cleanServerId = string.IsNullOrWhiteSpace(serverId) ? "server-1" : serverId.Trim().ToLowerInvariant();
+        return activeListeners.Count > 0 &&
+               !string.IsNullOrWhiteSpace(userId) &&
+               string.Equals(listeningUserId, userId, StringComparison.Ordinal) &&
+               string.Equals(listeningServerId, cleanServerId, StringComparison.OrdinalIgnoreCase);
+    }
+
     public void StartRealtimeListeners(
         string userId,
         string serverId,
         Action onChanged)
     {
-        string cleanServerId = string.IsNullOrWhiteSpace(serverId) ? "server-1" : serverId.Trim().ToLowerInvariant();
-        if (string.IsNullOrWhiteSpace(userId)) return;
+        StartRealtimeListeners(
+            userId,
+            serverId,
+            onSnapshotUpdated: (_, __) => onChanged?.Invoke(),
+            onError: null);
+    }
 
-        if (activeListeners.Count > 0 &&
-            string.Equals(listeningUserId, userId, StringComparison.Ordinal) &&
-            string.Equals(listeningServerId, cleanServerId, StringComparison.OrdinalIgnoreCase))
+    public bool StartRealtimeListeners(
+        string userId,
+        string serverId,
+        Action<List<SystemMailData>, PlayerMailStateDocument> onSnapshotUpdated,
+        Action<string> onError = null)
+    {
+        string cleanServerId = string.IsNullOrWhiteSpace(serverId) ? "server-1" : serverId.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(userId)) return false;
+
+        if (IsListeningFor(userId, cleanServerId))
         {
-            return;
+            return true;
         }
 
         StopRealtimeListeners();
@@ -220,33 +261,75 @@ public class MailRepository : IMailRepository
         listeningServerId = cleanServerId;
 
         FirebaseFirestore db = ResolveShardFirestore(cleanServerId);
-        if (db == null) return;
+        if (db == null)
+        {
+            listeningUserId = "";
+            listeningServerId = "";
+            return false;
+        }
+
+        Action tryEmit = () =>
+        {
+            if (!hasGlobalSnapshot || !hasPersonalSnapshot || !hasStateSnapshot) return;
+            PlayerMailStateDocument state = latestMailState ?? new PlayerMailStateDocument();
+            List<SystemMailData> merged = BuildMergedMailbox(
+                cleanServerId,
+                latestGlobalDocs,
+                latestPersonalDocs,
+                state);
+            onSnapshotUpdated?.Invoke(merged, state);
+        };
 
         try
         {
             var globalListener = db.Collection("Mailbox")
                 .WhereEqualTo("Status", "SENT")
                 .WhereEqualTo("Type", "global")
-                .Listen(_ => onChanged?.Invoke());
+                .Listen(snapshot =>
+                {
+                    latestGlobalDocs = snapshot != null && snapshot.Documents != null
+                        ? new List<DocumentSnapshot>(snapshot.Documents)
+                        : new List<DocumentSnapshot>();
+                    hasGlobalSnapshot = true;
+                    tryEmit();
+                });
             activeListeners.Add(globalListener);
 
             var personalListener = db.Collection("Users")
                 .Document(userId)
                 .Collection("Mailbox")
                 .WhereEqualTo("Status", "SENT")
-                .Listen(_ => onChanged?.Invoke());
+                .Listen(snapshot =>
+                {
+                    latestPersonalDocs = snapshot != null && snapshot.Documents != null
+                        ? new List<DocumentSnapshot>(snapshot.Documents)
+                        : new List<DocumentSnapshot>();
+                    hasPersonalSnapshot = true;
+                    tryEmit();
+                });
             activeListeners.Add(personalListener);
 
             var stateListener = db.Collection("Users")
                 .Document(userId)
                 .Collection("UserData")
                 .Document("MailState")
-                .Listen(_ => onChanged?.Invoke());
+                .Listen(snapshot =>
+                {
+                    latestMailState = snapshot != null && snapshot.Exists
+                        ? PlayerMailStateDocument.FromDictionary(snapshot.ToDictionary())
+                        : new PlayerMailStateDocument();
+                    hasStateSnapshot = true;
+                    tryEmit();
+                });
             activeListeners.Add(stateListener);
+            return true;
         }
         catch (Exception ex)
         {
             Debug.LogWarning($"[MailRepository] Không thể khởi tạo Realtime Listener cho Mailbox: {ex.Message}");
+            StopRealtimeListeners();
+            onError?.Invoke(ex.Message);
+            return false;
         }
     }
 
@@ -260,6 +343,12 @@ public class MailRepository : IMailRepository
         activeListeners.Clear();
         listeningUserId = "";
         listeningServerId = "";
+        latestGlobalDocs = null;
+        latestPersonalDocs = null;
+        latestMailState = null;
+        hasGlobalSnapshot = false;
+        hasPersonalSnapshot = false;
+        hasStateSnapshot = false;
     }
 
     public void MarkMailRead(

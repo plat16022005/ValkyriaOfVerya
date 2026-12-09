@@ -28,6 +28,7 @@ public class CharacterSelectView : MonoBehaviour
     [SerializeField] private Vector3 selectedScale = new Vector3(1.05f, 1.05f, 1f);
 
     public HeroDisplayData Data { get; private set; }
+    public Button SelectButton => selectButton;
     private Action<HeroDisplayData> onSelectCallback;
     private bool isSelected;
 
