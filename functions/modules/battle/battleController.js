@@ -2,6 +2,7 @@ const {onCall, HttpsError} = require("firebase-functions/v2/https");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -265,6 +266,17 @@ exports.startCampaignStage = onCall(async (request) => {
       };
     });
 
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "BATTLE",
+      action: "START_STAGE",
+      metadata: {
+        stageId,
+        energyDeducted: energyCost,
+      },
+    });
+
     logger.info(
         `[startCampaignStage] UID ${callerUid} (${serverId}) vào ải ${stageId} (-${energyCost} Energy)`,
     );
@@ -462,6 +474,27 @@ exports.claimBattleReward = onCall(async (request) => {
         {force: Boolean(txResult.isFirstClear), serverId},
     );
 
+    const stageRewards = txResult.rewards || {};
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "BATTLE",
+      action: "CLAIM_STAGE_REWARD",
+      walletDelta: {
+        GoldBefore: 0,
+        GoldAfter: Number(stageRewards.Gold) || 0,
+        GemsBefore: 0,
+        GemsAfter: Number(stageRewards.Gems) || 0,
+        EnergyBefore: txResult.energyDeducted || 0,
+        EnergyAfter: 0,
+      },
+      metadata: {
+        stageId,
+        starsWon,
+        isFirstClear: Boolean(txResult.isFirstClear),
+      },
+    });
+
     logger.info(
         `[claimBattleReward] UID ${callerUid} (${serverId}) vượt ải ${stageId} (${starsWon} sao, firstClear=${txResult.isFirstClear})`,
     );
@@ -648,6 +681,27 @@ exports.claimCampaignChest = onCall(async (request) => {
         inventory: newInventory,
         progress: newProgress,
       };
+    });
+
+    const chestRewards = txResult.rewards || {};
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "BATTLE",
+      action: "CLAIM_CHAPTER_CHEST",
+      walletDelta: {
+        GoldBefore: 0,
+        GoldAfter: Number(chestRewards.Gold) || 0,
+        GemsBefore: 0,
+        GemsAfter: Number(chestRewards.Gems) || 0,
+        EnergyBefore: 0,
+        EnergyAfter: Number(chestRewards.Energy) || 0,
+      },
+      metadata: {
+        chestId: rawChestId,
+        chapterNumber,
+        requiredStars,
+      },
     });
 
     logger.info(

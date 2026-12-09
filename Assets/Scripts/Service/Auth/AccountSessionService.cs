@@ -227,6 +227,11 @@ public class AccountSessionService
     {
         Time.timeScale = 1f;
 
+        if (PlaytimeSessionTracker.HasInstance)
+        {
+            PlaytimeSessionTracker.Instance.EndSessionAndFlush();
+        }
+
         if (TutorialController.Instance != null)
         {
             TutorialController.Instance.ResetForLogout();

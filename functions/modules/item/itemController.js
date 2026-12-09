@@ -9,6 +9,7 @@ const {
   getMaxLevelForQuality,
 } = require("../shared/heroQuality");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -627,6 +628,17 @@ exports.useHeroExpBatch = onCall(async (request) => {
     });
 
     await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "HERO",
+      action: "LEVEL_UP_HERO_BATCH",
+      metadata: {
+        heroId: targetHeroId,
+        newLevel: result.newLevel,
+      },
+    });
 
     logger.info(
         `[useHeroExpBatch] UID ${callerUid} (${serverId}) nâng tướng ` +

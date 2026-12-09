@@ -33,6 +33,7 @@ const arena = require("./modules/arena/arenaController");
 const shop = require("./modules/shop/shopController");
 const leaderboard = require("./modules/leaderboard/leaderboardController");
 const tutorial = require("./modules/tutorial/tutorialController");
+const analytics = require("./modules/analytics/analyticsController");
 
 // ─────────────────────────────────────────────────────────────
 // 2. XUẤT BẢN CÁC FUNCTION CHO GOOGLE CLOUD
@@ -128,5 +129,12 @@ exports.rebuildLeaderboardSummary = leaderboard.rebuildLeaderboardSummary;
 exports.completeTutorial = tutorial.completeTutorial;
 exports.claimTutorialHeroReward = tutorial.claimTutorialHeroReward;
 exports.claimTutorialItemReward = tutorial.claimTutorialItemReward;
+
+// [Tính năng Thống Kê & Báo Cáo Game / Người Dùng cho Web Admin]
+exports.rebuildGameAnalytics = analytics.rebuildGameAnalytics;
+exports.scheduledAnalyticsRollup = analytics.scheduledAnalyticsRollup;
+exports.getAnalyticsDashboard = analytics.getAnalyticsDashboard;
+exports.getUserAnalyticsDetail = analytics.getUserAnalyticsDetail;
+exports.recordPlaytimeHeartbeat = analytics.recordPlaytimeHeartbeat;
 
 

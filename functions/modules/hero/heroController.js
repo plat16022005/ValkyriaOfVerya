@@ -21,6 +21,7 @@ const {
   getShardCostToNextStar,
 } = require("../shared/heroStar");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -287,6 +288,17 @@ exports.promoteHeroQuality = onCall(async (request) => {
       serverId,
     });
 
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "HERO",
+      action: "PROMOTE_HERO_QUALITY",
+      metadata: {
+        heroId,
+        newQuality: result.newQuality,
+      },
+    });
+
     logger.info(
         `[promoteHeroQuality] UID ${callerUid} (${serverId}) tăng phẩm ` +
         `${heroId}: ${result.oldQuality} -> ${result.newQuality} ` +
@@ -451,6 +463,17 @@ exports.promoteHeroStar = onCall(async (request) => {
 
     await syncPlayerLeaderboardSummary(shardDb, callerUid, syncDocs, {
       serverId,
+    });
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "HERO",
+      action: "PROMOTE_HERO_STAR",
+      metadata: {
+        heroId,
+        newStar: result.newStar,
+      },
     });
 
     logger.info(
@@ -659,6 +682,16 @@ exports.summonHeroFromShard = onCall(async (request) => {
 
     await syncPlayerLeaderboardSummary(shardDb, callerUid, syncDocs, {
       serverId,
+    });
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "HERO",
+      action: "SUMMON_HERO_FROM_SHARD",
+      metadata: {
+        heroId: result.heroId,
+      },
     });
 
     logger.info(

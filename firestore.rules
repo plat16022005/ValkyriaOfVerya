@@ -264,6 +264,14 @@ service cloud.firestore {
       allow read, write: if isAdminOrManager();
     }
 
+    // Dữ liệu phân tích & thống kê hệ thống (Analytics):
+    // - ĐỌC: Chỉ Admin hoặc Manager mới có quyền đọc dữ liệu phân tích
+    // - GHI: Từ chối mọi truy cập ghi từ Client (chỉ ghi qua Firebase Admin SDK / Cloud Functions)
+    match /Analytics/{document=**} {
+      allow read: if isAdminOrManager();
+      allow write: if false;
+    }
+
     // Kiểm tra dữ liệu bài viết Blog hợp lệ (dùng chung cho create và update)
     function isValidBlog(data) {
       return data.keys().hasAll(['Title', 'Category', 'Content', 'Status', 'AuthorId'])

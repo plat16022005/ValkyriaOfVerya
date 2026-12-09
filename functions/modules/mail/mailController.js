@@ -4,6 +4,7 @@ const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
 const E = require("../shared/equipmentConfig");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 
 const MAIL_ID_RE = /^[A-Za-z0-9_-]{4,64}$/;
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -771,6 +772,25 @@ exports.claimMailReward = onCall(async (request) => {
       };
     });
 
+    const mailRewards = txResult.rewards || {};
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "MAIL",
+      action: "CLAIM_MAIL_REWARD",
+      walletDelta: {
+        GoldBefore: 0,
+        GoldAfter: Number(mailRewards.Gold) || 0,
+        GemsBefore: 0,
+        GemsAfter: Number(mailRewards.Gems) || 0,
+        EnergyBefore: 0,
+        EnergyAfter: Number(mailRewards.Energy) || 0,
+      },
+      metadata: {
+        mailId,
+      },
+    });
+
     logger.info(
         `[claimMailReward] UID ${callerUid} (${serverId}) nhận thư ${mailId}`,
         txResult.rewards,
@@ -978,6 +998,27 @@ exports.claimAllMailRewards = onCall(async (request) => {
         createdEquipments: applied.createdEquipments,
       };
     });
+
+    if (txResult && txResult.claimedCount > 0) {
+      const allRewards = txResult.rewards || {};
+      await trackGameplayEvent({
+        uid: callerUid,
+        serverId,
+        category: "MAIL",
+        action: "CLAIM_ALL_MAIL_REWARDS",
+        walletDelta: {
+          GoldBefore: 0,
+          GoldAfter: Number(allRewards.Gold) || 0,
+          GemsBefore: 0,
+          GemsAfter: Number(allRewards.Gems) || 0,
+          EnergyBefore: 0,
+          EnergyAfter: Number(allRewards.Energy) || 0,
+        },
+        metadata: {
+          claimedCount: txResult.claimedCount,
+        },
+      });
+    }
 
     logger.info(
         `[claimAllMailRewards] UID ${callerUid} (${serverId}) nhận ` +

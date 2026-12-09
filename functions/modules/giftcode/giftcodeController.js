@@ -3,6 +3,7 @@ const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 
 const GIFTCODE_RE = /^[A-Z0-9_-]{4,32}$/;
 const ITEM_ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
@@ -471,6 +472,16 @@ exports.redeemGiftcode = onCall(async (request) => {
       });
       throw shardErr;
     }
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "GIFTCODE",
+      action: "REDEEM_GIFTCODE",
+      metadata: {
+        code: rawCode,
+      },
+    });
 
     logger.info(
         `[redeemGiftcode] UID ${callerUid} (${serverId}) nhập thành công mã '${rawCode}', đã gửi thư '${mailId}'`,

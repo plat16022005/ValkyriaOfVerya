@@ -8,6 +8,9 @@ const {recordPlayerActivityInBatch} = require("../shared/playerLogger");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
+const {
+  recordDailyActiveUser,
+} = require("../analytics/analyticsTracker");
 
 const VALID_ROLES = [
   "player", "tester", "whitelist", "developer", "manager", "admin",
@@ -146,6 +149,20 @@ exports.saveUserProfile = onCall(async (request) => {
   const status = snapData.Status || "active";
   const isBanned = Boolean(snapData.IsBanned);
   const resolvedProvider = userDict.Provider || snapData.Provider || provider;
+  const isNewUser = !snap.exists;
+  const wasGuestLinked = Boolean(
+      snap.exists &&
+      (!snapData.Provider || snapData.Provider === "Guest") &&
+      provider !== "Guest",
+  );
+
+  await recordDailyActiveUser({
+    uid: targetUid,
+    provider: resolvedProvider,
+    isLogin: true,
+    isNewUser,
+    isGuestLinked: wasGuestLinked,
+  });
 
   logger.info(
       `[saveUserProfile] UID: ${targetUid} ` +
@@ -278,6 +295,11 @@ exports.updateLastLogin = onCall(async (request) => {
       {LastLogin: now},
       {merge: true},
   );
+
+  await recordDailyActiveUser({
+    uid: targetUid,
+    isLogin: true,
+  });
 
   logger.info(`[updateLastLogin] Cập nhật LastLogin cho UID: ${targetUid}`);
 

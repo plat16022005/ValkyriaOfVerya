@@ -11,6 +11,7 @@ const {
 const E = require("../shared/equipmentConfig");
 const {buildSeedConfigs} = require("../shared/equipmentSeed");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -659,6 +660,26 @@ exports.enhanceEquipment = onCall(async (request) => {
     }
   }
 
+  await trackGameplayEvent({
+    uid,
+    serverId,
+    category: "EQUIPMENT",
+    action: "ENHANCE_EQUIPMENT",
+    walletDelta: {
+      GoldBefore: result.goldSpent || 0,
+      GoldAfter: 0,
+      GemsBefore: 0,
+      GemsAfter: 0,
+      EnergyBefore: 0,
+      EnergyAfter: 0,
+    },
+    metadata: {
+      equipUid,
+      oldLevel: result.oldLevel,
+      newLevel: result.newLevel,
+    },
+  });
+
   logger.info(
       `[enhanceEquipment] ${uid} (${serverId}) ${equipUid} ` +
       `+${result.oldLevel} -> +${result.newLevel}` +
@@ -796,6 +817,24 @@ exports.salvageEquipments = onCall(async (request) => {
       newGold,
       remainingStones: newStones,
     };
+  });
+
+  await trackGameplayEvent({
+    uid,
+    serverId,
+    category: "EQUIPMENT",
+    action: "SALVAGE_EQUIPMENTS",
+    walletDelta: {
+      GoldBefore: 0,
+      GoldAfter: result.goldGained || 0,
+      GemsBefore: 0,
+      GemsAfter: 0,
+      EnergyBefore: 0,
+      EnergyAfter: 0,
+    },
+    metadata: {
+      salvagedCount: equipUids.length,
+    },
   });
 
   logger.info(

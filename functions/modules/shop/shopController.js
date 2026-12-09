@@ -3,6 +3,7 @@ const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const E = require("../shared/equipmentConfig");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 
 const MAX_PURCHASE_QTY_PER_CALL = 10;
 
@@ -874,6 +875,19 @@ exports.purchaseShopItem = onCall(async (request) => {
         inventoryDelta,
         grantedEquipments,
       };
+    });
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "SHOP",
+      action: "SHOP_PURCHASE",
+      metadata: {
+        offerId: offer.offerId,
+        quantity: txResult.quantity,
+        currencyType: offer.currencyType,
+        totalCost: Number(offer.price || 0) * Number(txResult.quantity || 1),
+      },
     });
 
     logger.info(

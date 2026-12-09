@@ -6,6 +6,7 @@ const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const { assertValidServerId } = require("../shared/serverGuard");
 const { getDuplicateShardAmount } = require("../shared/heroStar");
 const { recordPlayerActivityInTx } = require("../shared/playerLogger");
+const { trackGameplayEvent } = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -1034,6 +1035,20 @@ exports.rollHeroGacha = onCall(async (request) => {
     if (txResult && txResult.newHeroes && Object.keys(txResult.newHeroes).length > 0) {
       await syncPlayerLeaderboardSummary(shardDb, callerUid, null, { serverId });
     }
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "GACHA",
+      action: "ROLL_HERO_GACHA",
+      metadata: {
+        bannerId,
+        rollCount,
+        costType: txResult.costType,
+        costAmount: txResult.costAmount,
+        newHeroCount: txResult.newHeroes ? Object.keys(txResult.newHeroes).length : 0,
+      },
+    });
 
     logger.info(
       `[rollHeroGacha] UID ${callerUid} (${serverId}) quay ${rollCount}x ` +

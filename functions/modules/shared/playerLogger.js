@@ -1,4 +1,5 @@
 const crypto = require("crypto");
+const {FieldValue} = require("firebase-admin/firestore");
 
 const VALID_LOG_CATEGORIES = [
   "AUTH",
@@ -7,11 +8,37 @@ const VALID_LOG_CATEGORIES = [
   "HERO",
   "EQUIPMENT",
   "ITEM",
+  "SHOP",
+  "TUTORIAL",
   "MAIL",
   "GIFTCODE",
   "ADMIN",
   "SYSTEM",
 ];
+
+const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+/**
+ * Chuyển timestamp (ms hoặc ISO string) sang khóa ngày theo múi giờ Việt Nam (UTC+7).
+ * @param {number|string|Date} [input] Thời điểm cần chuyển
+ * @return {string} Chuỗi YYYY-MM-DD
+ */
+function getVietnamDateKey(input) {
+  let ms = Date.now();
+  if (typeof input === "number" && Number.isFinite(input)) {
+    ms = input;
+  } else if (input instanceof Date && !Number.isNaN(input.getTime())) {
+    ms = input.getTime();
+  } else if (typeof input === "string" && input.trim()) {
+    const parsed = Date.parse(input.trim());
+    if (!Number.isNaN(parsed)) ms = parsed;
+  }
+  const vnDate = new Date(ms + VN_OFFSET_MS);
+  const y = vnDate.getUTCFullYear();
+  const m = String(vnDate.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(vnDate.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
 
 /**
  * Chuẩn hóa số nguyên an toàn cho số dư ví hoặc số lượng vật phẩm.
@@ -207,8 +234,154 @@ function buildActivityLogDoc(uid, payload = {}) {
 }
 
 /**
+ * Tạo payload cập nhật nguyên tử cho Users/{uid}/UserData/Stats từ ActivityLog doc.
+ * Không cần đọc trước Stats doc (0 extra reads).
+ * @param {object} doc Document ActivityLog vừa dựng
+ * @return {object} Object dùng cho set(..., {merge: true})
+ */
+function buildPlayerStatsIncrement(doc) {
+  const inc = (n) => FieldValue.increment(n);
+  const action = String((doc && doc.Action) || "").toUpperCase();
+  const meta = (doc && doc.Metadata && typeof doc.Metadata === "object") ?
+    doc.Metadata :
+    {};
+  const walletDelta = (doc && doc.WalletDelta &&
+    typeof doc.WalletDelta === "object") ?
+    doc.WalletDelta :
+    null;
+
+  const patch = {
+    TotalActions: inc(1),
+    LastActiveAt: doc.CreatedAt,
+    LastActiveDate: getVietnamDateKey(doc.TimestampMs),
+    LastAction: action,
+    UpdatedAt: doc.CreatedAt,
+  };
+
+  if (walletDelta) {
+    if (walletDelta.GoldChange > 0) {
+      patch.TotalGoldEarned = inc(walletDelta.GoldChange);
+    } else if (walletDelta.GoldChange < 0) {
+      patch.TotalGoldSpent = inc(Math.abs(walletDelta.GoldChange));
+    }
+
+    if (walletDelta.GemsChange > 0) {
+      patch.TotalGemsEarned = inc(walletDelta.GemsChange);
+    } else if (walletDelta.GemsChange < 0) {
+      patch.TotalGemsSpent = inc(Math.abs(walletDelta.GemsChange));
+    }
+
+    if (walletDelta.EnergyChange < 0) {
+      patch.TotalEnergySpent = inc(Math.abs(walletDelta.EnergyChange));
+    }
+  }
+
+  switch (action) {
+    case "START_STAGE":
+      patch.BattleStarts = inc(1);
+      if (toSafeInt(meta.energyDeducted, 0) > 0 && !walletDelta) {
+        patch.TotalEnergySpent = inc(toSafeInt(meta.energyDeducted, 0));
+      }
+      break;
+    case "CLAIM_STAGE_REWARD":
+      patch.BattleWins = inc(1);
+      break;
+    case "CLAIM_CHAPTER_CHEST":
+      patch.ChapterChestClaims = inc(1);
+      break;
+    case "ARENA_JOIN":
+      patch.ArenaJoins = inc(1);
+      break;
+    case "ARENA_BATTLE_RESULT":
+      patch.ArenaMatches = inc(1);
+      if (meta.isVictory) {
+        patch.ArenaWins = inc(1);
+      } else {
+        patch.ArenaLosses = inc(1);
+      }
+      if (toSafeInt(meta.goldReward, 0) > 0 && !walletDelta) {
+        patch.TotalGoldEarned = inc(toSafeInt(meta.goldReward, 0));
+      }
+      break;
+    case "ROLL_HERO_GACHA": {
+      const rolls = Math.max(1, toSafeInt(meta.rollCount, 1));
+      patch.GachaSessions = inc(1);
+      patch.TotalGachaRolls = inc(rolls);
+      if (rolls >= 10) {
+        patch.GachaTenPulls = inc(1);
+      }
+      if (meta.costType === "ticket") {
+        patch.GachaTicketsSpent = inc(Math.max(0, toSafeInt(meta.costAmount, 0)));
+      } else if (meta.costType === "gems" && !walletDelta) {
+        const gemsAmt = Math.max(0, toSafeInt(meta.costAmount, 0));
+        if (gemsAmt > 0) {
+          patch.GachaGemsSpent = inc(gemsAmt);
+          patch.TotalGemsSpent = inc(gemsAmt);
+        }
+      } else if (meta.costType === "gems" && walletDelta &&
+          walletDelta.GemsChange < 0) {
+        patch.GachaGemsSpent = inc(Math.abs(walletDelta.GemsChange));
+      }
+      if (Array.isArray(meta.newHeroIds) && meta.newHeroIds.length > 0) {
+        patch.GachaNewHeroesCount = inc(meta.newHeroIds.length);
+      }
+      break;
+    }
+    case "LEVEL_UP_HERO_BATCH":
+      patch.HeroLevelUps = inc(1);
+      break;
+    case "PROMOTE_HERO_QUALITY":
+      patch.HeroQualityPromotes = inc(1);
+      break;
+    case "PROMOTE_HERO_STAR":
+      patch.HeroStarPromotes = inc(1);
+      break;
+    case "SUMMON_HERO_FROM_SHARD":
+      patch.HeroSummonsFromShard = inc(1);
+      break;
+    case "EQUIP_HERO_EQUIPMENT":
+      patch.EquipChanges = inc(1);
+      break;
+    case "ENHANCE_EQUIPMENT":
+      patch.EquipEnhances = inc(1);
+      break;
+    case "SALVAGE_EQUIPMENTS":
+      patch.EquipSalvages = inc(1);
+      break;
+    case "SHOP_PURCHASE": {
+      patch.ShopPurchases = inc(1);
+      const cost = Math.max(0, toSafeInt(meta.totalCost, 0));
+      if (cost > 0) {
+        if (meta.currencyType === "gold") {
+          patch.ShopGoldSpent = inc(cost);
+          if (!walletDelta) patch.TotalGoldSpent = inc(cost);
+        } else {
+          patch.ShopGemsSpent = inc(cost);
+          if (!walletDelta) patch.TotalGemsSpent = inc(cost);
+        }
+      }
+      break;
+    }
+    case "REDEEM_GIFTCODE":
+      patch.GiftcodesRedeemed = inc(1);
+      break;
+    case "CLAIM_MAIL_REWARD":
+    case "CLAIM_ALL_MAIL_REWARDS":
+      patch.MailClaims = inc(1);
+      break;
+    case "USE_CONSUMABLE_ITEM":
+      patch.ItemsUsed = inc(1);
+      break;
+    default:
+      break;
+  }
+
+  return patch;
+}
+
+/**
  * Ghi nhận nhật ký hoạt động của người chơi ngay bên trong Firestore Transaction.
- * Không phát sinh thêm network round-trip.
+ * Đồng thời cộng dồn Users/{uid}/UserData/Stats với 0 lượt đọc thêm.
  * @param {object} tx Đối tượng Transaction của Firestore
  * @param {object} shardDb Instance Firestore của Server Shard
  * @param {string} uid UID người chơi
@@ -217,18 +390,17 @@ function buildActivityLogDoc(uid, payload = {}) {
  */
 function recordPlayerActivityInTx(tx, shardDb, uid, payload) {
   const doc = buildActivityLogDoc(uid, payload);
-  const logRef = shardDb
-      .collection("Users")
-      .doc(doc.UserId)
-      .collection("ActivityLogs")
-      .doc(doc.LogId);
+  const userRef = shardDb.collection("Users").doc(doc.UserId);
+  const logRef = userRef.collection("ActivityLogs").doc(doc.LogId);
+  const statsRef = userRef.collection("UserData").doc("Stats");
   tx.set(logRef, doc);
+  tx.set(statsRef, buildPlayerStatsIncrement(doc), {merge: true});
   return doc;
 }
 
 /**
  * Ghi nhận nhật ký hoạt động của người chơi ngay bên trong Firestore WriteBatch.
- * Không phát sinh thêm network round-trip.
+ * Đồng thời cộng dồn Users/{uid}/UserData/Stats với 0 lượt đọc thêm.
  * @param {object} batch Đối tượng WriteBatch của Firestore
  * @param {object} shardDb Instance Firestore của Server Shard
  * @param {string} uid UID người chơi
@@ -237,20 +409,21 @@ function recordPlayerActivityInTx(tx, shardDb, uid, payload) {
  */
 function recordPlayerActivityInBatch(batch, shardDb, uid, payload) {
   const doc = buildActivityLogDoc(uid, payload);
-  const logRef = shardDb
-      .collection("Users")
-      .doc(doc.UserId)
-      .collection("ActivityLogs")
-      .doc(doc.LogId);
+  const userRef = shardDb.collection("Users").doc(doc.UserId);
+  const logRef = userRef.collection("ActivityLogs").doc(doc.LogId);
+  const statsRef = userRef.collection("UserData").doc("Stats");
   batch.set(logRef, doc);
+  batch.set(statsRef, buildPlayerStatsIncrement(doc), {merge: true});
   return doc;
 }
 
 module.exports = {
   VALID_LOG_CATEGORIES,
+  getVietnamDateKey,
   buildWalletDelta,
   buildItemsDelta,
   buildActivityLogDoc,
+  buildPlayerStatsIncrement,
   recordPlayerActivityInTx,
   recordPlayerActivityInBatch,
 };

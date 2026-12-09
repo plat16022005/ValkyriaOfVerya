@@ -6,6 +6,7 @@ const {
   recordPlayerActivityInTx,
   recordPlayerActivityInBatch,
 } = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 
 const MAX_DAILY_ATTEMPTS = 10;
 const MAX_TEAM_SIZE = 5;
@@ -1089,6 +1090,18 @@ exports.completeArenaChallenge = onCall(async (request) => {
     });
 
     arenaTopRamCache.delete(serverId);
+
+    await trackGameplayEvent({
+      uid: callerUid,
+      serverId,
+      category: "BATTLE",
+      action: "ARENA_BATTLE_RESULT",
+      metadata: {
+        isVictory,
+        goldReward: txResult.goldReward || 0,
+        rankClimbed: txResult.newRank - txResult.oldRank,
+      },
+    });
 
     logger.info(
         `[completeArenaChallenge] ${callerUid} vs ${targetUserId} | ` +

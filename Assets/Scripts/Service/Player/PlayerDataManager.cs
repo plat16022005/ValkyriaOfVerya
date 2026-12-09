@@ -450,6 +450,11 @@ public class PlayerDataManager : MonoBehaviour
         CalculateActiveTeamCombatPower();
         RefreshDebugView();
         OnAllDataLoaded?.Invoke();
+
+        if (Application.isPlaying)
+        {
+            PlaytimeSessionTracker.EnsureAndStartSession();
+        }
     }
 
     // =========================================================================
