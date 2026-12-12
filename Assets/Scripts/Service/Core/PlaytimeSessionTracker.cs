@@ -1,5 +1,6 @@
 using System;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 /// <summary>
 /// [Core Service] Theo dõi thời gian chơi thực tế (foreground playtime) và phiên chơi (session)
@@ -10,10 +11,14 @@ using UnityEngine;
 public class PlaytimeSessionTracker : MonoBehaviour
 {
     private const float HeartbeatIntervalSeconds = 180f;
+    private const float FpsRecordIntervalSeconds = 30f;
     private const float MinFlushSeconds = 5f;
     private const float SessionTimeoutSeconds = 300f;
     private const float MaxFrameDeltaSeconds = 2f;
+    private const float MaxValidFpsFrameDeltaSeconds = 0.25f;
     private const float MaxPendingCarryoverSeconds = 600f;
+    private const float MaxValidFps = 300f;
+    private const int WarmupFramesAfterTransition = 3;
 
     private static PlaytimeSessionTracker instance;
 
@@ -50,6 +55,24 @@ public class PlaytimeSessionTracker : MonoBehaviour
     private float pendingSeconds;
     private float sessionElapsedSeconds;
     private float pausedAtRealtime;
+
+    // ── Biến đếm & ghi nhận FPS trung bình dưới local mỗi 30 giây ────────────
+    private int fpsWindowFrames;
+    private float fpsWindowSeconds;
+    private float pendingFpsWeightedSum;
+    private float pendingFpsWeightSeconds;
+    private float sessionFpsWeightedSum;
+    private float sessionFpsWeightSeconds;
+    private int warmupSkipFrames;
+
+    [Header("── Local FPS Stats (Cập nhật mỗi 30s) ──")]
+    [SerializeField] private string currentPlatformCategory = "pc";
+    [SerializeField] private float lastRecordedWindowFps;
+    [SerializeField] private float sessionAverageFps;
+
+    public string CurrentPlatformCategory => currentPlatformCategory;
+    public float LastRecordedWindowFps => lastRecordedWindowFps;
+    public float SessionAverageFps => sessionAverageFps;
 
     private PlayerSessionManager subscribedSessionManager;
 
@@ -92,11 +115,15 @@ public class PlaytimeSessionTracker : MonoBehaviour
 
         instance = this;
         DontDestroyOnLoad(gameObject);
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+        SceneManager.sceneLoaded += HandleSceneLoaded;
         TrySubscribeServerChanged();
     }
 
     private void OnDestroy()
     {
+        SceneManager.sceneLoaded -= HandleSceneLoaded;
+
         if (subscribedSessionManager != null)
         {
             subscribedSessionManager.OnServerChanged -= HandleServerChanged;
@@ -107,6 +134,11 @@ public class PlaytimeSessionTracker : MonoBehaviour
         {
             instance = null;
         }
+    }
+
+    private void HandleSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        warmupSkipFrames = WarmupFramesAfterTransition;
     }
 
     private void TrySubscribeServerChanged()
@@ -157,10 +189,13 @@ public class PlaytimeSessionTracker : MonoBehaviour
 
         trackedUid = uid;
         trackedServerId = cleanServerId;
+        currentPlatformCategory = ResolvePlatformCategory();
         sessionId = CreateSessionId();
         pendingSeconds = 0f;
         sessionElapsedSeconds = 0f;
         pausedAtRealtime = 0f;
+        ResetFpsCounters();
+        warmupSkipFrames = WarmupFramesAfterTransition;
         isTracking = true;
     }
 
@@ -180,6 +215,7 @@ public class PlaytimeSessionTracker : MonoBehaviour
         pendingSeconds = 0f;
         sessionElapsedSeconds = 0f;
         pausedAtRealtime = 0f;
+        ResetFpsCounters();
     }
 
     private void Update()
@@ -194,11 +230,28 @@ public class PlaytimeSessionTracker : MonoBehaviour
             return;
         }
 
-        float dt = Mathf.Min(Time.unscaledDeltaTime, MaxFrameDeltaSeconds);
+        float rawDt = Time.unscaledDeltaTime;
+        float dt = Mathf.Min(rawDt, MaxFrameDeltaSeconds);
         if (dt <= 0f) return;
 
         pendingSeconds += dt;
         sessionElapsedSeconds += dt;
+
+        // Bỏ qua các frame chuyển scene / resume / giật cục (> 0.25s) để không kéo tụt FPS trung bình
+        if (warmupSkipFrames > 0)
+        {
+            warmupSkipFrames--;
+        }
+        else if (rawDt > 0.0005f && rawDt <= MaxValidFpsFrameDeltaSeconds)
+        {
+            // Gom mẫu khung hình dưới local; cứ mỗi 30s mới ghi nhận lại FPS trung bình mới
+            fpsWindowFrames++;
+            fpsWindowSeconds += rawDt;
+            if (fpsWindowSeconds >= FpsRecordIntervalSeconds)
+            {
+                CommitFpsSampleWindow();
+            }
+        }
 
         if (!isFlushing && pendingSeconds >= HeartbeatIntervalSeconds)
         {
@@ -243,6 +296,7 @@ public class PlaytimeSessionTracker : MonoBehaviour
         }
         else
         {
+            warmupSkipFrames = WarmupFramesAfterTransition;
             if (isTracking && pausedAtRealtime > 0f)
             {
                 float awaySeconds = Time.realtimeSinceStartup - pausedAtRealtime;
@@ -250,6 +304,7 @@ public class PlaytimeSessionTracker : MonoBehaviour
                 {
                     sessionId = CreateSessionId();
                     sessionElapsedSeconds = 0f;
+                    ResetFpsCounters();
                 }
             }
             pausedAtRealtime = 0f;
@@ -273,9 +328,27 @@ public class PlaytimeSessionTracker : MonoBehaviour
 
         pendingSeconds = Mathf.Max(0f, pendingSeconds - deltaToSend);
 
+        // Chốt phần mẫu FPS còn lại (>= 5s) trước khi gửi heartbeat để phiên ngắn vẫn có số liệu FPS
+        if (fpsWindowSeconds >= MinFlushSeconds && fpsWindowFrames > 0)
+        {
+            CommitFpsSampleWindow();
+        }
+
+        float sentFpsWeightedSum = pendingFpsWeightedSum;
+        float sentFpsWeightSeconds = pendingFpsWeightSeconds;
+        float avgFpsToSend = sentFpsWeightSeconds > 0f
+            ? Mathf.Clamp(Mathf.Round((sentFpsWeightedSum / sentFpsWeightSeconds) * 10f) / 10f, 1f, MaxValidFps)
+            : 0f;
+        int fpsSampleSecToSend = Mathf.FloorToInt(sentFpsWeightSeconds);
+
+        pendingFpsWeightedSum = 0f;
+        pendingFpsWeightSeconds = 0f;
+
         string targetServerId = string.IsNullOrEmpty(trackedServerId) ? "server-1" : trackedServerId;
         string targetSessionId = sessionId;
         int elapsedSec = Mathf.FloorToInt(sessionElapsedSeconds);
+        string platformCategory = ResolvePlatformCategory();
+        currentPlatformCategory = platformCategory;
 
         PlaytimeHeartbeatRequest req = new PlaytimeHeartbeatRequest
         {
@@ -284,7 +357,10 @@ public class PlaytimeSessionTracker : MonoBehaviour
             deltaSeconds = deltaToSend,
             sessionElapsedSeconds = elapsedSec,
             isSessionEnd = isSessionEnd,
-            platform = Application.platform.ToString()
+            platform = platformCategory,
+            rawPlatform = Application.platform.ToString(),
+            avgFps = avgFpsToSend,
+            fpsSampleSeconds = fpsSampleSecToSend
         };
 
         string json = JsonUtility.ToJson(req);
@@ -303,8 +379,78 @@ public class PlaytimeSessionTracker : MonoBehaviour
                 if (isTracking && sessionId == targetSessionId)
                 {
                     pendingSeconds = Mathf.Min(MaxPendingCarryoverSeconds, pendingSeconds + deltaToSend);
+                    pendingFpsWeightedSum += sentFpsWeightedSum;
+                    pendingFpsWeightSeconds += sentFpsWeightSeconds;
                 }
             });
+    }
+
+    private void CommitFpsSampleWindow()
+    {
+        if (fpsWindowSeconds <= 0.01f || fpsWindowFrames <= 0)
+        {
+            fpsWindowFrames = 0;
+            fpsWindowSeconds = 0f;
+            return;
+        }
+
+        float windowFps = Mathf.Clamp(fpsWindowFrames / fpsWindowSeconds, 1f, MaxValidFps);
+        lastRecordedWindowFps = Mathf.Round(windowFps * 10f) / 10f;
+
+        pendingFpsWeightedSum += windowFps * fpsWindowSeconds;
+        pendingFpsWeightSeconds += fpsWindowSeconds;
+
+        sessionFpsWeightedSum += windowFps * fpsWindowSeconds;
+        sessionFpsWeightSeconds += fpsWindowSeconds;
+        sessionAverageFps = Mathf.Round((sessionFpsWeightedSum / sessionFpsWeightSeconds) * 10f) / 10f;
+
+        fpsWindowFrames = 0;
+        fpsWindowSeconds = 0f;
+    }
+
+    private void ResetFpsCounters()
+    {
+        fpsWindowFrames = 0;
+        fpsWindowSeconds = 0f;
+        pendingFpsWeightedSum = 0f;
+        pendingFpsWeightSeconds = 0f;
+        sessionFpsWeightedSum = 0f;
+        sessionFpsWeightSeconds = 0f;
+        lastRecordedWindowFps = 0f;
+        sessionAverageFps = 0f;
+    }
+
+    /// <summary>
+    /// Chuẩn hóa nền tảng đang chạy về nhóm khảo sát: <c>pc</c>, <c>web</c>, <c>android</c>, <c>ios</c> hoặc <c>other</c>.
+    /// </summary>
+    public static string ResolvePlatformCategory()
+    {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        return "web";
+#elif UNITY_ANDROID && !UNITY_EDITOR
+        return "android";
+#elif UNITY_IOS && !UNITY_EDITOR
+        return "ios";
+#else
+        switch (Application.platform)
+        {
+            case RuntimePlatform.Android:
+                return "android";
+            case RuntimePlatform.WebGLPlayer:
+                return "web";
+            case RuntimePlatform.IPhonePlayer:
+                return "ios";
+            case RuntimePlatform.WindowsPlayer:
+            case RuntimePlatform.WindowsEditor:
+            case RuntimePlatform.OSXPlayer:
+            case RuntimePlatform.OSXEditor:
+            case RuntimePlatform.LinuxPlayer:
+            case RuntimePlatform.LinuxEditor:
+                return "pc";
+            default:
+                return "other";
+        }
+#endif
     }
 
     private static string CreateSessionId()
@@ -321,5 +467,8 @@ public class PlaytimeSessionTracker : MonoBehaviour
         public int sessionElapsedSeconds;
         public bool isSessionEnd;
         public string platform;
+        public string rawPlatform;
+        public float avgFps;
+        public int fpsSampleSeconds;
     }
 }

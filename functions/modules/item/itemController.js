@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {FieldValue} = require("firebase-admin/firestore");
@@ -195,7 +196,7 @@ function parseAmount(raw, max, label) {
  * 1. Sử dụng vật phẩm tiêu hao (Callable onCall)
  * Chống hack: mọi hiệu ứng lấy từ ItemConfigs, mọi số liệu đọc từ Firestore.
  */
-exports.useItem = onCall(async (request) => {
+exports.useItem = onCallSecure("useItem", async (request) => {
   const callerUid = requireUid(request, "dùng vật phẩm");
 
   const data = request.data || {};
@@ -366,7 +367,7 @@ exports.useItem = onCall(async (request) => {
  * Yêu cầu: vật phẩm là Equipment (ItemConfigs) và người chơi thực sự sở hữu
  * (số bản đã mặc trên mọi tướng + 1 <= số lượng trong kho).
  */
-exports.equipHeroItem = onCall(async (request) => {
+exports.equipHeroItem = onCallSecure("equipHeroItem", async (request) => {
   const callerUid = requireUid(request, "mặc trang bị");
 
   const data = request.data || {};
@@ -440,7 +441,7 @@ exports.equipHeroItem = onCall(async (request) => {
 /**
  * 3. Tháo trang bị khỏi Tướng (Callable onCall)
  */
-exports.unequipHeroItem = onCall(async (request) => {
+exports.unequipHeroItem = onCallSecure("unequipHeroItem", async (request) => {
   const callerUid = requireUid(request, "tháo trang bị");
 
   const data = request.data || {};
@@ -491,7 +492,7 @@ exports.unequipHeroItem = onCall(async (request) => {
  * Client gửi { targetHeroId, items: { "item_01": 5 } }. Server tự tra EXP từ
  * ItemConfigs, trừ thẻ, cộng EXP trong 1 transaction và trả về kết quả.
  */
-exports.useHeroExpBatch = onCall(async (request) => {
+exports.useHeroExpBatch = onCallSecure("useHeroExpBatch", async (request) => {
   const callerUid = requireUid(request, "nâng cấp tướng");
 
   const data = request.data || {};
@@ -662,7 +663,7 @@ exports.useHeroExpBatch = onCall(async (request) => {
  * và mọi vật phẩm phải tồn tại trong ItemConfigs.
  * Payload: { items: { "item_01": 50 }, serverId: "server-1" }
  */
-exports.addInventoryItems = onCall(async (request) => {
+exports.addInventoryItems = onCallSecure("addInventoryItems", async (request) => {
   const callerUid = requireUid(request, "thêm vật phẩm");
 
   const role = String(

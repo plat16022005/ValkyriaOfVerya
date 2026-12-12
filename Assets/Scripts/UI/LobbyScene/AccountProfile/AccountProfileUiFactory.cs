@@ -542,7 +542,7 @@ public static class AccountProfileUiFactory
         CreateInputField("EmailInputField", card.transform, new Vector2(0f, 178f), new Vector2(960f, 84f),
             "Nhập địa chỉ Email...", TMP_InputField.ContentType.EmailAddress, font, borderSprite);
         CreateInputField("PasswordInputField", card.transform, new Vector2(0f, 74f), new Vector2(960f, 84f),
-            "Nhập mật khẩu (tối thiểu 6 ký tự)...", TMP_InputField.ContentType.Password, font, borderSprite);
+            "Nhập mật khẩu (tối thiểu 8 ký tự, gồm chữ và số)...", TMP_InputField.ContentType.Password, font, borderSprite);
         CreateInputField("ConfirmPasswordInputField", card.transform, new Vector2(0f, -30f), new Vector2(960f, 84f),
             "Nhập lại mật khẩu...", TMP_InputField.ContentType.Password, font, borderSprite);
 

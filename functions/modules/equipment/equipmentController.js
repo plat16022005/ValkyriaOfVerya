@@ -1,5 +1,6 @@
 const crypto = require("crypto");
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {FieldValue} = require("firebase-admin/firestore");
@@ -296,7 +297,7 @@ async function runEquipTx(name, shardDb, work) {
  * Mặc một trang bị cho tướng. Tự động tháo món cũ cùng ô và tháo món này
  * khỏi tướng khác (nếu đang được mặc).
  */
-exports.equipHeroEquipment = onCall(async (request) => {
+exports.equipHeroEquipment = onCallSecure("equipHeroEquipment", async (request) => {
   const uid = requireUid(request, "mặc trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
@@ -359,7 +360,7 @@ exports.equipHeroEquipment = onCall(async (request) => {
 /**
  * Tháo trang bị khỏi một ô của tướng.
  */
-exports.unequipHeroEquipment = onCall(async (request) => {
+exports.unequipHeroEquipment = onCallSecure("unequipHeroEquipment", async (request) => {
   const uid = requireUid(request, "tháo trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
@@ -398,7 +399,7 @@ exports.unequipHeroEquipment = onCall(async (request) => {
 /**
  * Tháo toàn bộ 6 ô trang bị của một tướng.
  */
-exports.unequipAllHeroEquipments = onCall(async (request) => {
+exports.unequipAllHeroEquipments = onCallSecure("unequipAllHeroEquipments", async (request) => {
   const uid = requireUid(request, "tháo trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
@@ -437,7 +438,7 @@ exports.unequipAllHeroEquipments = onCall(async (request) => {
  * Server tự chọn bộ trang bị mạnh nhất (chưa ai mặc hoặc đang ở tướng này)
  * cho cả 6 ô của tướng, trong 1 transaction.
  */
-exports.autoEquipBestHero = onCall(async (request) => {
+exports.autoEquipBestHero = onCallSecure("autoEquipBestHero", async (request) => {
   const uid = requireUid(request, "mặc nhanh trang bị");
   const data = request.data || {};
   const heroId = parseId(data.heroId, "heroId");
@@ -502,7 +503,7 @@ exports.autoEquipBestHero = onCall(async (request) => {
  * cứ mỗi mốc +10 đi qua sẽ buff ngẫu nhiên 1 dòng phụ nếu trang bị có dòng phụ).
  * levels: số cấp muốn nâng (1..100), tự dừng ở cấp tối đa của phẩm chất (+20/+40/+60/+80/+100).
  */
-exports.enhanceEquipment = onCall(async (request) => {
+exports.enhanceEquipment = onCallSecure("enhanceEquipment", async (request) => {
   const uid = requireUid(request, "cường hóa trang bị");
   const data = request.data || {};
   const equipUid = parseId(data.equipUid, "equipUid");
@@ -696,7 +697,7 @@ exports.enhanceEquipment = onCall(async (request) => {
 /**
  * Đảo trạng thái khóa của một trang bị (chống phân giải nhầm).
  */
-exports.toggleEquipmentLock = onCall(async (request) => {
+exports.toggleEquipmentLock = onCallSecure("toggleEquipmentLock", async (request) => {
   const uid = requireUid(request, "khóa trang bị");
   const data = request.data || {};
   const equipUid = parseId(data.equipUid, "equipUid");
@@ -728,7 +729,7 @@ exports.toggleEquipmentLock = onCall(async (request) => {
 /**
  * Phân giải hàng loạt trang bị (chưa khóa, chưa mặc) thành Vàng + Đá.
  */
-exports.salvageEquipments = onCall(async (request) => {
+exports.salvageEquipments = onCallSecure("salvageEquipments", async (request) => {
   const uid = requireUid(request, "phân giải trang bị");
   const data = request.data || {};
   const raw = Array.isArray(data.equipUids) ? data.equipUids : [];
@@ -877,7 +878,7 @@ async function loadAllEquipmentVisualTemplates() {
  * - { count: 1..50, slots?: [1..6], minRarity?: 0..4, maxRarity?: 0..4, serverId? }
  * Phẩm chất, Chỉ số chính và Dòng phụ đều roll ngẫu nhiên 100%; TemplateId chỉ quyết định hình ảnh/tên mẫu.
  */
-exports.grantEquipments = onCall(async (request) => {
+exports.grantEquipments = onCallSecure("grantEquipments", async (request) => {
   const uid = requireUid(request, "cấp trang bị");
   const role = getRole(request);
   if (role !== "admin" && role !== "developer") {
@@ -998,7 +999,7 @@ exports.grantEquipments = onCall(async (request) => {
  * đồng thời dọn các document mẫu tĩnh cũ `equip_<slot>_<rarity>_01` nếu còn tồn tại.
  * Chỉ role admin.
  */
-exports.seedEquipmentConfigs = onCall(async (request) => {
+exports.seedEquipmentConfigs = onCallSecure("seedEquipmentConfigs", async (request) => {
   requireUid(request, "nạp cấu hình trang bị");
   if (getRole(request) !== "admin") {
     throw new HttpsError("permission-denied", "Chỉ Admin mới được nạp cấu hình.");

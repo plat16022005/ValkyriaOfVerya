@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
@@ -75,7 +76,7 @@ async function resolveLogQueryTarget(request) {
  *   startAfterCreatedAt?: "2026-11-28T06:00:00.000Z"
  * }
  */
-exports.getPlayerActivityLogs = onCall(async (request) => {
+exports.getPlayerActivityLogs = onCallSecure("getPlayerActivityLogs", async (request) => {
   const {callerUid, targetUid, isStaff} = await resolveLogQueryTarget(request);
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);

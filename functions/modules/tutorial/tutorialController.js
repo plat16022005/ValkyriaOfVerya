@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {FieldValue} = require("firebase-admin/firestore");
@@ -82,7 +83,7 @@ function parseTutorialIds(data) {
  * Ghi nhận hoàn thành (hoặc bỏ qua) 1 hoặc nhiều chuỗi Tutorial vào UserData/Progress.
  * Chi phí: 0 read, 1 write (dùng FieldValue.arrayUnion).
  */
-exports.completeTutorial = onCall(async (request) => {
+exports.completeTutorial = onCallSecure("completeTutorial", async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError(
         "unauthenticated",
@@ -164,7 +165,7 @@ function normalizeTeamSlots(rawList) {
  * Cấp tướng phần thưởng Tutorial theo whitelist (vd: hero_mika)
  * và tự động xếp vào đội hình đang kích hoạt nếu còn chỗ trống.
  */
-exports.claimTutorialHeroReward = onCall(async (request) => {
+exports.claimTutorialHeroReward = onCallSecure("claimTutorialHeroReward", async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError(
         "unauthenticated",
@@ -361,7 +362,7 @@ async function loadEquipmentTemplateForSlot(slot) {
 /**
  * Cấp vật phẩm / mảnh tướng / trang bị hướng dẫn theo whitelist (idempotent theo rewardKey trong Progress.ClaimedTutorialRewards).
  */
-exports.claimTutorialItemReward = onCall(async (request) => {
+exports.claimTutorialItemReward = onCallSecure("claimTutorialItemReward", async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError(
         "unauthenticated",

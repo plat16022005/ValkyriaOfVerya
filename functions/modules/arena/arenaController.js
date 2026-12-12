@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const {computeTeamCombatPower} = require("../shared/combatPower");
@@ -257,7 +258,7 @@ function computeDailyAttempts(rankData, todayKey) {
  * - Lần đầu vào: cấp hạng thấp nhất hiện tại (maxRank + 1) và setup đội hình mặc định là Hitomi.
  * - Các lần sau: đồng bộ lại CP/tên/level/đội hình & tự reset lượt hàng ngày nếu cần.
  */
-exports.enterArenaAndGetRankings = onCall(async (request) => {
+exports.enterArenaAndGetRankings = onCallSecure("enterArenaAndGetRankings", async (request) => {
   const callerUid = requireUid(request, "vào Đấu trường");
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);
@@ -510,7 +511,7 @@ exports.enterArenaAndGetRankings = onCall(async (request) => {
 /**
  * 2. Lưu đội hình riêng cho Đấu trường (ArenaTeam) và cập nhật CP Đấu trường.
  */
-exports.saveArenaFormation = onCall(async (request) => {
+exports.saveArenaFormation = onCallSecure("saveArenaFormation", async (request) => {
   const callerUid = requireUid(request, "lưu đội hình Đấu trường");
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);
@@ -706,7 +707,7 @@ exports.saveArenaFormation = onCall(async (request) => {
 /**
  * 3. Bắt đầu khiêu chiến đối thủ: trừ 1 lượt Đấu trường & trả về đội hình + chỉ số thực của đối thủ.
  */
-exports.startArenaChallenge = onCall(async (request) => {
+exports.startArenaChallenge = onCallSecure("startArenaChallenge", async (request) => {
   const callerUid = requireUid(request, "khiêu chiến Đấu trường");
   const data = request.data || {};
   const targetUserId = String(data.targetUserId || "").trim();
@@ -933,7 +934,7 @@ exports.startArenaChallenge = onCall(async (request) => {
 /**
  * 4. Chốt kết quả trận Đấu trường: hoán đổi hạng nếu thắng đối thủ có hạng cao hơn.
  */
-exports.completeArenaChallenge = onCall(async (request) => {
+exports.completeArenaChallenge = onCallSecure("completeArenaChallenge", async (request) => {
   const callerUid = requireUid(request, "hoàn tất Đấu trường");
   const data = request.data || {};
   const targetUserId = String(data.targetUserId || "").trim();
@@ -1127,7 +1128,7 @@ exports.completeArenaChallenge = onCall(async (request) => {
  * - Chỉ trả về thông tin công khai (Profile, Rank, Thắng/Thua, Ải cao nhất, Số tướng sở hữu)
  *   cùng danh sách tướng & trang bị đang dùng trong đội hình Đấu trường.
  */
-exports.getArenaPlayerProfile = onCall(async (request) => {
+exports.getArenaPlayerProfile = onCallSecure("getArenaPlayerProfile", async (request) => {
   requireUid(request, "xem thông tin người chơi");
   const data = request.data || {};
   const targetUserId = String(data.targetUserId || "").trim();

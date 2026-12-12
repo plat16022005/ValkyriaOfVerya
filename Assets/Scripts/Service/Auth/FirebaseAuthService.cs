@@ -80,6 +80,16 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             return;
         }
 
+        // Chống dò mật khẩu: hỏi máy chủ xem email / IP này có đang bị khóa tạm thời không
+        LoginThrottleService.CheckAllowed(
+            LoginThrottleService.ActionLogin,
+            email,
+            onAllowed: () => DoSignInWithEmail(email, password, onSuccess, onFailure),
+            onBlocked: message => onFailure?.Invoke(message));
+    }
+
+    private void DoSignInWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
         Auth.SignInWithEmailAndPasswordAsync(email, password).ContinueWithOnMainThread(task =>
         {
             if (task.IsCanceled)
@@ -91,6 +101,14 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             {
                 string message = GetVietnameseErrorMessage(task.Exception);
                 Debug.LogWarning($"[FirebaseAuthService] Sign In Failed: {message}");
+
+                if (IsCredentialFailure(task.Exception))
+                {
+                    LoginThrottleService.ReportFailure(email, extra =>
+                        onFailure?.Invoke(string.IsNullOrEmpty(extra) ? message : $"{message}\n{extra}"));
+                    return;
+                }
+
                 onFailure?.Invoke(message);
                 return;
             }
@@ -98,6 +116,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             AuthResult result = task.Result;
             FirebaseUser user = result.User;
             Debug.Log($"[FirebaseAuthService] Đăng nhập thành công: {user.Email} (UID: {user.UserId})");
+            LoginThrottleService.ReportSuccess();
 
             // Kiểm tra trạng thái khóa tài khoản trên Firestore
             EnsureUserRepository().GetUserProfile(user.UserId,
@@ -221,6 +240,16 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             return;
         }
 
+        // Chống spam tạo hàng loạt tài khoản khách từ cùng IP
+        LoginThrottleService.CheckAllowed(
+            LoginThrottleService.ActionGuest,
+            "",
+            onAllowed: () => DoSignInAnonymously(onSuccess, onFailure),
+            onBlocked: message => onFailure?.Invoke(message));
+    }
+
+    private void DoSignInAnonymously(Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
         Auth.SignInAnonymouslyAsync().ContinueWithOnMainThread(task =>
         {
             if (task.IsCanceled)
@@ -301,6 +330,22 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             return;
         }
 
+        if (!PasswordPolicy.Validate(password, out string policyError))
+        {
+            onFailure?.Invoke(policyError);
+            return;
+        }
+
+        // Chống spam tạo hàng loạt tài khoản Email từ cùng IP
+        LoginThrottleService.CheckAllowed(
+            LoginThrottleService.ActionRegister,
+            email,
+            onAllowed: () => DoRegisterWithEmail(username, email, password, onSuccess, onFailure),
+            onBlocked: message => onFailure?.Invoke(message));
+    }
+
+    private void DoRegisterWithEmail(string username, string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
+    {
         Auth.CreateUserWithEmailAndPasswordAsync(email, password).ContinueWithOnMainThread(task =>
         {
             if (task.IsCanceled)
@@ -353,6 +398,16 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             return;
         }
 
+        // Chống spam email khôi phục mật khẩu (email bombing) theo email và IP
+        LoginThrottleService.CheckAllowed(
+            LoginThrottleService.ActionReset,
+            email,
+            onAllowed: () => DoSendPasswordResetEmail(email, onSuccess, onFailure),
+            onBlocked: message => onFailure?.Invoke(message));
+    }
+
+    private void DoSendPasswordResetEmail(string email, Action onSuccess, Action<string> onFailure)
+    {
         Auth.SendPasswordResetEmailAsync(email).ContinueWithOnMainThread(task =>
         {
             if (task.IsCanceled)
@@ -362,21 +417,51 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
             }
             if (task.IsFaulted)
             {
+                // Không tiết lộ email có tồn tại hay không: coi như đã gửi thành công
+                if (IsUserNotFound(task.Exception))
+                {
+                    onSuccess?.Invoke();
+                    return;
+                }
+
                 string message = GetVietnameseErrorMessage(task.Exception);
                 Debug.LogWarning($"[FirebaseAuthService] Password Reset Failed: {message}");
                 onFailure?.Invoke(message);
                 return;
             }
 
-            Debug.Log($"[FirebaseAuthService] Đã gửi email khôi phục tới: {email}");
+            Debug.Log("[FirebaseAuthService] Đã gửi yêu cầu email khôi phục mật khẩu.");
             onSuccess?.Invoke();
         });
+    }
+
+    private static bool IsCredentialFailure(AggregateException exception)
+    {
+        Exception inner = exception != null ? exception.Flatten().InnerException : null;
+        if (inner is FirebaseException firebaseEx)
+        {
+            AuthError code = (AuthError)firebaseEx.ErrorCode;
+            return code == AuthError.WrongPassword || code == AuthError.InvalidCredential || code == AuthError.UserNotFound;
+        }
+        return false;
+    }
+
+    private static bool IsUserNotFound(AggregateException exception)
+    {
+        Exception inner = exception != null ? exception.Flatten().InnerException : null;
+        return inner is FirebaseException firebaseEx && (AuthError)firebaseEx.ErrorCode == AuthError.UserNotFound;
     }
 
     // ── Public API: Link Anonymous (Guest) Account ─────────────────────────
 
     public void LinkAnonymousWithEmail(string email, string password, Action<FirebaseUser> onSuccess, Action<string> onFailure)
     {
+        if (!PasswordPolicy.Validate(password, out string policyError))
+        {
+            onFailure?.Invoke(policyError);
+            return;
+        }
+
         LinkCurrentUserWithCredential(
             EmailAuthProvider.GetCredential(email, password),
             providerLabel: "Email",
@@ -508,9 +593,9 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     return "Địa chỉ Email không hợp lệ.";
                 case AuthError.WrongPassword:
                 case AuthError.InvalidCredential:
-                    return "Mật khẩu không chính xác.";
                 case AuthError.UserNotFound:
-                    return "Tài khoản với Email này không tồn tại.";
+                    // Gộp chung thông báo để không lộ email nào đã đăng ký (chống dò tài khoản)
+                    return "Email hoặc mật khẩu không chính xác.";
                 case AuthError.UserDisabled:
                     return "Tài khoản này đã bị khóa.";
                 case AuthError.EmailAlreadyInUse:
@@ -522,7 +607,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                 case AuthError.RequiresRecentLogin:
                     return "Phiên đăng nhập đã cũ. Vui lòng đăng nhập lại rồi thử liên kết.";
                 case AuthError.WeakPassword:
-                    return "Mật khẩu quá yếu (yêu cầu ít nhất 6 ký tự).";
+                    return "Mật khẩu quá yếu. Vui lòng dùng ít nhất 8 ký tự gồm chữ và số.";
                 case AuthError.TooManyRequests:
                     return "Quá nhiều yêu cầu không hợp lệ. Vui lòng thử lại sau ít phút.";
                 case AuthError.NetworkRequestFailed:

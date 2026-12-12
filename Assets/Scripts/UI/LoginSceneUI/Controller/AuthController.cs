@@ -175,14 +175,9 @@ public class AuthController : MonoBehaviour
             view.ShowRegisterError("Email không đúng định dạng.");
             return;
         }
-        if (string.IsNullOrEmpty(password))
+        if (!PasswordPolicy.Validate(password, out string passwordPolicyError))
         {
-            view.ShowRegisterError("Vui lòng nhập Mật khẩu.");
-            return;
-        }
-        if (password.Length < 6)
-        {
-            view.ShowRegisterError("Mật khẩu phải chứa ít nhất 6 ký tự.");
+            view.ShowRegisterError(passwordPolicyError);
             return;
         }
         if (password != rePassword)

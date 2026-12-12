@@ -17,11 +17,14 @@ setGlobalOptions({
 // ─────────────────────────────────────────────────────────────
 // 1. NẠP CÁC MODULE CHỨC NĂNG (Clean Architecture)
 // ─────────────────────────────────────────────────────────────
-const demo = require("./modules/demo/demoController");
+const demo = process.env.FUNCTIONS_EMULATOR === "true" ?
+  require("./modules/demo/demoController") :
+  null;
 const gacha = require("./modules/gacha/gachaController");
 const battle = require("./modules/battle/battleController");
 const user = require("./modules/user/userController");
 const system = require("./modules/system/systemController");
+const loginGuard = require("./modules/auth/loginGuardController");
 const server = require("./modules/server/serverController");
 const item = require("./modules/item/itemController");
 const hero = require("./modules/hero/heroController");
@@ -43,10 +46,18 @@ const analytics = require("./modules/analytics/analyticsController");
 exports.ping = system.ping;
 exports.getServerTime = system.getServerTime;
 
-// [Demo & Kiểm thử]
-exports.helloWorld = demo.helloWorld;
-exports.testGameFunction = demo.testGameFunction;
-exports.testCallableGameFunction = demo.testCallableGameFunction;
+// [Demo & Kiểm thử] CHỈ xuất bản khi chạy Emulator để không lộ endpoint công khai trên production
+if (demo) {
+  exports.helloWorld = demo.helloWorld;
+  exports.testGameFunction = demo.testGameFunction;
+  exports.testCallableGameFunction = demo.testCallableGameFunction;
+}
+
+// [Bảo mật đăng nhập: chống dò mật khẩu / spam tạo tài khoản / dọn dữ liệu rate limit]
+exports.checkLoginAllowed = loginGuard.checkLoginAllowed;
+exports.reportLoginFailure = loginGuard.reportLoginFailure;
+exports.reportLoginSuccess = loginGuard.reportLoginSuccess;
+exports.cleanupSecurityData = loginGuard.cleanupSecurityData;
 
 // [Tính năng Game: Quay tướng Gacha]
 exports.rollHeroGacha = gacha.rollHeroGacha;

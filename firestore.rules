@@ -209,9 +209,11 @@ service cloud.firestore {
     }
 
     // Bộ đếm tài khoản & thông số hệ thống (Counters & DailyStats subcollections):
-    // Cho phép đọc và ghi để các tương tác đăng ký / đăng nhập tự động cập nhật bộ đếm
+    // Đọc công khai để hiển thị thống kê trên web; chỉ Cloud Functions (Admin SDK bỏ qua rules)
+    // và Admin/Manager từ web mới được ghi nhằm ngăn chặn giả mạo dữ liệu ẩn danh.
     match /Counters/{document=**} {
-      allow read, write: if true;
+      allow read: if true;
+      allow write: if isAdminOrManager();
     }
 
     // Nhật ký hoạt động hệ thống (Logs):

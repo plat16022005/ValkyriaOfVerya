@@ -342,13 +342,33 @@ async function trackGameplayEvent(params = {}) {
 }
 
 /**
- * Cộng dồn thời gian chơi và phiên chơi thực tế theo ngày (UTC+7) lên Master DB:
+ * Chuẩn hóa chuỗi nền tảng từ Client về nhóm khảo sát:
+ * "pc" | "web" | "android" | "ios" | "other" (hoặc "" nếu rỗng).
+ *
+ * @param {*} raw Tên nền tảng thô
+ * @return {string} Mã nền tảng chuẩn hóa
+ */
+function normalizePlatformKey(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return "";
+  if (s.includes("android")) return "android";
+  if (s.includes("web")) return "web";
+  if (s.includes("ios") || s.includes("iphone") || s.includes("ipad")) return "ios";
+  if (s === "pc" || s.includes("windows") || s.includes("osx") ||
+      s.includes("mac") || s.includes("linux") || s.includes("standalone")) {
+    return "pc";
+  }
+  return "other";
+}
+
+/**
+ * Cộng dồn thời gian chơi, nền tảng và FPS trung bình thực tế theo ngày (UTC+7) lên Master DB:
  * - Analytics/Daily/Days/{YYYY-MM-DD}/ActiveUsers/{uid}
  * - Analytics/Daily/Days/{YYYY-MM-DD}
- * - Analytics/Overview (Lifetime.TotalPlaytimeSeconds, Lifetime.TotalSessions)
+ * - Analytics/Overview (Lifetime.TotalPlaytimeSeconds, PlatformPlaytimeSeconds, FpsWeightedSum...)
  * Hàm nuốt lỗi an toàn để không làm ảnh hưởng phiên chơi chính.
  *
- * @param {object} params Tham số thời gian chơi
+ * @param {object} params Tham số thời gian chơi & FPS
  * @return {Promise<void>}
  */
 async function recordPlaytimeAnalytics(params = {}) {
@@ -358,7 +378,18 @@ async function recordPlaytimeAnalytics(params = {}) {
   if (!uid || safeDelta <= 0) return;
 
   const sessionInc = params.isNewSession ? 1 : 0;
-  const platform = String(params.platform || "").trim().slice(0, 32);
+  const platformKey = normalizePlatformKey(params.platform) ||
+    (String(params.platform || "").trim() ? "other" : "");
+
+  const rawFps = Number(params.avgFps);
+  const hasValidFps = Number.isFinite(rawFps) && rawFps > 0 && rawFps <= 300;
+  const cleanFps = hasValidFps ? Math.round(rawFps * 10) / 10 : 0;
+  const fpsWeight = hasValidFps ?
+    Math.max(1, Math.min(600, toSafeInt(params.fpsWeightSeconds, safeDelta))) :
+    0;
+  const fpsWeightedAdd = hasValidFps ?
+    Math.round(cleanFps * fpsWeight * 10) / 10 :
+    0;
 
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
@@ -391,7 +422,15 @@ async function recordPlaytimeAnalytics(params = {}) {
           PlaytimeSeconds: safeDelta,
           SessionsCount: sessionInc,
         };
-        if (platform) newMarker.Platform = platform;
+        if (platformKey) {
+          newMarker.Platform = platformKey;
+          newMarker.Platforms = [platformKey];
+        }
+        if (hasValidFps) {
+          newMarker.FpsWeightedSum = fpsWeightedAdd;
+          newMarker.FpsWeightSeconds = fpsWeight;
+          newMarker.LastFps = cleanFps;
+        }
         tx.set(activeUserRef, newMarker);
       } else {
         const markerPatch = {
@@ -405,8 +444,14 @@ async function recordPlaytimeAnalytics(params = {}) {
           markerPatch.ServerId = serverId;
           markerPatch.ServerIds = FieldValue.arrayUnion(serverId);
         }
-        if (platform) {
-          markerPatch.Platform = platform;
+        if (platformKey) {
+          markerPatch.Platform = platformKey;
+          markerPatch.Platforms = FieldValue.arrayUnion(platformKey);
+        }
+        if (hasValidFps) {
+          markerPatch.FpsWeightedSum = inc(fpsWeightedAdd);
+          markerPatch.FpsWeightSeconds = inc(fpsWeight);
+          markerPatch.LastFps = cleanFps;
         }
         tx.set(activeUserRef, markerPatch, {merge: true});
       }
@@ -442,6 +487,23 @@ async function recordPlaytimeAnalytics(params = {}) {
       if (sessionInc > 0) {
         dayPatch.TotalSessions = inc(sessionInc);
       }
+      if (platformKey) {
+        dayPatch.PlatformPlaytimeSeconds = {
+          [platformKey]: inc(safeDelta),
+        };
+      }
+      if (hasValidFps) {
+        dayPatch.FpsWeightedSum = inc(fpsWeightedAdd);
+        dayPatch.FpsWeightSeconds = inc(fpsWeight);
+        if (platformKey) {
+          dayPatch.PlatformFps = {
+            [platformKey]: {
+              WeightedSum: inc(fpsWeightedAdd),
+              WeightSeconds: inc(fpsWeight),
+            },
+          };
+        }
+      }
       tx.set(dayRef, dayPatch, {merge: true});
 
       const lifetimePatch = {
@@ -449,6 +511,15 @@ async function recordPlaytimeAnalytics(params = {}) {
       };
       if (sessionInc > 0) {
         lifetimePatch.TotalSessions = inc(sessionInc);
+      }
+      if (platformKey) {
+        lifetimePatch.PlatformPlaytimeSeconds = {
+          [platformKey]: inc(safeDelta),
+        };
+      }
+      if (hasValidFps) {
+        lifetimePatch.FpsWeightedSum = inc(fpsWeightedAdd);
+        lifetimePatch.FpsWeightSeconds = inc(fpsWeight);
       }
       tx.set(
           overviewRef,
@@ -469,6 +540,7 @@ async function recordPlaytimeAnalytics(params = {}) {
 
 module.exports = {
   getVietnamDateKey,
+  normalizePlatformKey,
   recordDailyActiveUser,
   trackGameplayEvent,
   recordPlaytimeAnalytics,

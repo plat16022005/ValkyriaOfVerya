@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {FieldValue} = require("firebase-admin/firestore");
@@ -147,7 +148,7 @@ async function loadHeroShardConfig(heroId) {
  * Tăng phẩm chất (Đột phá) cho Tướng bằng vật phẩm Lõi thăng hoa (item_06).
  * Mở giới hạn cấp độ tối đa và cập nhật TotalCombatPower nếu tướng đang xuất trận.
  */
-exports.promoteHeroQuality = onCall(async (request) => {
+exports.promoteHeroQuality = onCallSecure("promoteHeroQuality", async (request) => {
   const {
     callerUid,
     heroId,
@@ -321,7 +322,7 @@ exports.promoteHeroQuality = onCall(async (request) => {
  * Tăng Sao (1 -> 5) cho Tướng bằng chính Mảnh Tướng tương ứng.
  * Tăng hệ số Growth theo cấp, chỉ số Speed/Crit và cập nhật TotalCombatPower.
  */
-exports.promoteHeroStar = onCall(async (request) => {
+exports.promoteHeroStar = onCallSecure("promoteHeroStar", async (request) => {
   const {
     callerUid,
     heroId,
@@ -498,7 +499,7 @@ exports.promoteHeroStar = onCall(async (request) => {
  * Ghép đủ số lượng Mảnh Tướng trong túi đồ để triệu hồi/mở khóa Tướng mới.
  * Nếu người chơi đã sở hữu Tướng mục tiêu thì từ chối (dùng mảnh để Tăng Sao).
  */
-exports.summonHeroFromShard = onCall(async (request) => {
+exports.summonHeroFromShard = onCallSecure("summonHeroFromShard", async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError(
         "unauthenticated",

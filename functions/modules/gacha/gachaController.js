@@ -1,12 +1,13 @@
 const crypto = require("crypto");
-const { onCall, HttpsError } = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
-const { getFirestore, FieldValue } = require("firebase-admin/firestore");
-const { assertValidServerId } = require("../shared/serverGuard");
-const { getDuplicateShardAmount } = require("../shared/heroStar");
-const { recordPlayerActivityInTx } = require("../shared/playerLogger");
-const { trackGameplayEvent } = require("../analytics/analyticsTracker");
+const {getFirestore, FieldValue} = require("firebase-admin/firestore");
+const {assertValidServerId} = require("../shared/serverGuard");
+const {getDuplicateShardAmount} = require("../shared/heroStar");
+const {recordPlayerActivityInTx} = require("../shared/playerLogger");
+const {trackGameplayEvent} = require("../analytics/analyticsTracker");
 const {
   syncPlayerLeaderboardSummary,
 } = require("../leaderboard/leaderboardSync");
@@ -131,13 +132,13 @@ function isWithinUtcRange(startIso, endIso, nowMs) {
 async function resolveActiveSeasonDoc(defaultDb, requestedSeasonId, nowMs) {
   if (requestedSeasonId) {
     const snap = await defaultDb
-      .collection("GachaBanners")
-      .doc(requestedSeasonId)
-      .get();
+        .collection("GachaBanners")
+        .doc(requestedSeasonId)
+        .get();
     if (!snap.exists) {
       throw new HttpsError(
-        "not-found",
-        `Không tìm thấy mùa Banner '${requestedSeasonId}'.`,
+          "not-found",
+          `Không tìm thấy mùa Banner '${requestedSeasonId}'.`,
       );
     }
     const season = snap.data() || {};
@@ -146,9 +147,9 @@ async function resolveActiveSeasonDoc(defaultDb, requestedSeasonId, nowMs) {
   }
 
   const querySnap = await defaultDb
-    .collection("GachaBanners")
-    .where("IsActive", "==", true)
-    .get();
+      .collection("GachaBanners")
+      .where("IsActive", "==", true)
+      .get();
 
   const candidates = [];
   querySnap.forEach((doc) => {
@@ -161,8 +162,8 @@ async function resolveActiveSeasonDoc(defaultDb, requestedSeasonId, nowMs) {
 
   if (candidates.length === 0) {
     throw new HttpsError(
-      "failed-precondition",
-      "Hiện không có mùa Banner Gacha nào đang hoạt động.",
+        "failed-precondition",
+        "Hiện không có mùa Banner Gacha nào đang hoạt động.",
     );
   }
 
@@ -186,7 +187,7 @@ async function resolveActiveSeasonDoc(defaultDb, requestedSeasonId, nowMs) {
  * @return {Object} Map Pool đã lọc các entry hợp lệ.
  */
 function sanitizeBannerPool(rawPool) {
-  const result = { UR: [], SSR: [], SR: [], R: [] };
+  const result = {UR: [], SSR: [], SR: [], R: []};
   if (!rawPool) return result;
 
   for (let i = 0; i < TIER_ORDER.length; i++) {
@@ -200,7 +201,7 @@ function sanitizeBannerPool(rawPool) {
       const heroId = String(getIgnoreCase(entry, "HeroId") || "").trim();
       if (!heroId) continue;
       const weight = Math.max(0, Number(getIgnoreCase(entry, "Weight")) || 0);
-      result[tier].push({ HeroId: heroId, Weight: weight });
+      result[tier].push({HeroId: heroId, Weight: weight});
     }
   }
 
@@ -244,7 +245,7 @@ function pickWeightedEntry(entries) {
  * @return {Object} Tỷ lệ cơ bản theo UR/SSR/SR/R.
  */
 function buildNormalizedRates(rawRates, pool) {
-  const rates = { UR: 0, SSR: 0, SR: 0, R: 0 };
+  const rates = {UR: 0, SSR: 0, SR: 0, R: 0};
   let sum = 0;
 
   for (let i = 0; i < TIER_ORDER.length; i++) {
@@ -333,7 +334,7 @@ function resolveDirectShardDropAmount(tier, customAmounts) {
  */
 function rollTierWithPity(baseRates, pool, pityCfg, nextSsrPity, nextSrPity) {
   const availableHigh = HIGH_TIERS.filter(
-    (t) => pool[t].length > 0 && (baseRates[t] > 0 || (t === "SSR" && pool.UR.length === 0)),
+      (t) => pool[t].length > 0 && (baseRates[t] > 0 || (t === "SSR" && pool.UR.length === 0)),
   );
   const softPityStart = Math.max(0, Math.floor(Number(pityCfg.SoftPityStart) || 0));
   const softPityStep = Math.max(0, Number(pityCfg.SoftPityStepRate) || 0);
@@ -498,12 +499,12 @@ function resolveBannerTicketItemId(banner) {
  * Thực hiện Transaction quay Gacha hoàn toàn Server-Authoritative (Zero-Trust Client).
  * Input: { serverId, seasonId, bannerId, rollCount }
  */
-exports.rollHeroGacha = onCall(async (request) => {
+exports.rollHeroGacha = onCallSecure("rollHeroGacha", async (request) => {
   const callerUid = request.auth ? request.auth.uid : null;
   if (!callerUid) {
     throw new HttpsError(
-      "unauthenticated",
-      "Bạn cần đăng nhập tài khoản trước khi quay Gacha!",
+        "unauthenticated",
+        "Bạn cần đăng nhập tài khoản trước khi quay Gacha!",
     );
   }
 
@@ -552,8 +553,8 @@ exports.rollHeroGacha = onCall(async (request) => {
     const allowedMultiCount = Math.max(1, Math.floor(Number(costCfg.MultiRollCount) || 10));
     if (rollCount !== 1 && rollCount !== allowedMultiCount) {
       throw new HttpsError(
-        "invalid-argument",
-        `Banner chỉ hỗ trợ quay x1 hoặc x${allowedMultiCount}.`,
+          "invalid-argument",
+          `Banner chỉ hỗ trợ quay x1 hoặc x${allowedMultiCount}.`,
       );
     }
 
@@ -596,9 +597,9 @@ exports.rollHeroGacha = onCall(async (request) => {
     const shardConfigByHeroKey = {};
     try {
       const shardItemsSnap = await defaultDb
-        .collection("ItemConfigs")
-        .where("Type", "==", 3)
-        .get();
+          .collection("ItemConfigs")
+          .where("Type", "==", 3)
+          .get();
       shardItemsSnap.forEach((doc) => {
         const itemData = doc.data() || {};
         const itemId = String(itemData.ItemId || doc.id || "").trim();
@@ -673,8 +674,8 @@ exports.rollHeroGacha = onCall(async (request) => {
 
       if (maxTotalRolls > 0 && currentBannerRolls + rollCount > maxTotalRolls) {
         throw new HttpsError(
-          "failed-precondition",
-          `Banner đã đạt giới hạn tối đa ${maxTotalRolls} lượt (đã quay ${currentBannerRolls}).`,
+            "failed-precondition",
+            `Banner đã đạt giới hạn tối đa ${maxTotalRolls} lượt (đã quay ${currentBannerRolls}).`,
         );
       }
 
@@ -690,8 +691,8 @@ exports.rollHeroGacha = onCall(async (request) => {
       } else if ((!canUseTickets || allowGemFallback) && totalGemsNeeded > 0) {
         if (currentGems < totalGemsNeeded) {
           throw new HttpsError(
-            "failed-precondition",
-            `Không đủ vé (${ownedTickets}/${totalTicketsNeeded}) hoặc Đá Quý (${currentGems}/${totalGemsNeeded}) để quay.`,
+              "failed-precondition",
+              `Không đủ vé (${ownedTickets}/${totalTicketsNeeded}) hoặc Đá Quý (${currentGems}/${totalGemsNeeded}) để quay.`,
           );
         }
         costType = "gems";
@@ -700,8 +701,8 @@ exports.rollHeroGacha = onCall(async (request) => {
         currentGems -= totalGemsNeeded;
       } else if (canUseTickets) {
         throw new HttpsError(
-          "failed-precondition",
-          `Không đủ vật phẩm triệu hồi (Hiện có: ${ownedTickets}, cần: ${totalTicketsNeeded}).`,
+            "failed-precondition",
+            `Không đủ vật phẩm triệu hồi (Hiện có: ${ownedTickets}, cần: ${totalTicketsNeeded}).`,
         );
       } else {
         throw new HttpsError("failed-precondition", "Cấu hình chi phí Banner chưa hợp lệ.");
@@ -760,7 +761,7 @@ exports.rollHeroGacha = onCall(async (request) => {
           rolledTier = "R";
           pulledHeroId = "hero_ayu";
           picked = {
-            heroEntry: { HeroId: "hero_ayu" },
+            heroEntry: {HeroId: "hero_ayu"},
             isRateUp: false,
           };
           groupState.SsrPityCounter = nextSsrPity;
@@ -769,7 +770,7 @@ exports.rollHeroGacha = onCall(async (request) => {
           rolledTier = "SR";
           pulledHeroId = "hero_yuki";
           picked = {
-            heroEntry: { HeroId: "hero_yuki" },
+            heroEntry: {HeroId: "hero_yuki"},
             isRateUp: false,
           };
           hasFullSrHeroInBatch = true;
@@ -853,8 +854,8 @@ exports.rollHeroGacha = onCall(async (request) => {
             const shardCfg = shardConfigByHeroKey[canonicalKey] || null;
             // Trùng tướng hoàn chỉnh -> Nhận 50% số lượng mảnh cần thiết để ghép nhân vật đó
             convertedShardAmount = getDuplicateShardAmount(
-              { Rarity: rolledTier },
-              shardCfg,
+                {Rarity: rolledTier},
+                shardCfg,
             );
             convertedBonusItemId = String(getIgnoreCase(dupRule, "BonusItemId") || "").trim();
             convertedBonusQty = Math.max(0, Math.floor(Number(getIgnoreCase(dupRule, "BonusQty")) || 0));
@@ -914,24 +915,24 @@ exports.rollHeroGacha = onCall(async (request) => {
       }
 
       if (costType === "gems") {
-        transaction.set(walletRef, { Gems: currentGems }, { merge: true });
+        transaction.set(walletRef, {Gems: currentGems}, {merge: true});
       }
 
       if (Object.keys(newHeroesAdded).length > 0) {
-        transaction.set(heroesRef, newHeroesAdded, { merge: true });
+        transaction.set(heroesRef, newHeroesAdded, {merge: true});
       }
 
       transaction.set(gachaStateRef, {
         PityByGroup: pityByGroup,
         TotalRollsByBanner: totalRollsByBanner,
         LastUpdated: nowIso,
-      }, { merge: true });
+      }, {merge: true});
 
       if (isTutorialGuaranteedAyu) {
-        transaction.set(progressRef, { TutorialGachaAyuClaimed: true }, { merge: true });
+        transaction.set(progressRef, {TutorialGachaAyuClaimed: true}, {merge: true});
       }
       if (isTutorialGuaranteedYuki) {
-        transaction.set(progressRef, { TutorialGachaYukiClaimed: true }, { merge: true });
+        transaction.set(progressRef, {TutorialGachaYukiClaimed: true}, {merge: true});
       }
 
       const historyDoc = {
@@ -988,7 +989,7 @@ exports.rollHeroGacha = onCall(async (request) => {
         },
         itemsDelta: {
           Consumed: costType === "ticket" && costItemId ?
-            [{ ItemId: costItemId, ItemName: costItemId, Quantity: costAmount }] :
+            [{ItemId: costItemId, ItemName: costItemId, Quantity: costAmount}] :
             [],
           Rewarded: rewardedShardsMap,
         },
@@ -1016,7 +1017,7 @@ exports.rollHeroGacha = onCall(async (request) => {
         costItemId,
         costAmount,
         results,
-        updatedWallet: { Gems: currentGems },
+        updatedWallet: {Gems: currentGems},
         updatedInventory: finalInventory,
         newHeroes: newHeroesAdded,
         gachaState: {
@@ -1033,7 +1034,7 @@ exports.rollHeroGacha = onCall(async (request) => {
     });
 
     if (txResult && txResult.newHeroes && Object.keys(txResult.newHeroes).length > 0) {
-      await syncPlayerLeaderboardSummary(shardDb, callerUid, null, { serverId });
+      await syncPlayerLeaderboardSummary(shardDb, callerUid, null, {serverId});
     }
 
     await trackGameplayEvent({
@@ -1051,7 +1052,7 @@ exports.rollHeroGacha = onCall(async (request) => {
     });
 
     logger.info(
-      `[rollHeroGacha] UID ${callerUid} (${serverId}) quay ${rollCount}x ` +
+        `[rollHeroGacha] UID ${callerUid} (${serverId}) quay ${rollCount}x ` +
       `Banner '${bannerId}' (${txResult.costType}: ${txResult.costAmount} ${txResult.costItemId}) ` +
       `-> Pity SSR=${txResult.gachaState.ssrPityCounter}, SR=${txResult.gachaState.srPityCounter}`,
     );
@@ -1087,12 +1088,12 @@ exports.rollHeroGacha = onCall(async (request) => {
  * Lấy lịch sử quay Gacha phân trang của người chơi trên Server Shard (Callable onCall).
  * Input: { serverId, limit }
  */
-exports.getGachaHistory = onCall(async (request) => {
+exports.getGachaHistory = onCallSecure("getGachaHistory", async (request) => {
   const callerUid = request.auth ? request.auth.uid : null;
   if (!callerUid) {
     throw new HttpsError(
-      "unauthenticated",
-      "Bạn cần đăng nhập để xem lịch sử quay Gacha!",
+        "unauthenticated",
+        "Bạn cần đăng nhập để xem lịch sử quay Gacha!",
     );
   }
 
@@ -1104,16 +1105,16 @@ exports.getGachaHistory = onCall(async (request) => {
 
   try {
     const snap = await shardDb
-      .collection("Users")
-      .doc(callerUid)
-      .collection("GachaHistory")
-      .orderBy("CreatedAt", "desc")
-      .limit(limitCount)
-      .get();
+        .collection("Users")
+        .doc(callerUid)
+        .collection("GachaHistory")
+        .orderBy("CreatedAt", "desc")
+        .limit(limitCount)
+        .get();
 
     const entries = [];
     snap.forEach((doc) => {
-      entries.push(Object.assign({ HistoryId: doc.id }, doc.data() || {}));
+      entries.push(Object.assign({HistoryId: doc.id}, doc.data() || {}));
     });
 
     return {
@@ -1132,12 +1133,12 @@ exports.getGachaHistory = onCall(async (request) => {
  * Lấy trạng thái Pity & lượt quay Gacha trên Shard Server.
  * Input: { serverId }
  */
-exports.getGachaState = onCall(async (request) => {
+exports.getGachaState = onCallSecure("getGachaState", async (request) => {
   const callerUid = request.auth ? request.auth.uid : null;
   if (!callerUid) {
     throw new HttpsError(
-      "unauthenticated",
-      "Bạn cần đăng nhập để tải trạng thái Gacha!",
+        "unauthenticated",
+        "Bạn cần đăng nhập để tải trạng thái Gacha!",
     );
   }
 
@@ -1148,11 +1149,11 @@ exports.getGachaState = onCall(async (request) => {
 
   try {
     const stateSnap = await shardDb
-      .collection("Users")
-      .doc(callerUid)
-      .collection("UserData")
-      .doc("GachaState")
-      .get();
+        .collection("Users")
+        .doc(callerUid)
+        .collection("UserData")
+        .doc("GachaState")
+        .get();
 
     const raw = (stateSnap.exists && stateSnap.data()) || {};
     let lastUpdated = "";

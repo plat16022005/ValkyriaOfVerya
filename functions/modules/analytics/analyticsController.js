@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const {onSchedule} = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -8,10 +9,15 @@ const {
   resolveShard,
 } = require("../shared/serverGuard");
 const {getVietnamDateKey} = require("../shared/playerLogger");
-const {recordPlaytimeAnalytics} = require("./analyticsTracker");
+const {
+  recordPlaytimeAnalytics,
+  normalizePlatformKey,
+} = require("./analyticsTracker");
+const {FieldValue} = require("firebase-admin/firestore");
 
 const STAFF_ROLES = ["admin", "manager", "developer"];
 const DAY_MS = 24 * 60 * 60 * 1000;
+const PLATFORM_KEYS = ["pc", "web", "android", "ios", "other"];
 
 /**
  * Xác thực quyền nhân sự quản trị (Admin / Manager / Developer) từ Auth Token hoặc Users/{uid}.Role.
@@ -138,6 +144,65 @@ function getPlaytimeBucket(totalSeconds) {
 }
 
 /**
+ * Phân loại nhóm FPS trung bình để vẽ phân bố hiệu năng thiết bị.
+ * @param {number} fps Giá trị FPS trung bình
+ * @return {string} Nhãn nhóm FPS
+ */
+function getFpsBucket(fps) {
+  const v = Number(fps) || 0;
+  if (v <= 0) return "";
+  if (v < 30) return "<30";
+  if (v < 45) return "30-45";
+  if (v < 60) return "45-60";
+  if (v < 90) return "60-90";
+  return "90+";
+}
+
+/**
+ * Tạo map đếm mặc định cho 5 nhóm nền tảng (pc, web, android, ios, other).
+ * @return {object} Map nền tảng khởi tạo bằng 0
+ */
+function createEmptyPlatformMap() {
+  return {pc: 0, web: 0, android: 0, ios: 0, other: 0};
+}
+
+/**
+ * Tạo bộ tích lũy FPS có trọng số theo từng nền tảng.
+ * @return {object} Map bộ tích lũy FPS
+ */
+function createEmptyPlatformFpsAcc() {
+  return {
+    pc: {sum: 0, weight: 0, users: 0, playtimeSec: 0},
+    web: {sum: 0, weight: 0, users: 0, playtimeSec: 0},
+    android: {sum: 0, weight: 0, users: 0, playtimeSec: 0},
+    ios: {sum: 0, weight: 0, users: 0, playtimeSec: 0},
+    other: {sum: 0, weight: 0, users: 0, playtimeSec: 0},
+  };
+}
+
+/**
+ * Chuyển bộ tích lũy FPS theo nền tảng sang object kết quả cho Web Admin.
+ * @param {object} acc Bộ tích lũy theo nền tảng
+ * @param {object} [userCounts] Số user theo nền tảng (nếu tách riêng)
+ * @return {object} Thống kê theo từng nền tảng
+ */
+function finalizePlatformFpsSummary(acc, userCounts) {
+  const out = {};
+  for (let i = 0; i < PLATFORM_KEYS.length; i++) {
+    const pKey = PLATFORM_KEYS[i];
+    const row = acc[pKey] || {sum: 0, weight: 0, users: 0, playtimeSec: 0};
+    const usersCount = userCounts ? (userCounts[pKey] || 0) : (row.users || 0);
+    out[pKey] = {
+      UsersCount: usersCount,
+      FpsTrackedUsersCount: row.users || 0,
+      PlaytimeHours: Math.round(((row.playtimeSec || 0) / 3600) * 100) / 100,
+      AvgFps: row.weight > 0 ? Math.round((row.sum / row.weight) * 10) / 10 : 0,
+    };
+  }
+  return out;
+}
+
+/**
  * Tăng bộ đếm trong object map một cách an toàn.
  * @param {object} mapObj Map đích
  * @param {string} key Khóa
@@ -191,6 +256,8 @@ async function collectShardAnalytics(serverId, nowMs) {
   const heroPickRate = {};
   const equipRarityDist = {0: 0, 1: 0, 2: 0, 3: 0, 4: 0};
   const playtimeDist = {"0m": 0, "<15m": 0, "15-60m": 0, "1-5h": 0, "5-20h": 0, "20h+": 0};
+  const platformUsers = createEmptyPlatformMap();
+  const platformFpsAcc = createEmptyPlatformFpsAcc();
 
   let playersCount = 0;
   let active24h = 0;
@@ -208,6 +275,9 @@ async function collectShardAnalytics(serverId, nowMs) {
   let totalPlaytimeSeconds = 0;
   let totalSessions = 0;
   let playtimeTrackedPlayers = 0;
+  let serverFpsSum = 0;
+  let serverFpsWeight = 0;
+  let fpsTrackedPlayers = 0;
 
   perUser.forEach((docs) => {
     playersCount++;
@@ -241,6 +311,44 @@ async function collectShardAnalytics(serverId, nowMs) {
     totalSessions += pSess;
     if (pSec > 0) playtimeTrackedPlayers++;
     incMap(playtimeDist, getPlaytimeBucket(pSec), 1);
+
+    const lastPlatformKey = normalizePlatformKey(stats.LastPlatform);
+    if (lastPlatformKey) {
+      platformUsers[lastPlatformKey] = (platformUsers[lastPlatformKey] || 0) + 1;
+    }
+
+    const playByPlat = (stats.PlaytimeByPlatform && typeof stats.PlaytimeByPlatform === "object") ?
+      stats.PlaytimeByPlatform :
+      {};
+    for (const [rawP, rawPTime] of Object.entries(playByPlat)) {
+      const pk = normalizePlatformKey(rawP);
+      if (pk && platformFpsAcc[pk]) {
+        platformFpsAcc[pk].playtimeSec += Math.max(0, Math.trunc(Number(rawPTime) || 0));
+      }
+    }
+
+    const uFpsSum = Number(stats.FpsWeightedSum) || 0;
+    const uFpsWeight = Number(stats.FpsWeightSeconds) || 0;
+    if (uFpsSum > 0 && uFpsWeight > 0) {
+      serverFpsSum += uFpsSum;
+      serverFpsWeight += uFpsWeight;
+      fpsTrackedPlayers++;
+    }
+
+    const fpsByPlat = (stats.FpsByPlatform && typeof stats.FpsByPlatform === "object") ?
+      stats.FpsByPlatform :
+      {};
+    for (const [rawP, pFpsObj] of Object.entries(fpsByPlat)) {
+      const pk = normalizePlatformKey(rawP);
+      if (!pk || !platformFpsAcc[pk] || !pFpsObj || typeof pFpsObj !== "object") continue;
+      const wSum = Number(pFpsObj.WeightedSum) || 0;
+      const wSec = Number(pFpsObj.WeightSeconds) || 0;
+      if (wSum > 0 && wSec > 0) {
+        platformFpsAcc[pk].sum += wSum;
+        platformFpsAcc[pk].weight += wSec;
+        platformFpsAcc[pk].users += 1;
+      }
+    }
 
     totalGold += Math.max(0, Math.trunc(Number(wallet.Gold) || 0));
     totalGems += Math.max(0, Math.trunc(Number(wallet.Gems) || 0));
@@ -330,6 +438,12 @@ async function collectShardAnalytics(serverId, nowMs) {
         Math.round((totalPlaytimeSeconds / totalSessions / 60) * 10) / 10 :
         0,
       PlaytimeDistribution: playtimeDist,
+      PlatformBreakdown: platformUsers,
+      AvgFps: serverFpsWeight > 0 ?
+        Math.round((serverFpsSum / serverFpsWeight) * 10) / 10 :
+        0,
+      FpsTrackedPlayers: fpsTrackedPlayers,
+      FpsByPlatform: finalizePlatformFpsSummary(platformFpsAcc, platformUsers),
       EconomyHoldings: {
         TotalGold: totalGold,
         AvgGold: playersCount > 0 ? Math.round(totalGold / playersCount) : 0,
@@ -462,9 +576,15 @@ async function computeAndPersistAnalytics(options = {}) {
   const cohortBuckets = new Map();
   const playerRankRows = [];
   const globalPlaytimeDist = {"0m": 0, "<15m": 0, "15-60m": 0, "1-5h": 0, "5-20h": 0, "20h+": 0};
+  const globalFpsDist = {"<30": 0, "30-45": 0, "45-60": 0, "60-90": 0, "90+": 0};
+  const globalPlatformUsers = createEmptyPlatformMap();
+  const globalPlatformFpsAcc = createEmptyPlatformFpsAcc();
   let globalPlaytimeSec = 0;
   let globalSessions = 0;
   let playtimeTrackedUsers = 0;
+  let globalFpsSum = 0;
+  let globalFpsWeight = 0;
+  let globalFpsTrackedUsers = 0;
 
   // Bộ đếm Funnel toàn cục
   let funnelEnteredServer = 0;
@@ -550,6 +670,12 @@ async function computeAndPersistAnalytics(options = {}) {
     let userPlaytimeSec = 0;
     let userSessions = 0;
     let userLongestSessionSec = 0;
+    let userFpsSum = 0;
+    let userFpsWeight = 0;
+    let userLastFps = 0;
+    let userPrimaryPlatform = normalizePlatformKey(stats.LastPlatform);
+    const userPlatformsSet = new Set();
+    const userFpsByPlatformAcc = {};
     const tutSet = new Set();
     const clearedSet = new Set();
 
@@ -565,6 +691,55 @@ async function computeAndPersistAnalytics(options = {}) {
       const shardLongest = Math.max(0, Math.trunc(Number(st.LongestSessionSeconds) || 0));
       if (shardLongest > userLongestSessionSec) {
         userLongestSessionSec = shardLongest;
+      }
+
+      const shardPlatform = normalizePlatformKey(st.LastPlatform);
+      if (shardPlatform) {
+        if (!userPrimaryPlatform) userPrimaryPlatform = shardPlatform;
+        userPlatformsSet.add(shardPlatform);
+      }
+      if (Array.isArray(st.PlatformsUsed)) {
+        for (let pi = 0; pi < st.PlatformsUsed.length; pi++) {
+          const pk = normalizePlatformKey(st.PlatformsUsed[pi]);
+          if (pk) userPlatformsSet.add(pk);
+        }
+      }
+
+      const shardPlayByPlat = (st.PlaytimeByPlatform && typeof st.PlaytimeByPlatform === "object") ?
+        st.PlaytimeByPlatform :
+        {};
+      for (const [rawP, rawPTime] of Object.entries(shardPlayByPlat)) {
+        const pk = normalizePlatformKey(rawP);
+        if (pk && globalPlatformFpsAcc[pk]) {
+          globalPlatformFpsAcc[pk].playtimeSec += Math.max(0, Math.trunc(Number(rawPTime) || 0));
+        }
+      }
+
+      const shardFpsSum = Number(st.FpsWeightedSum) || 0;
+      const shardFpsWeight = Number(st.FpsWeightSeconds) || 0;
+      if (shardFpsSum > 0 && shardFpsWeight > 0) {
+        userFpsSum += shardFpsSum;
+        userFpsWeight += shardFpsWeight;
+      }
+      if (Number(st.LastFps) > 0 && userLastFps <= 0) {
+        userLastFps = Math.round(Number(st.LastFps) * 10) / 10;
+      }
+
+      const shardFpsByPlat = (st.FpsByPlatform && typeof st.FpsByPlatform === "object") ?
+        st.FpsByPlatform :
+        {};
+      for (const [rawP, pFpsObj] of Object.entries(shardFpsByPlat)) {
+        const pk = normalizePlatformKey(rawP);
+        if (!pk || !pFpsObj || typeof pFpsObj !== "object") continue;
+        const wSum = Number(pFpsObj.WeightedSum) || 0;
+        const wSec = Number(pFpsObj.WeightSeconds) || 0;
+        if (wSum > 0 && wSec > 0) {
+          if (!userFpsByPlatformAcc[pk]) {
+            userFpsByPlatformAcc[pk] = {sum: 0, weight: 0};
+          }
+          userFpsByPlatformAcc[pk].sum += wSum;
+          userFpsByPlatformAcc[pk].weight += wSec;
+        }
       }
 
       if ((Number(p.RenameCount) || 0) >= 1) anyRenamed = true;
@@ -649,6 +824,32 @@ async function computeAndPersistAnalytics(options = {}) {
     if (userPlaytimeSec > 0) playtimeTrackedUsers++;
     incMap(globalPlaytimeDist, getPlaytimeBucket(userPlaytimeSec), 1);
 
+    if (userPrimaryPlatform && globalPlatformUsers[userPrimaryPlatform] !== undefined) {
+      globalPlatformUsers[userPrimaryPlatform] += 1;
+    }
+
+    const userAvgFps = userFpsWeight > 0 ?
+      Math.round((userFpsSum / userFpsWeight) * 10) / 10 :
+      0;
+    if (userFpsSum > 0 && userFpsWeight > 0) {
+      globalFpsSum += userFpsSum;
+      globalFpsWeight += userFpsWeight;
+      globalFpsTrackedUsers++;
+      incMap(globalFpsDist, getFpsBucket(userAvgFps), 1);
+    }
+
+    const userAvgFpsByPlatform = {};
+    for (const [pk, pAcc] of Object.entries(userFpsByPlatformAcc)) {
+      if (pAcc.weight > 0) {
+        userAvgFpsByPlatform[pk] = Math.round((pAcc.sum / pAcc.weight) * 10) / 10;
+        if (globalPlatformFpsAcc[pk]) {
+          globalPlatformFpsAcc[pk].sum += pAcc.sum;
+          globalPlatformFpsAcc[pk].weight += pAcc.weight;
+          globalPlatformFpsAcc[pk].users += 1;
+        }
+      }
+    }
+
     if (best) {
       playerRankRows.push({
         Uid: uid,
@@ -656,6 +857,8 @@ async function computeAndPersistAnalytics(options = {}) {
         InGameName: prof.InGameName || u.Username || "Valkyrie",
         ServerId: best.serverId,
         Provider: rawProvider,
+        Platform: userPrimaryPlatform || "",
+        PlatformsUsed: Array.from(userPlatformsSet),
         Level: best.lv,
         TotalCombatPower: best.cp,
         MaxStage: String(progress.MaxStage || "1-1"),
@@ -668,6 +871,9 @@ async function computeAndPersistAnalytics(options = {}) {
           Math.round((userPlaytimeSec / userSessions / 60) * 10) / 10 :
           0,
         LongestSessionMinutes: Math.round((userLongestSessionSec / 60) * 10) / 10,
+        AvgFps: userAvgFps,
+        LastFps: userLastFps,
+        AvgFpsByPlatform: userAvgFpsByPlatform,
         LastActiveAt: effectiveLastActiveMs > 0 ?
           new Date(effectiveLastActiveMs).toISOString() :
           "",
@@ -807,10 +1013,26 @@ async function computeAndPersistAnalytics(options = {}) {
   const existingTodayDoc = dailyDocsByDate.get(todayKey) || {};
   const todayPlaytimeSec = Math.max(0, Math.trunc(Number(existingTodayDoc.TotalPlaytimeSeconds) || 0));
   const todaySessions = Math.max(0, Math.trunc(Number(existingTodayDoc.TotalSessions) || 0));
+  const overallAvgFps = globalFpsWeight > 0 ?
+    Math.round((globalFpsSum / globalFpsWeight) * 10) / 10 :
+    0;
+  const platformSummary = finalizePlatformFpsSummary(
+      globalPlatformFpsAcc,
+      globalPlatformUsers,
+  );
+  const platformPlaytimeHours = {
+    pc: platformSummary.pc.PlaytimeHours,
+    web: platformSummary.web.PlaytimeHours,
+    android: platformSummary.android.PlaytimeHours,
+    ios: platformSummary.ios.PlaytimeHours,
+    other: platformSummary.other.PlaytimeHours,
+  };
 
   const overviewDoc = {
     TotalUsers: totalUsers,
     ProviderBreakdown: providerBreakdown,
+    PlatformBreakdown: globalPlatformUsers,
+    PlatformPlaytimeHours: platformPlaytimeHours,
     GuestConversionRate: toPercent(guestLinkedEstimate, totalUsers),
     RoleBreakdown: roleBreakdown,
     ActiveCount: activeCount,
@@ -846,6 +1068,11 @@ async function computeAndPersistAnalytics(options = {}) {
         Math.round((todayPlaytimeSec / dauCount / 60) * 10) / 10 :
         0,
     },
+    Performance: {
+      OverallAvgFps: overallAvgFps,
+      FpsTrackedUsersCount: globalFpsTrackedUsers,
+      ByPlatform: platformSummary,
+    },
     Operations: {
       TotalTickets: totalTickets,
       OpenTickets: openTickets,
@@ -860,6 +1087,9 @@ async function computeAndPersistAnalytics(options = {}) {
   const userSegmentsDoc = {
     Lifecycle: lifecycleCounts,
     ProviderCounts: providerBreakdown,
+    PlatformCounts: globalPlatformUsers,
+    PlatformFpsSummary: platformSummary,
+    FpsDistribution: globalFpsDist,
     RetentionSummary: retentionSummary,
     PlaytimeDistribution: globalPlaytimeDist,
     TopCombatPower: topCombatPower,
@@ -963,7 +1193,7 @@ async function computeAndPersistAnalytics(options = {}) {
 /**
  * 1. Callable: Tổng hợp lại toàn bộ dữ liệu thống kê ngay lập tức theo yêu cầu Admin/Manager.
  */
-exports.rebuildGameAnalytics = onCall(async (request) => {
+exports.rebuildGameAnalytics = onCallSecure("rebuildGameAnalytics", async (request) => {
   const {uid} = await requireStaffCaller(request);
   const data = request.data || {};
   const targetServerId = data.serverId ? String(data.serverId).trim() : "";
@@ -1008,7 +1238,7 @@ exports.scheduledAnalyticsRollup = onSchedule(
  * 3. Callable: Lấy toàn bộ Dashboard Analytics cho Web Admin chỉ trong 1 lần gọi.
  * Payload: { days?: 30, serverId?: string, autoRebuildIfMissing?: true }
  */
-exports.getAnalyticsDashboard = onCall(async (request) => {
+exports.getAnalyticsDashboard = onCallSecure("getAnalyticsDashboard", async (request) => {
   await requireStaffCaller(request);
   const data = request.data || {};
   const days = Math.min(60, Math.max(7, Math.trunc(Number(data.days) || 30)));
@@ -1075,6 +1305,19 @@ exports.getAnalyticsDashboard = onCall(async (request) => {
     const pSec = Math.max(0, Math.trunc(Number(d.TotalPlaytimeSeconds) || 0));
     const pSess = Math.max(0, Math.trunc(Number(d.TotalSessions) || 0));
     const dau = Math.max(0, Math.trunc(Number(d.ActiveUsersCount) || 0));
+    const dFpsSum = Number(d.FpsWeightedSum) || 0;
+    const dFpsWeight = Number(d.FpsWeightSeconds) || 0;
+    const rawPlatFps = (d.PlatformFps && typeof d.PlatformFps === "object") ?
+      d.PlatformFps :
+      {};
+    const platformAvgFps = {};
+    for (let pi = 0; pi < PLATFORM_KEYS.length; pi++) {
+      const pk = PLATFORM_KEYS[pi];
+      const pf = rawPlatFps[pk];
+      const pfSum = pf ? (Number(pf.WeightedSum) || 0) : 0;
+      const pfWeight = pf ? (Number(pf.WeightSeconds) || 0) : 0;
+      platformAvgFps[pk] = pfWeight > 0 ? Math.round((pfSum / pfWeight) * 10) / 10 : 0;
+    }
     return {
       Date: k,
       ActiveUsersCount: dau,
@@ -1087,6 +1330,9 @@ exports.getAnalyticsDashboard = onCall(async (request) => {
       TotalSessions: pSess,
       AvgPlaytimeMinutesPerUser: dau > 0 ? Math.round((pSec / dau / 60) * 10) / 10 : 0,
       AvgSessionMinutes: pSess > 0 ? Math.round((pSec / pSess / 60) * 10) / 10 : 0,
+      AvgFps: dFpsWeight > 0 ? Math.round((dFpsSum / dFpsWeight) * 10) / 10 : 0,
+      PlatformPlaytimeSeconds: d.PlatformPlaytimeSeconds || {},
+      PlatformAvgFps: platformAvgFps,
       BattleStarts: Number(d.BattleStarts) || 0,
       BattleWins: Number(d.BattleWins) || 0,
       ChapterChestClaims: Number(d.ChapterChestClaims) || 0,
@@ -1126,7 +1372,7 @@ exports.getAnalyticsDashboard = onCall(async (request) => {
  * 4. Callable: Lấy thống kê chi tiết của 1 người chơi cụ thể cho Web Admin.
  * Payload: { targetUid: string, serverId?: string }
  */
-exports.getUserAnalyticsDetail = onCall(async (request) => {
+exports.getUserAnalyticsDetail = onCallSecure("getUserAnalyticsDetail", async (request) => {
   await requireStaffCaller(request);
   const data = request.data || {};
   const targetUid = String(data.targetUid || data.userId || "").trim();
@@ -1229,6 +1475,27 @@ exports.getUserAnalyticsDetail = onCall(async (request) => {
   const todayPlaytimeSec = stats.TodayPlaytimeDate === todayKey ?
     Math.max(0, Math.trunc(Number(stats.TodayPlaytimeSeconds) || 0)) :
     0;
+  const userFpsSum = Number(stats.FpsWeightedSum) || 0;
+  const userFpsWeight = Number(stats.FpsWeightSeconds) || 0;
+  const userAvgFps = userFpsWeight > 0 ?
+    Math.round((userFpsSum / userFpsWeight) * 10) / 10 :
+    0;
+  const userLastFps = Number(stats.LastFps) > 0 ?
+    Math.round(Number(stats.LastFps) * 10) / 10 :
+    0;
+  const userAvgFpsByPlatform = {};
+  const rawFpsByPlat = (stats.FpsByPlatform && typeof stats.FpsByPlatform === "object") ?
+    stats.FpsByPlatform :
+    {};
+  for (const [rawP, pObj] of Object.entries(rawFpsByPlat)) {
+    const pk = normalizePlatformKey(rawP);
+    if (!pk || !pObj || typeof pObj !== "object") continue;
+    const wSec = Number(pObj.WeightSeconds) || 0;
+    const wSum = Number(pObj.WeightedSum) || 0;
+    if (wSec > 0 && wSum > 0) {
+      userAvgFpsByPlatform[pk] = Math.round((wSum / wSec) * 10) / 10;
+    }
+  }
 
   return {
     success: true,
@@ -1266,6 +1533,11 @@ exports.getUserAnalyticsDetail = onCall(async (request) => {
         0,
       longestSessionMinutes: Math.round((longestSessionSec / 60) * 10) / 10,
       todayPlaytimeMinutes: Math.round((todayPlaytimeSec / 60) * 10) / 10,
+      lastPlatform: normalizePlatformKey(stats.LastPlatform) || "",
+      platformsUsed: Array.isArray(stats.PlatformsUsed) ? stats.PlatformsUsed : [],
+      avgFps: userAvgFps,
+      lastFps: userLastFps,
+      avgFpsByPlatform: userAvgFpsByPlatform,
     },
     profile,
     wallet,
@@ -1279,7 +1551,7 @@ exports.getUserAnalyticsDetail = onCall(async (request) => {
  * 5. Callable: Ghi nhận nhịp thời gian chơi (Heartbeat) từ Unity Client.
  * Payload: { serverId?: string, sessionId: string, deltaSeconds: number, platform?: string }
  */
-exports.recordPlaytimeHeartbeat = onCall(async (request) => {
+exports.recordPlaytimeHeartbeat = onCallSecure("recordPlaytimeHeartbeat", async (request) => {
   if (!request.auth || !request.auth.uid) {
     throw new HttpsError(
         "unauthenticated",
@@ -1307,7 +1579,13 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
 
   const sessionId = String(data.sessionId || "").trim().slice(0, 64) ||
     `sess_${nowMs}`;
-  const platform = String(data.platform || "").trim().slice(0, 32);
+  const rawPlatform = String(data.platform || data.rawPlatform || "").trim().slice(0, 32);
+  const platformKey = normalizePlatformKey(rawPlatform) ||
+    (rawPlatform ? "other" : "");
+  const rawFps = Number(data.avgFps);
+  const hasValidFps = Number.isFinite(rawFps) && rawFps > 0 && rawFps <= 300;
+  const cleanFps = hasValidFps ? Math.round(rawFps * 10) / 10 : 0;
+  const rawFpsSampleSec = Math.max(0, Math.min(600, Math.trunc(Number(data.fpsSampleSeconds) || 0)));
   const {serverId, shardDb} = await resolveShard(data.serverId);
 
   const statsRef = shardDb
@@ -1331,6 +1609,7 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
     if (acceptedDelta <= 0) {
       return {
         acceptedDelta: 0,
+        fpsWeightSeconds: 0,
         isNewSession: false,
         totalPlaytimeSeconds: Math.max(0, Math.trunc(Number(prev.TotalPlaytimeSeconds) || 0)),
         totalSessions: Math.max(0, Math.trunc(Number(prev.TotalSessions) || 0)),
@@ -1338,6 +1617,7 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
         todayPlaytimeSeconds: prev.TodayPlaytimeDate === dateKey ?
           Math.max(0, Math.trunc(Number(prev.TodayPlaytimeSeconds) || 0)) :
           0,
+        avgFps: Number(prev.AvgFps) || 0,
       };
     }
 
@@ -1369,6 +1649,19 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
       0;
     const newTodayPlaytimeSec = prevTodaySec + acceptedDelta;
 
+    const fpsWeightSeconds = hasValidFps ?
+      Math.max(1, Math.min(acceptedDelta, rawFpsSampleSec > 0 ? rawFpsSampleSec : acceptedDelta)) :
+      0;
+    const prevFpsSum = Number(prev.FpsWeightedSum) || 0;
+    const prevFpsWeight = Number(prev.FpsWeightSeconds) || 0;
+    const newFpsSum = hasValidFps ?
+      Math.round((prevFpsSum + cleanFps * fpsWeightSeconds) * 10) / 10 :
+      prevFpsSum;
+    const newFpsWeight = hasValidFps ? (prevFpsWeight + fpsWeightSeconds) : prevFpsWeight;
+    const newAvgFps = newFpsWeight > 0 ?
+      Math.round((newFpsSum / newFpsWeight) * 10) / 10 :
+      0;
+
     const statsPatch = {
       TotalPlaytimeSeconds: newTotalPlaytime,
       TotalSessions: newTotalSessions,
@@ -1382,19 +1675,56 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
       LastActiveAt: nowIso,
       LastActiveDate: dateKey,
     };
-    if (platform) {
-      statsPatch.LastPlatform = platform;
+    if (platformKey) {
+      statsPatch.LastPlatform = platformKey;
+      statsPatch.PlatformsUsed = FieldValue.arrayUnion(platformKey);
+      const prevPlatPlayMap = (prev.PlaytimeByPlatform && typeof prev.PlaytimeByPlatform === "object") ?
+        prev.PlaytimeByPlatform :
+        {};
+      const prevPlatSec = Math.max(0, Math.trunc(Number(prevPlatPlayMap[platformKey]) || 0));
+      statsPatch.PlaytimeByPlatform = {
+        [platformKey]: prevPlatSec + acceptedDelta,
+      };
+    }
+    if (hasValidFps && fpsWeightSeconds > 0) {
+      statsPatch.FpsWeightedSum = newFpsSum;
+      statsPatch.FpsWeightSeconds = newFpsWeight;
+      statsPatch.AvgFps = newAvgFps;
+      statsPatch.LastFps = cleanFps;
+
+      if (platformKey) {
+        const prevFpsByPlat = (prev.FpsByPlatform && typeof prev.FpsByPlatform === "object") ?
+          prev.FpsByPlatform :
+          {};
+        const prevPlatFps = (prevFpsByPlat[platformKey] && typeof prevFpsByPlat[platformKey] === "object") ?
+          prevFpsByPlat[platformKey] :
+          {};
+        const newPlatSum = Math.round(
+            ((Number(prevPlatFps.WeightedSum) || 0) + cleanFps * fpsWeightSeconds) * 10,
+        ) / 10;
+        const newPlatWeight = (Number(prevPlatFps.WeightSeconds) || 0) + fpsWeightSeconds;
+        statsPatch.FpsByPlatform = {
+          [platformKey]: {
+            WeightedSum: newPlatSum,
+            WeightSeconds: newPlatWeight,
+            AvgFps: newPlatWeight > 0 ? Math.round((newPlatSum / newPlatWeight) * 10) / 10 : 0,
+            LastFps: cleanFps,
+          },
+        };
+      }
     }
 
     tx.set(statsRef, statsPatch, {merge: true});
 
     return {
       acceptedDelta,
+      fpsWeightSeconds,
       isNewSession,
       totalPlaytimeSeconds: newTotalPlaytime,
       totalSessions: newTotalSessions,
       currentSessionSeconds: newCurrentSessionSec,
       todayPlaytimeSeconds: newTodayPlaytimeSec,
+      avgFps: newAvgFps,
     };
   });
 
@@ -1404,7 +1734,9 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
       serverId,
       deltaSeconds: txResult.acceptedDelta,
       isNewSession: txResult.isNewSession,
-      platform,
+      platform: platformKey,
+      avgFps: cleanFps,
+      fpsWeightSeconds: txResult.fpsWeightSeconds,
     });
   }
 
@@ -1412,11 +1744,13 @@ exports.recordPlaytimeHeartbeat = onCall(async (request) => {
     success: true,
     serverId,
     sessionId,
+    platform: platformKey,
     acceptedSeconds: txResult.acceptedDelta,
     isNewSession: txResult.isNewSession,
     totalPlaytimeSeconds: txResult.totalPlaytimeSeconds,
     totalSessions: txResult.totalSessions,
     currentSessionSeconds: txResult.currentSessionSeconds,
     todayPlaytimeSeconds: txResult.todayPlaytimeSeconds,
+    avgFps: txResult.avgFps,
   };
 });

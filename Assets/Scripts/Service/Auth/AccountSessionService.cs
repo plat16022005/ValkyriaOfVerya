@@ -157,15 +157,9 @@ public class AccountSessionService
             return false;
         }
 
-        if (string.IsNullOrEmpty(password))
+        if (!PasswordPolicy.Validate(password, out string passwordPolicyError))
         {
-            error = "Vui lòng nhập Mật khẩu.";
-            return false;
-        }
-
-        if (password.Length < 6)
-        {
-            error = "Mật khẩu phải chứa ít nhất 6 ký tự.";
+            error = passwordPolicyError;
             return false;
         }
 

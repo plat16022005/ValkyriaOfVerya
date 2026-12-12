@@ -1,4 +1,10 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
+const {
+  consumePersistent,
+  getClientIp,
+  buildRateLimitError,
+} = require("../shared/rateLimiter");
 const {onDocumentWritten} = require("firebase-functions/v2/firestore");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
@@ -96,7 +102,7 @@ function getAccountKind(request) {
  * 1. Hàm lưu hoặc cập nhật thông tin UserProfile (Callable onCall)
  * Ghi dữ liệu vào document Users/{userId} trên Firestore qua Admin SDK
  */
-exports.saveUserProfile = onCall(async (request) => {
+exports.saveUserProfile = onCallSecure("saveUserProfile", async (request) => {
   // Bắt buộc đăng nhập; chỉ ghi hồ sơ của chính người gọi
   const targetUid = requireCallerUid(request, "lưu hồ sơ");
 
@@ -112,6 +118,15 @@ exports.saveUserProfile = onCall(async (request) => {
   const db = admin.firestore();
   const userRef = db.collection("Users").doc(targetUid);
   const snap = await userRef.get();
+
+  // Chống spam tạo hàng loạt tài khoản mới từ cùng 1 IP (20 tài khoản/giờ)
+  if (!snap.exists) {
+    const signupCheck = await consumePersistent(
+        `signup|ip|${getClientIp(request)}`, 20, 3600);
+    if (!signupCheck.allowed) {
+      throw buildRateLimitError(signupCheck.retryAfterSec);
+    }
+  }
 
   const userDict = {
     UserId: targetUid,
@@ -190,7 +205,7 @@ exports.saveUserProfile = onCall(async (request) => {
  * 2. Hàm tăng bộ đếm thống kê tài khoản (Callable onCall)
  * Tăng trường trong Counters/AccountStats & DailyStats/{todayStr}
  */
-exports.incrementAccountCount = onCall(async (request) => {
+exports.incrementAccountCount = onCallSecure("incrementAccountCount", async (request) => {
   // Bắt buộc đăng nhập; loại tài khoản suy ra từ Auth token (không tin client)
   const callerUid = requireCallerUid(request, "ghi nhận tài khoản");
   const accountType = getAccountKind(request).counterField;
@@ -249,7 +264,7 @@ exports.incrementAccountCount = onCall(async (request) => {
  * 3. Cấp phát tên "GuestX" kế tiếp (Callable onCall)
  * Sử dụng Transaction server-side đảm bảo atomic và chống trùng lặp
  */
-exports.allocateGuestUsername = onCall(async (request) => {
+exports.allocateGuestUsername = onCallSecure("allocateGuestUsername", async (request) => {
   requireCallerUid(request, "xin cấp tên khách");
   const db = admin.firestore();
   const statsRef = db.collection("Counters").doc("AccountStats");
@@ -286,7 +301,7 @@ exports.allocateGuestUsername = onCall(async (request) => {
 /**
  * 4. Cập nhật thời gian đăng nhập mới nhất (LastLogin) (Callable onCall)
  */
-exports.updateLastLogin = onCall(async (request) => {
+exports.updateLastLogin = onCallSecure("updateLastLogin", async (request) => {
   const targetUid = requireCallerUid(request, "cập nhật LastLogin");
 
   const now = new Date().toISOString();
@@ -313,7 +328,7 @@ exports.updateLastLogin = onCall(async (request) => {
 /**
  * 5. Lấy thông tin UserProfile (Callable onCall)
  */
-exports.getUserProfile = onCall(async (request) => {
+exports.getUserProfile = onCallSecure("getUserProfile", async (request) => {
   const targetUid = resolveTargetUid(request, "xem hồ sơ");
 
   const db = admin.firestore();
@@ -336,7 +351,7 @@ exports.getUserProfile = onCall(async (request) => {
  * 6. Đổi vai trò (Role) cho người dùng (Callable onCall)
  * Chỉ tài khoản có Token role === 'admin' mới được phép thực thi
  */
-exports.setUserRole = onCall(async (request) => {
+exports.setUserRole = onCallSecure("setUserRole", async (request) => {
   const isCallerAdmin = request.auth && request.auth.token &&
     request.auth.token.role === "admin";
 
@@ -501,7 +516,7 @@ async function assertServerAccessible(shardDb, defaultDb, uid, request) {
  * Nếu là TÂN THỦ: Server tự khởi tạo dữ liệu mặc định (Vàng, Gems, Hero)
  * bằng Firebase Admin SDK trên Server để đảm bảo chống hack 100%.
  */
-exports.getInitialUserData = onCall(async (request) => {
+exports.getInitialUserData = onCallSecure("getInitialUserData", async (request) => {
   const targetUid = resolveTargetUid(request, "tải dữ liệu người chơi");
 
   const {FieldValue} = require("firebase-admin/firestore");
@@ -786,7 +801,7 @@ exports.getInitialUserData = onCall(async (request) => {
  * 9. Lưu đội hình chiến đấu (Formation) và cập nhật Lực Chiến Tổng (Callable)
  * Ghi dữ liệu vào Users/{userId}/UserData/Formation & Profile trên Server Shard
  */
-exports.saveUserFormation = onCall(async (request) => {
+exports.saveUserFormation = onCallSecure("saveUserFormation", async (request) => {
   const targetUid = resolveTargetUid(request, "lưu đội hình");
 
   const data = request.data || {};
@@ -928,7 +943,7 @@ exports.saveUserFormation = onCall(async (request) => {
  * - Bao gồm Profile, toàn bộ Tướng sở hữu (UserData/Heroes), trang bị đang mặc,
  *   cả 3 đội hình (Team1, Team2, Team3) + chỉ số tiến độ PVE & hạng Đấu trường.
  */
-exports.getPlayerFullProfile = onCall(async (request) => {
+exports.getPlayerFullProfile = onCallSecure("getPlayerFullProfile", async (request) => {
   const callerUid = requireCallerUid(request, "xem hồ sơ người chơi");
   const data = request.data || {};
   const targetUserId = String(data.targetUserId || callerUid).trim();
@@ -1208,7 +1223,7 @@ function buildInGameNameKey(rawName) {
  * Users/{uid}/UserData/Profile (kiểm tra trùng tên nguyên tử qua InGameNames)
  * và đồng bộ PlayerName lên Summary BXH.
  */
-exports.setPlayerInGameName = onCall(async (request) => {
+exports.setPlayerInGameName = onCallSecure("setPlayerInGameName", async (request) => {
   const uid = requireCallerUid(request, "đặt tên nhân vật");
   const data = request.data || {};
   const rawName = String(data.inGameName || data.newName || "");

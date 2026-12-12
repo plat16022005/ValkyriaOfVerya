@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const {
@@ -481,7 +482,7 @@ async function buildSummaryLeaderboard(
  * Cloud Function lấy Bảng Xếp Hạng tổng hợp trên máy chủ hiện tại.
  * Hỗ trợ 5 mục: level, combat_power, story, arena, strongest_valkyria.
  */
-exports.getLeaderboard = onCall(async (request) => {
+exports.getLeaderboard = onCallSecure("getLeaderboard", async (request) => {
   const callerUid = requireUid(request);
   const data = request.data || {};
   const rawCategory = String(data.category || "combat_power")
@@ -538,7 +539,7 @@ exports.getLeaderboard = onCall(async (request) => {
 /**
  * Cloud Function dành cho Admin/Manager để ép đồng bộ lại toàn bộ Summary và xóa cache BXH trên 1 shard.
  */
-exports.rebuildLeaderboardSummary = onCall(async (request) => {
+exports.rebuildLeaderboardSummary = onCallSecure("rebuildLeaderboardSummary", async (request) => {
   requireUid(request);
   const role = String(
       (request.auth && request.auth.token && request.auth.token.role) || "",

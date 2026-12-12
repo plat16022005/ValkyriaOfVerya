@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {v1} = require("@google-cloud/firestore");
@@ -389,7 +390,7 @@ function verifyAdminAccess(request) {
  * - Bước 2: Kích hoạt & Release firestore.server.rules cho database mới
  * - Bước 3: Đăng ký Server mới vào GameConfig/ServerList trên (default) DB
  */
-exports.createNewServer = onCall({
+exports.createNewServer = onCallSecure("createNewServer", {
   timeoutSeconds: 300,
   memory: "512MiB",
 }, async (request) => {
@@ -538,7 +539,7 @@ exports.createNewServer = onCall({
  * 2. Hàm cập nhật lại Rules cho một server đã tồn tại (Callable onCall)
  * Tiện ích cho phép Admin cập nhật lại quy tắc mới nhất cho server
  */
-exports.applyRulesToServer = onCall(async (request) => {
+exports.applyRulesToServer = onCallSecure("applyRulesToServer", async (request) => {
   if (!verifyAdminAccess(request)) {
     throw new HttpsError(
         "permission-denied",

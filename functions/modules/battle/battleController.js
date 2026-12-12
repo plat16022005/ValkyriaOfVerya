@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const {recordPlayerActivityInTx} = require("../shared/playerLogger");
@@ -159,7 +160,7 @@ function normalizeRewardEntries(rawRewards, isFirstClear, fallbackGold) {
  * 1. Bắt đầu vào ải Chiến dịch: Kiểm tra điều kiện mở khóa ải và trừ 5 Năng lượng (hoặc theo cấu hình SO).
  * Payload: { serverId: "server-1", stageId: "1-1", energyCost: 5 }
  */
-exports.startCampaignStage = onCall(async (request) => {
+exports.startCampaignStage = onCallSecure("startCampaignStage", async (request) => {
   const callerUid = requireUid(request, "vào ải Chiến dịch");
   const data = request.data || {};
   const stageId = normalizeStageId(data.stageId || "1-1");
@@ -305,7 +306,7 @@ exports.startCampaignStage = onCall(async (request) => {
  *   rewards: [...]
  * }
  */
-exports.claimBattleReward = onCall(async (request) => {
+exports.claimBattleReward = onCallSecure("claimBattleReward", async (request) => {
   const callerUid = requireUid(request, "lưu kết quả trận đấu");
   const data = request.data || {};
   const stageId = normalizeStageId(data.stageId || "1-1");
@@ -525,7 +526,7 @@ exports.claimBattleReward = onCall(async (request) => {
  *   rewards: [...]
  * }
  */
-exports.claimCampaignChest = onCall(async (request) => {
+exports.claimCampaignChest = onCallSecure("claimCampaignChest", async (request) => {
   const callerUid = requireUid(request, "nhận rương mốc sao Chiến dịch");
   const data = request.data || {};
   const rawChestId = typeof data.chestId === "string" ? data.chestId.trim() : "";

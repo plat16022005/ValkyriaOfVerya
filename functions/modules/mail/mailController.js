@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
@@ -448,7 +449,7 @@ function applyMailRewardsToPlayerState(
  * 1. Tải toàn bộ danh sách thư hợp lệ (Global + Personal) của người chơi tại Server Shard.
  * Payload: { serverId: "server-1" }
  */
-exports.getPlayerMailbox = onCall(async (request) => {
+exports.getPlayerMailbox = onCallSecure("getPlayerMailbox", async (request) => {
   const callerUid = requireUid(request, "tải hòm thư");
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);
@@ -526,7 +527,7 @@ exports.getPlayerMailbox = onCall(async (request) => {
  * 2. Đánh dấu một thư là Đã đọc (IsRead = true).
  * Payload: { serverId: "server-1", mailId: "mail_..." }
  */
-exports.markMailRead = onCall(async (request) => {
+exports.markMailRead = onCallSecure("markMailRead", async (request) => {
   const callerUid = requireUid(request, "đọc thư");
   const data = request.data || {};
   const mailId = String(data.mailId || "").trim();
@@ -592,7 +593,7 @@ exports.markMailRead = onCall(async (request) => {
  * 3. Nhận quà đính kèm của một bức thư (Atomic Transaction).
  * Payload: { serverId: "server-1", mailId: "mail_..." }
  */
-exports.claimMailReward = onCall(async (request) => {
+exports.claimMailReward = onCallSecure("claimMailReward", async (request) => {
   const callerUid = requireUid(request, "nhận quà thư");
   const data = request.data || {};
   const mailId = String(data.mailId || "").trim();
@@ -812,7 +813,7 @@ exports.claimMailReward = onCall(async (request) => {
  * 4. Nhận tất cả phần thưởng từ mọi thư chưa nhận của người chơi (Atomic Transaction).
  * Payload: { serverId: "server-1" }
  */
-exports.claimAllMailRewards = onCall(async (request) => {
+exports.claimAllMailRewards = onCallSecure("claimAllMailRewards", async (request) => {
   const callerUid = requireUid(request, "nhận tất cả quà thư");
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);

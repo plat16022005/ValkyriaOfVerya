@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const admin = require("firebase-admin");
 const {resolveShard} = require("../shared/serverGuard");
@@ -147,7 +148,7 @@ function computeHasRewards(rewards) {
  * kèm phần thưởng vào Users/{uid}/Mailbox/{mailId} tại Server Shard hiện tại.
  * Payload: { serverId: "server-1", code: "CODETANTHU" }
  */
-exports.redeemGiftcode = onCall(async (request) => {
+exports.redeemGiftcode = onCallSecure("redeemGiftcode", async (request) => {
   const callerUid = requireUid(request, "nhập mã Giftcode");
   const data = request.data || {};
   const rawCode = typeof data.code === "string" ? data.code.trim().toUpperCase() : "";

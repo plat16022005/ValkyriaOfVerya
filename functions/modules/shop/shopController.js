@@ -1,4 +1,5 @@
-const {onCall, HttpsError} = require("firebase-functions/v2/https");
+const {HttpsError} = require("firebase-functions/v2/https");
+const {onCallSecure} = require("../shared/secureCall");
 const logger = require("firebase-functions/logger");
 const {resolveShard} = require("../shared/serverGuard");
 const E = require("../shared/equipmentConfig");
@@ -657,7 +658,7 @@ function resolveDailyPurchasedMap(shopState, todayKey) {
 /**
  * 1. Lấy danh sách mặt hàng Cửa hàng kèm số lượt đã mua trong ngày.
  */
-exports.getShopCatalog = onCall(async (request) => {
+exports.getShopCatalog = onCallSecure("getShopCatalog", async (request) => {
   const callerUid = requireUid(request, "tải Cửa hàng");
   const data = request.data || {};
   const {serverId, shardDb} = await resolveShard(data.serverId);
@@ -703,7 +704,7 @@ exports.getShopCatalog = onCall(async (request) => {
 /**
  * 2. Mua vật phẩm / trang bị / gói tài nguyên trong Cửa hàng (Transaction nguyên tử).
  */
-exports.purchaseShopItem = onCall(async (request) => {
+exports.purchaseShopItem = onCallSecure("purchaseShopItem", async (request) => {
   const callerUid = requireUid(request, "mua vật phẩm Cửa hàng");
   const data = request.data || {};
   const offerId = String(data.offerId || "").trim();
