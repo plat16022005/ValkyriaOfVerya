@@ -1,0 +1,12 @@
+title = "Valkyria Of Verya - Gitleaks Config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Public Firebase client configuration files (not private secrets)"
+paths = [
+  '''^Assets/google-services\.json$''',
+  '''^Assets/StreamingAssets/google-services-desktop\.json$''',
+  '''^Assets/Plugins/Android/FirebaseApp\.androidlib/res/values/google-services\.xml$''',
+]

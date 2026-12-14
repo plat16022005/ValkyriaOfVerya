@@ -36,3 +36,13 @@ Thumbs.db
 # Large Blender source archive not required by Unity
 Assets/LoafbrrAssets/ModularArena/ModularArenas_blend.zip
 Assets/LoafbrrAssets/ModularArena/ModularArenas_blend.zip.meta
+
+# Private secrets, credentials & Android signing keys
+.env
+.env.*
+*-firebase-adminsdk-*.json
+*service-account*.json
+*.keystore
+*.jks
+gitleaks-report.json
+gitleaks-report.sarif
