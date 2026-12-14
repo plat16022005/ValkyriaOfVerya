@@ -720,3 +720,11 @@ exports.claimCampaignChest = onCallSecure("claimCampaignChest", async (request) 
     throw new HttpsError("internal", err.message || "Lỗi nhận thưởng rương mốc sao.");
   }
 });
+
+exports._test = {
+  DEFAULT_ENERGY_COST,
+  clampInt,
+  normalizeStageId,
+  compareStageOrder,
+  resolveNextStageId,
+};

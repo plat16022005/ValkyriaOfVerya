@@ -1,0 +1,131 @@
+name: Game & Backend Automated Tests CI
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "functions/**"
+      - "Assets/Scripts/CorePure/**"
+      - "Assets/Tests/**"
+      - ".github/workflows/ci-tests.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "functions/**"
+      - "Assets/Scripts/CorePure/**"
+      - "Assets/Tests/**"
+      - ".github/workflows/ci-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  functions-tests:
+    name: Cloud Functions Feature Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (skip Unity Git LFS assets)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: functions/package-lock.json
+
+      - name: Install Cloud Functions dependencies
+        run: npm --prefix functions ci
+
+      - name: Lint Cloud Functions (ESLint)
+        run: npm --prefix functions run lint
+
+      - name: Run Cloud Functions unit tests (all game features)
+        run: npm --prefix functions test
+
+      - name: Verify Cloud Functions exports
+        run: |
+          node -e "
+            process.env.GCLOUD_PROJECT = 'valkyria-of-verya';
+            const fns = require('./functions/index.js');
+            const names = Object.keys(fns);
+            if (names.length === 0) {
+              throw new Error('No Cloud Functions exported from functions/index.js');
+            }
+            console.log('Verified ' + names.length + ' Cloud Functions exports.');
+          "
+
+  unity-test-suite-check:
+    name: Unity EditMode Test Suite Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (skip Unity Git LFS assets)
+        uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Validate Unity Test Assemblies & Count NUnit Tests
+        run: |
+          node -e "
+            const fs = require('fs');
+            const path = require('path');
+
+            const pureAsm = JSON.parse(fs.readFileSync('Assets/Scripts/CorePure/Valkyria.CorePure.asmdef', 'utf8'));
+            const testAsm = JSON.parse(fs.readFileSync('Assets/Tests/EditMode/Valkyria.Tests.EditMode.asmdef', 'utf8'));
+            if (!testAsm.references || !testAsm.references.includes(pureAsm.name)) {
+              throw new Error('Test asmdef must reference ' + pureAsm.name);
+            }
+
+            const testDir = 'Assets/Tests/EditMode';
+            const files = fs.readdirSync(testDir).filter((f) => f.endsWith('.cs'));
+            let totalTests = 0;
+            for (const f of files) {
+              const src = fs.readFileSync(path.join(testDir, f), 'utf8');
+              const matches = src.match(/\[Test\]/g) || [];
+              totalTests += matches.length;
+              console.log(f + ': ' + matches.length + ' tests');
+            }
+            if (totalTests === 0) {
+              throw new Error('No [Test] cases found in Assets/Tests/EditMode');
+            }
+            console.log('Total Unity EditMode [Test] cases:', totalTests);
+          "
+
+      - name: Check UNITY_LICENSE secret
+        id: unity_auth
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          if [ -z "$UNITY_LICENSE" ]; then
+            echo "has_license=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Unity EditMode Runner skipped on GitHub (chưa có UNITY_LICENSE)"
+              echo ""
+              echo "Cấu trúc assembly và danh sách NUnit test đã được kiểm tra hợp lệ."
+              echo "Để chạy Unity Editor EditMode trực tiếp trên GitHub Actions, thêm secret \`UNITY_LICENSE\` trong Repository Settings."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "has_license=true" >> "$GITHUB_OUTPUT"
+
+      - name: Run Unity EditMode Tests
+        if: steps.unity_auth.outputs.has_license == 'true'
+        uses: game-ci/unity-test-runner@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        with:
+          projectPath: .
+          testMode: EditMode
+          unityVersion: 6000.5.9f1
+          artifactsPath: unity-test-results
+
+      - name: Upload Unity Test Results
+        if: steps.unity_auth.outputs.has_license == 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-editmode-results
+          path: unity-test-results

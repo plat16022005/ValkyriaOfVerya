@@ -907,3 +907,8 @@ exports.purchaseShopItem = onCallSecure("purchaseShopItem", async (request) => {
     throw new HttpsError("internal", error.message || "Lỗi giao dịch Cửa hàng.");
   }
 });
+
+exports._test = {
+  getTodayUtcKey,
+  resolveDailyPurchasedMap,
+};

@@ -1181,3 +1181,12 @@ exports.getGachaState = onCallSecure("getGachaState", async (request) => {
     throw new HttpsError("internal", "Không thể tải trạng thái Gacha.");
   }
 });
+
+exports._test = {
+  TIER_ORDER,
+  HIGH_TIERS,
+  DEFAULT_SHARD_DROP_PROBABILITY,
+  normalizeHeroKey,
+  toCanonicalHeroId,
+  getIgnoreCase,
+};

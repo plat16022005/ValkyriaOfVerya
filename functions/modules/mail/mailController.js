@@ -1042,3 +1042,12 @@ exports.claimAllMailRewards = onCallSecure("claimAllMailRewards", async (request
     );
   }
 });
+
+exports._test = {
+  clampInt,
+  isExpired,
+  normalizeRewards,
+  computeHasRewards,
+  normalizePlayerMail,
+  applyMailRewardsToPlayerState,
+};

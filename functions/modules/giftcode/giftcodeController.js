@@ -499,3 +499,12 @@ exports.redeemGiftcode = onCallSecure("redeemGiftcode", async (request) => {
     throw new HttpsError("internal", err.message || "Lỗi xử lý mã Giftcode.");
   }
 });
+
+exports._test = {
+  GIFTCODE_RE,
+  ITEM_ID_RE,
+  clampInt,
+  isNotStartedYet,
+  isExpired,
+  isServerAllowed,
+};

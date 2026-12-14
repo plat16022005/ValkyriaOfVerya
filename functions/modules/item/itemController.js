@@ -744,3 +744,12 @@ exports.addInventoryItems = onCallSecure("addInventoryItems", async (request) =>
     throw new HttpsError("internal", err.message);
   }
 });
+
+exports._test = {
+  expRequiredForLevel,
+  applyExp,
+  expNeededToReachCap,
+  assertHeroCanLevelUp,
+  resolveExpPerItem,
+  parseAmount,
+};

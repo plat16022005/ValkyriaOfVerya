@@ -1280,3 +1280,11 @@ exports.getArenaPlayerProfile = onCallSecure("getArenaPlayerProfile", async (req
     );
   }
 });
+
+exports._test = {
+  isSameArenaTeam,
+  sanitizeTeam,
+  findOwnedHeroKey,
+  resolveDefaultArenaTeam,
+  computeDailyAttempts,
+};
