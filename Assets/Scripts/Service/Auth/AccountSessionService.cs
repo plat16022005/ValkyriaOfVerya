@@ -22,6 +22,65 @@ public class AccountSessionService
     public static AccountSessionService Instance => instance ??= new AccountSessionService();
 
     /// <summary>
+    /// Thông tin lý do vừa bị hệ thống buộc thoát về màn hình đăng nhập.
+    /// </summary>
+    public class ForceExitNotice
+    {
+        public ForceExitReason Reason { get; set; }
+        public string Title { get; set; }
+        public string Message { get; set; }
+        public ServerInfo Server { get; set; }
+        public bool RequiresSignOut { get; set; }
+    }
+
+    private ForceExitNotice pendingForceExitNotice;
+
+    /// <summary>Mã phiên làm việc duy nhất của thiết bị hiện tại (dùng phát hiện đăng nhập trùng thiết bị).</summary>
+    public string CurrentDeviceSessionId { get; private set; } = string.Empty;
+
+    public bool HasPendingForceExitNotice => pendingForceExitNotice != null;
+
+    public string EnsureDeviceSessionId()
+    {
+        if (string.IsNullOrWhiteSpace(CurrentDeviceSessionId))
+        {
+            CurrentDeviceSessionId = Guid.NewGuid().ToString("N");
+        }
+        return CurrentDeviceSessionId;
+    }
+
+    public string RotateDeviceSessionId()
+    {
+        CurrentDeviceSessionId = Guid.NewGuid().ToString("N");
+        return CurrentDeviceSessionId;
+    }
+
+    public void AdoptDeviceSessionId(string sessionId)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            CurrentDeviceSessionId = sessionId.Trim();
+        }
+    }
+
+    public void ClearDeviceSessionId()
+    {
+        CurrentDeviceSessionId = string.Empty;
+    }
+
+    public ForceExitNotice ConsumePendingForceExitNotice()
+    {
+        ForceExitNotice notice = pendingForceExitNotice;
+        pendingForceExitNotice = null;
+        return notice;
+    }
+
+    public void ClearPendingForceExitNotice()
+    {
+        pendingForceExitNotice = null;
+    }
+
+    /// <summary>
     /// Kiểm tra tài khoản hiện tại có phải tài khoản Khách (chưa liên kết Email / Google) hay không.
     /// </summary>
     public bool IsGuestAccount()
@@ -219,7 +278,30 @@ public class AccountSessionService
     /// </summary>
     public void SignOutToLoginScene()
     {
+        ClearPendingForceExitNotice();
+        CleanupSessionAndReturnToLoginScene(signOutAuth: true);
+    }
+
+    /// <summary>
+    /// Buộc người chơi thoát phiên hiện tại (khi bảo trì hoặc đăng nhập trên thiết bị khác),
+    /// lưu lại thông báo để hiển thị tại <c>SampleScene</c>.
+    /// </summary>
+    public void ForceExitToLoginScene(ForceExitNotice notice)
+    {
+        pendingForceExitNotice = notice;
+        bool shouldSignOut = notice == null || notice.RequiresSignOut;
+        CleanupSessionAndReturnToLoginScene(signOutAuth: shouldSignOut);
+    }
+
+    private void CleanupSessionAndReturnToLoginScene(bool signOutAuth)
+    {
+        if (RuntimeSessionGuard.HasInstance)
+        {
+            RuntimeSessionGuard.Instance.StopWatching();
+        }
+
         Time.timeScale = 1f;
+        BattleLoadingPreloadService.Instance?.ResetPreloadState();
 
         if (PlaytimeSessionTracker.HasInstance)
         {
@@ -235,26 +317,31 @@ public class AccountSessionService
             DialogueController.Instance.Stop(invokeCallback: false);
         }
 
-        FirebaseAuthService.Instance?.SignOut();
+        if (signOutAuth)
+        {
+            FirebaseAuthService.Instance?.SignOut();
 
 #if !UNITY_EDITOR
-        try
-        {
-            if (GoogleSignIn.DefaultInstance != null)
+            try
             {
-                GoogleSignIn.DefaultInstance.SignOut();
+                if (GoogleSignIn.DefaultInstance != null)
+                {
+                    GoogleSignIn.DefaultInstance.SignOut();
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            Debug.LogWarning($"[AccountSessionService] Google SignOut warning: {ex.Message}");
-        }
+            catch (Exception ex)
+            {
+                Debug.LogWarning($"[AccountSessionService] Google SignOut warning: {ex.Message}");
+            }
 #endif
 
-        UserRepository.Instance?.ClearCurrentProfile();
+            ClearDeviceSessionId();
+            UserRepository.Instance?.ClearCurrentProfile();
+        }
+
         PlayerDataManager.Instance?.Clear();
 
-        Debug.Log("[AccountSessionService] Đã đăng xuất và dọn phiên dữ liệu, chuyển về màn hình Đăng nhập.");
+        Debug.Log($"[AccountSessionService] Chuyển về màn hình Đăng nhập (signOutAuth={signOutAuth}).");
         SceneManager.LoadScene(LoginSceneName, LoadSceneMode.Single);
     }
 }

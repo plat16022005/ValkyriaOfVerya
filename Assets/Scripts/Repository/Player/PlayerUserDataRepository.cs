@@ -23,6 +23,7 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
     private class GetInitialUserDataPayload
     {
         public string serverId;
+        public string sessionId;
     }
 
     [Serializable]
@@ -48,7 +49,12 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
     /// </summary>
     public void RequestInitialUserData(string serverId, Action<PlayerUserDataBundle> onSuccess, Action<string> onFailure)
     {
-        var payload = new GetInitialUserDataPayload { serverId = serverId ?? "server-1" };
+        string deviceSessionId = AccountSessionService.Instance.EnsureDeviceSessionId();
+        var payload = new GetInitialUserDataPayload
+        {
+            serverId = serverId ?? "server-1",
+            sessionId = deviceSessionId
+        };
         string json = JsonUtility.ToJson(payload);
 
         FirebaseFunctionsCaller.CallFunction("getInitialUserData", json,
@@ -66,8 +72,13 @@ public class PlayerUserDataRepository : IPlayerUserDataRepository
                     Dictionary<string, object> Sub(string key) =>
                         res.TryGetValue(key, out var v) ? v as Dictionary<string, object> : null;
 
+                    string Str(string key) =>
+                        res.TryGetValue(key, out var v) && v != null ? v.ToString() : string.Empty;
+
                     var bundle = new PlayerUserDataBundle
                     {
+                        ActiveSessionId = Str("activeSessionId"),
+                        UserRole = Str("userRole"),
                         Profile = PlayerProfileDocument.FromDictionary(Sub("profile")),
                         Wallet = PlayerWalletDocument.FromDictionary(Sub("wallet")),
                         Heroes = PlayerHeroesDocument.FromDictionary(Sub("heroes")),

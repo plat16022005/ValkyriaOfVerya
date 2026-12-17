@@ -72,6 +72,23 @@ public class PlayerLoadingFlowService
                 }
                 PlayerDataManager.Instance.ApplyBundle(userBundle);
 
+                if (Application.isPlaying)
+                {
+                    AccountSessionService.Instance.AdoptDeviceSessionId(userBundle.ActiveSessionId);
+                    string effectiveSessionId = AccountSessionService.Instance.EnsureDeviceSessionId();
+                    string effectiveRole = !string.IsNullOrWhiteSpace(userBundle.UserRole)
+                        ? userBundle.UserRole
+                        : (UserRepository.Instance != null && UserRepository.Instance.CurrentProfile != null
+                            ? UserRepository.Instance.CurrentProfile.Role
+                            : "player");
+                    RuntimeSessionGuard.Instance.StartWatching(
+                        userId,
+                        serverId,
+                        effectiveSessionId,
+                        effectiveRole,
+                        isBanned: false);
+                }
+
                 // ── Bước 4: Đảm bảo Banner Gacha hiện tại & Sprite R2 đã nạp vào SystemConfigManager ──
                 GachaBannerService.Instance.EnsureActiveBannersLoaded(
                     forceRefresh: false,

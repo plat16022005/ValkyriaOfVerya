@@ -65,12 +65,43 @@ public class LoginFlowService
     public void VerifyServerAndEnterGame(
         ServerInfo selectedServer,
         Action<ServerInfo> onServerRefreshed,
-        Action<ServerInfo> onBlockedByMaintenance)
+        Action<ServerInfo> onBlockedByMaintenance,
+        Action<string> onBlockedByGlobalMaintenance = null)
     {
         if (isVerifyingServerBeforeStart) return;
 
+        isVerifyingServerBeforeStart = true;
+        GameConfigRepository.Instance.GetRemoteConfig(
+            remoteConfig =>
+            {
+                if (remoteConfig != null && remoteConfig.Maintenance)
+                {
+                    isVerifyingServerBeforeStart = false;
+                    string maintMsg = string.IsNullOrWhiteSpace(remoteConfig.MaintenanceMessage)
+                        ? "Hệ thống hiện tại đang bảo trì. Vui lòng quay lại game sau."
+                        : remoteConfig.MaintenanceMessage;
+                    Debug.LogWarning("[LoginFlowService] Hệ thống đang bảo trì toàn cục. Chặn vào game.");
+                    onBlockedByGlobalMaintenance?.Invoke(maintMsg);
+                    return;
+                }
+
+                ContinueVerifyShardAndEnterGame(selectedServer, onServerRefreshed, onBlockedByMaintenance);
+            },
+            err =>
+            {
+                Debug.LogWarning($"[LoginFlowService] Không thể kiểm tra bảo trì toàn cục ({err}), tiếp tục kiểm tra máy chủ.");
+                ContinueVerifyShardAndEnterGame(selectedServer, onServerRefreshed, onBlockedByMaintenance);
+            });
+    }
+
+    private void ContinueVerifyShardAndEnterGame(
+        ServerInfo selectedServer,
+        Action<ServerInfo> onServerRefreshed,
+        Action<ServerInfo> onBlockedByMaintenance)
+    {
         if (selectedServer == null)
         {
+            isVerifyingServerBeforeStart = false;
             string sId = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerId : "server-1";
             string sName = PlayerSessionManager.Instance != null ? PlayerSessionManager.Instance.CurrentServerName : "Server 01";
             Debug.Log($"[LoginFlowService] Bắt đầu vào game với Server: {sId} ({sName})");
@@ -78,7 +109,6 @@ public class LoginFlowService
             return;
         }
 
-        isVerifyingServerBeforeStart = true;
         Debug.Log($"[LoginFlowService] Đang kiểm tra trạng thái thời gian thực máy chủ '{selectedServer.ServerId}' trước khi vào game...");
 
         ServerRepository.Instance.SyncServerMaintenanceStatus(selectedServer, refreshedServer =>

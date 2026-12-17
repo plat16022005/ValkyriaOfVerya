@@ -46,6 +46,8 @@ public class UserRepository : IUserRepository
     private class UpdateLastLoginRequestData
     {
         public string userId;
+        public string sessionId;
+        public bool claimSession;
     }
 
     // ── DTO Response envelopes ───────────────────────────────────────────────
@@ -203,7 +205,9 @@ public class UserRepository : IUserRepository
 
         UpdateLastLoginRequestData data = new UpdateLastLoginRequestData
         {
-            userId = userId
+            userId = userId,
+            sessionId = AccountSessionService.Instance.EnsureDeviceSessionId(),
+            claimSession = true
         };
 
         string jsonPayload = JsonUtility.ToJson(data);

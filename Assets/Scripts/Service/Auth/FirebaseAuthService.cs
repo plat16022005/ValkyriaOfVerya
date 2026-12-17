@@ -138,7 +138,8 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                         return;
                     }
 
-                    // Hợp lệ → Cập nhật LastLogin
+                    // Hợp lệ → Cấp mã phiên thiết bị mới & cập nhật LastLogin (đá thiết bị cũ nếu đang online)
+                    AccountSessionService.Instance.RotateDeviceSessionId();
                     EnsureUserRepository().UpdateLastLogin(user.UserId);
                     onSuccess?.Invoke(user);
                 },
@@ -149,6 +150,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "",
                         () =>
                         {
+                            AccountSessionService.Instance.RotateDeviceSessionId();
                             EnsureUserRepository().UpdateLastLogin(user.UserId);
                             onSuccess?.Invoke(user);
                         },
@@ -211,6 +213,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                         return;
                     }
 
+                    AccountSessionService.Instance.RotateDeviceSessionId();
                     EnsureUserRepository().UpdateLastLogin(user.UserId);
                     onSuccess?.Invoke(user);
                 },
@@ -219,6 +222,8 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                     // Tài khoản mới → lưu profile và tăng counter với provider "Google"
                     EnsureUserRepository().SaveUserProfile(user.UserId, displayName, user.Email ?? "", () =>
                     {
+                        AccountSessionService.Instance.RotateDeviceSessionId();
+                        EnsureUserRepository().UpdateLastLogin(user.UserId);
                         EnsureUserRepository().IncrementAccountCount("GoogleCount");
                         onSuccess?.Invoke(user);
                     }, err =>
@@ -289,6 +294,7 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                         return;
                     }
 
+                    AccountSessionService.Instance.RotateDeviceSessionId();
                     EnsureUserRepository().UpdateLastLogin(user.UserId);
                     onSuccess?.Invoke(user);
                 },
@@ -301,6 +307,8 @@ public class FirebaseAuthService : MonoBehaviour, IAuthService
                             EnsureUserRepository().SaveUserProfile(user.UserId, guestName, "",
                                 () =>
                                 {
+                                    AccountSessionService.Instance.RotateDeviceSessionId();
+                                    EnsureUserRepository().UpdateLastLogin(user.UserId);
                                     EnsureUserRepository().IncrementAccountCount("GuestCount");
                                     Debug.Log($"[FirebaseAuthService] Đã lưu profile Guest: {guestName} (UID: {user.UserId})");
                                     onSuccess?.Invoke(user);

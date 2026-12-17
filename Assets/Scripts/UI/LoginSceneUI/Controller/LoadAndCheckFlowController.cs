@@ -120,6 +120,10 @@ public class LoadAndCheckFlowController : MonoBehaviour
             onBlockedByMaintenance: maintServer =>
             {
                 if (view != null) view.ShowServerMaintenancePanel(maintServer);
+            },
+            onBlockedByGlobalMaintenance: maintMsg =>
+            {
+                if (view != null) view.ShowMaintenancePanel(maintMsg);
             });
     }
 
@@ -134,7 +138,10 @@ public class LoadAndCheckFlowController : MonoBehaviour
     private IEnumerator RunFlow()
     {
         // ── Bước 1: Chờ màn hình loading hiển thị ───────────────────────────
-        yield return new WaitForSeconds(delayBeforeCheck);
+        float waitDuration = AccountSessionService.Instance.HasPendingForceExitNotice
+            ? Mathf.Min(delayBeforeCheck, 0.35f)
+            : delayBeforeCheck;
+        yield return new WaitForSeconds(waitDuration);
 
         // ── Bước 2: Kiểm tra đường truyền mạng ──────────────────────────────
         view.SetSubText("Đang kiểm tra đường truyền mạng...");
@@ -205,6 +212,7 @@ public class LoadAndCheckFlowController : MonoBehaviour
         if (remoteConfig.Maintenance)
         {
             Debug.LogWarning("[LoadAndCheckFlowController] Server đang bảo trì.");
+            AccountSessionService.Instance.ClearPendingForceExitNotice();
             view.ShowMaintenancePanel(remoteConfig.MaintenanceMessage);
             yield break;
         }
@@ -386,7 +394,22 @@ public class LoadAndCheckFlowController : MonoBehaviour
                 }
             }
 
-            if (user.IsAnonymous)
+            AccountSessionService.ForceExitNotice pendingNotice = AccountSessionService.Instance.ConsumePendingForceExitNotice();
+            if (pendingNotice != null)
+            {
+                view.OpenEnterGame();
+                if (pendingNotice.Reason == ForceExitReason.ServerMaintenance && pendingNotice.Server != null)
+                {
+                    view.ShowServerMaintenancePanel(pendingNotice.Server);
+                }
+                else
+                {
+                    view.ShowNoticeDialog(
+                        string.IsNullOrWhiteSpace(pendingNotice.Title) ? "Thông Báo" : pendingNotice.Title,
+                        pendingNotice.Message);
+                }
+            }
+            else if (user.IsAnonymous)
             {
                 // Anonymous (Guest) user: vào thẳng game, không hiện dialog
                 Debug.Log($"[LoadAndCheckFlowController] Khôi phục phiên khách (Anonymous UID: {user.UserId})");
@@ -406,6 +429,14 @@ public class LoadAndCheckFlowController : MonoBehaviour
         {
             // Nếu chưa đăng nhập, tắt Loading Panel và hiện nút Đăng Nhập
             view.ShowCharacterAndLoginButton();
+
+            AccountSessionService.ForceExitNotice pendingNotice = AccountSessionService.Instance.ConsumePendingForceExitNotice();
+            if (pendingNotice != null)
+            {
+                view.ShowNoticeDialog(
+                    string.IsNullOrWhiteSpace(pendingNotice.Title) ? "Thông Báo" : pendingNotice.Title,
+                    pendingNotice.Message);
+            }
         }
     }
 

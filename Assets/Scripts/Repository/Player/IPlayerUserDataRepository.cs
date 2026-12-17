@@ -7,6 +7,8 @@ using System.Collections.Generic;
 /// </summary>
 public class PlayerUserDataBundle
 {
+    public string ActiveSessionId { get; set; }
+    public string UserRole { get; set; }
     public PlayerProfileDocument Profile { get; set; }
     public PlayerWalletDocument Wallet { get; set; }
     public PlayerHeroesDocument Heroes { get; set; }

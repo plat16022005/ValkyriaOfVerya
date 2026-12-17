@@ -17,6 +17,11 @@ const {
 const {
   recordDailyActiveUser,
 } = require("../analytics/analyticsTracker");
+const {
+  sanitizeSessionId,
+  resolveSessionId,
+  shouldClaimActiveSession,
+} = require("./sessionGuardHelper");
 
 const VALID_ROLES = [
   "player", "tester", "whitelist", "developer", "manager", "admin",
@@ -306,8 +311,18 @@ exports.updateLastLogin = onCallSecure("updateLastLogin", async (request) => {
 
   const now = new Date().toISOString();
   const db = admin.firestore();
+  const rawSessionId = request.data && request.data.sessionId;
+  const claimSession = Boolean(request.data && request.data.claimSession);
+  const userUpdates = {LastLogin: now};
+
+  if (sanitizeSessionId(rawSessionId) || claimSession) {
+    const activeSessionId = resolveSessionId(rawSessionId);
+    userUpdates.ActiveSessionId = activeSessionId;
+    userUpdates.ActiveSessionUpdatedAt = now;
+  }
+
   await db.collection("Users").doc(targetUid).set(
-      {LastLogin: now},
+      userUpdates,
       {merge: true},
   );
 
@@ -322,6 +337,7 @@ exports.updateLastLogin = onCallSecure("updateLastLogin", async (request) => {
     success: true,
     userId: targetUid,
     lastLogin: now,
+    activeSessionId: userUpdates.ActiveSessionId || "",
   };
 });
 
@@ -470,6 +486,21 @@ exports.onUserRoleChanged = onDocumentWritten(
 async function assertServerAccessible(shardDb, defaultDb, uid, request) {
   const isTrue = (v) => v === true || String(v).toLowerCase() === "true";
 
+  // 1. Kiểm tra bảo trì toàn hệ thống (GameInfo/Information trên Master DB)
+  try {
+    const globalSnap = await defaultDb.collection("GameInfo").doc("Information").get();
+    if (globalSnap.exists && globalSnap.data() && isTrue(globalSnap.data().Maintenance)) {
+      const globalCfg = globalSnap.data();
+      throw new HttpsError(
+          "failed-precondition",
+          globalCfg.MaintenanceMessage || "Hệ thống hiện tại đang bảo trì. Vui lòng quay lại game sau.",
+      );
+    }
+  } catch (e) {
+    if (e instanceof HttpsError) throw e;
+    logger.warn(`[assertServerAccessible] Lỗi đọc GameInfo/Information: ${e.message}`);
+  }
+
   let cfg = null;
   try {
     const snap = await shardDb.collection("ServerConfig").doc("Config").get();
@@ -487,28 +518,40 @@ async function assertServerAccessible(shardDb, defaultDb, uid, request) {
     }
   }
 
-  if (!cfg || !isTrue(cfg.Maintenance)) return;
-
   let role = String(
-      (request.auth.token && request.auth.token.role) || "",
+      (request.auth.token && request.auth.token.role) || "player",
   ).toLowerCase();
+  let isBanned = false;
   try {
     const uSnap = await defaultDb.collection("Users").doc(uid).get();
-    if (uSnap.exists && uSnap.data().Role) {
-      role = String(uSnap.data().Role).toLowerCase();
+    if (uSnap.exists && uSnap.data()) {
+      const uData = uSnap.data();
+      if (uData.Role) {
+        role = String(uData.Role).toLowerCase();
+      }
+      isBanned = uData.IsBanned === true ||
+        String(uData.Status || "").toLowerCase() === "banned";
     }
   } catch (e) {
     // Giữ role từ token
   }
 
-  const allowed = isTrue(cfg.AllowTesterWhitelist) &&
-    MAINTENANCE_BYPASS_ROLES.includes(role);
-  if (!allowed) {
-    throw new HttpsError(
-        "failed-precondition",
-        cfg.MaintenanceMessage || "Máy chủ đang bảo trì. Vui lòng quay lại sau.",
-    );
+  if (cfg && isTrue(cfg.Maintenance)) {
+    const allowed = !isBanned &&
+      isTrue(cfg.AllowTesterWhitelist) &&
+      MAINTENANCE_BYPASS_ROLES.includes(role);
+    if (!allowed) {
+      throw new HttpsError(
+          "failed-precondition",
+          cfg.MaintenanceMessage || "Máy chủ đang bảo trì. Vui lòng quay lại sau.",
+      );
+    }
   }
+
+  return {
+    role: role || "player",
+    isBanned: isBanned,
+  };
 }
 
 /**
@@ -527,17 +570,27 @@ exports.getInitialUserData = onCallSecure("getInitialUserData", async (request) 
   );
 
   // Kiểm tra bảo trì / whitelist tại Backend
-  await assertServerAccessible(shardDb, defaultDb, targetUid, request);
+  const accessInfo = await assertServerAccessible(shardDb, defaultDb, targetUid, request);
 
   try {
     const now = new Date().toISOString();
+    const callerUid = request.auth && request.auth.uid;
+    const claimActiveSession = shouldClaimActiveSession(callerUid, targetUid);
+    const masterUserUpdate = {
+      LastServerId: serverId,
+      LastLogin: now,
+    };
+    let activeSessionId = "";
+    if (claimActiveSession) {
+      activeSessionId = resolveSessionId(request.data && request.data.sessionId);
+      masterUserUpdate.ActiveSessionId = activeSessionId;
+      masterUserUpdate.ActiveSessionUpdatedAt = now;
+      masterUserUpdate.ActiveSessionServerId = serverId;
+    }
 
-    // 1. Ghi nhận LastServerId mới vào Database default (Master)
+    // 1. Ghi nhận LastServerId và ActiveSessionId mới vào Database default (Master)
     await defaultDb.collection("Users").doc(targetUid).set(
-        {
-          LastServerId: serverId,
-          LastLogin: now,
-        },
+        masterUserUpdate,
         {merge: true},
     );
 
@@ -694,6 +747,8 @@ exports.getInitialUserData = onCallSecure("getInitialUserData", async (request) 
       return {
         success: true,
         isNewPlayer: true,
+        activeSessionId: activeSessionId,
+        userRole: (accessInfo && accessInfo.role) || "player",
         profile: defaultProfile,
         wallet: defaultWallet,
         heroes: defaultHeroes,
@@ -777,6 +832,8 @@ exports.getInitialUserData = onCallSecure("getInitialUserData", async (request) 
     return {
       success: true,
       isNewPlayer: false,
+      activeSessionId: activeSessionId,
+      userRole: (accessInfo && accessInfo.role) || "player",
       profile: profileSnap.data() || {},
       wallet: walletSnap.data() || {},
       heroes: heroesSnap.data() || {},
