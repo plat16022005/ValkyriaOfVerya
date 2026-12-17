@@ -224,6 +224,7 @@ public class CombatBattleController : MonoBehaviour
         EnsureSkillPanelAttached();
         EnsureAutoBattleToggleControllerAttached();
         EnsureBattleSkipControllerAttached();
+        EnsureBattlePauseControllerAttached();
         EnsureBattleResultControllerAttached();
 
         // Tự động kết nối TurnIndicatorManager để hiển thị VFX chỉ định lượt
@@ -334,6 +335,22 @@ public class CombatBattleController : MonoBehaviour
             {
                 var skipCtrl = go.GetComponent<BattleSkipController>() ?? go.AddComponent<BattleSkipController>();
                 Debug.Log($"⏩ [CombatBattleController] Đã tự động kết nối BattleSkipController với nút '{go.name}'!");
+                break;
+            }
+        }
+    }
+
+    public void EnsureBattlePauseControllerAttached()
+    {
+        if (FindFirstObjectByType<BattlePauseController>(FindObjectsInactive.Include) != null) return;
+
+        var allObjects = Resources.FindObjectsOfTypeAll<GameObject>();
+        foreach (var go in allObjects)
+        {
+            if (go.name.Equals("Pause", StringComparison.OrdinalIgnoreCase) && go.scene.isLoaded)
+            {
+                var pauseCtrl = go.GetComponent<BattlePauseController>() ?? go.AddComponent<BattlePauseController>();
+                Debug.Log($"⏸️ [CombatBattleController] Đã tự động kết nối BattlePauseController với nút '{pauseCtrl.gameObject.name}'!");
                 break;
             }
         }

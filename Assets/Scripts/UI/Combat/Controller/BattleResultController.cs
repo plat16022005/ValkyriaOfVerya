@@ -472,6 +472,16 @@ public class BattleResultController : MonoBehaviour
 
     // ── XỬ LÝ 3 NÚT ĐIỀU HƯỚNG (VỀ SẢNH / ĐÁNH LẠI / ẢI TIẾP THEO) ──────────
 
+    public void ExitBattleToLobbyFromPause()
+    {
+        HandleHomeClicked();
+    }
+
+    public void RequestReplayFromPause()
+    {
+        HandleReplayClicked();
+    }
+
     private void HandleHomeClicked()
     {
         if (isNavigatingOrRequestingStage) return;
@@ -649,17 +659,38 @@ public class BattleResultController : MonoBehaviour
             PanelDameDetailUI.Instance.ClearStats();
         }
 
+        ResetCombatControlButtonsForRestart();
+
         var battleCtrl = CombatBattleController.Instance;
         if (battleCtrl != null)
         {
             Time.timeScale = SpeedUpController.ResumeTimeScale;
             battleCtrl.SetupBattlefieldFromSavedFormation();
             battleCtrl.StartBattle();
+            ResetCombatControlButtonsForRestart();
         }
         else
         {
             Time.timeScale = 1f;
             BattleLoadingPreloadService.Instance.EnterBattleWithLoading(SceneManager.GetActiveScene().name);
+        }
+    }
+
+    private static void ResetCombatControlButtonsForRestart()
+    {
+        if (BattlePauseController.Instance != null)
+        {
+            BattlePauseController.Instance.ResetForNewBattle();
+        }
+
+        if (BattleSkipController.Instance != null)
+        {
+            BattleSkipController.Instance.ResetForNewBattle();
+        }
+
+        if (AutoBattleToggleController.Instance != null)
+        {
+            AutoBattleToggleController.Instance.ApplyInitialState();
         }
     }
 

@@ -66,6 +66,23 @@ public class BattleSkipController : MonoBehaviour
             uiButton.onClick.RemoveListener(HandleButtonClick);
             uiButton.onClick.AddListener(HandleButtonClick);
         }
+
+        if (CombatBattleController.Instance != null)
+        {
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+            CombatBattleController.Instance.OnBattlefieldPrepared += HandleBattlefieldPrepared;
+        }
+    }
+
+    private void Start()
+    {
+        if (CombatBattleController.Instance != null)
+        {
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
+            CombatBattleController.Instance.OnBattlefieldPrepared += HandleBattlefieldPrepared;
+        }
+
+        ResetForNewBattle();
     }
 
     private void OnDisable()
@@ -78,6 +95,11 @@ public class BattleSkipController : MonoBehaviour
         if (uiButton != null)
         {
             uiButton.onClick.RemoveListener(HandleButtonClick);
+        }
+
+        if (CombatBattleController.Instance != null)
+        {
+            CombatBattleController.Instance.OnBattlefieldPrepared -= HandleBattlefieldPrepared;
         }
 
         if (Instance == this)
@@ -104,6 +126,25 @@ public class BattleSkipController : MonoBehaviour
         if (actionButton == null)
         {
             actionButton = GetComponent<ActionButton>() ?? GetComponentInChildren<ActionButton>(true);
+        }
+    }
+
+    private void HandleBattlefieldPrepared()
+    {
+        ResetForNewBattle();
+    }
+
+    /// <summary>
+    /// Đặt lại trạng thái nút Skip về OFF khi bắt đầu hoặc restart trận đấu.
+    /// </summary>
+    public void ResetForNewBattle()
+    {
+        isExecutingSkip = false;
+        EnsureReferences();
+
+        if (actionButton != null)
+        {
+            actionButton.SetOn(false, notify: false);
         }
     }
 
